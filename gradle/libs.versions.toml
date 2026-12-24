@@ -39,6 +39,7 @@ miscompras-shared-contracts = { module = "com.miscompras.core:shared-contracts",
 miscompras-shared-domain = { module = "com.miscompras.core:shared-domain", version.ref = "miscompras-core" }
 
 # Kotlinx
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-coroutines-reactive = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-reactive", version.ref = "coroutines" }
 kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "datetime" }
 

@@ -1,6 +1,6 @@
 package com.miscompras.backend.plugins
 
-import com.miscompras.backend.config.RateLimitConfig
+import com.miscompras.backend.contracts.config.RateLimitConfig
 import io.ktor.server.application.Application
 import io.ktor.server.application.install
 import io.ktor.server.plugins.defaultheaders.DefaultHeaders

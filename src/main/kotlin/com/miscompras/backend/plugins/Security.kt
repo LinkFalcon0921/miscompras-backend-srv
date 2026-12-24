@@ -1,6 +1,6 @@
 package com.miscompras.backend.plugins
 
-import com.miscompras.backend.security.TokenService
+import com.miscompras.backend.security.JwtVerifierProvider
 import com.miscompras.core.contracts.ApiErrorCode
 import com.miscompras.core.contracts.ApiErrorResponse
 import io.ktor.http.HttpStatusCode
@@ -14,11 +14,11 @@ import io.ktor.server.response.respond
 
 const val AUTH_JWT = "auth-jwt"
 
-fun Application.configureSecurity(tokenService: TokenService) {
+fun Application.configureSecurity(jwtVerifierProvider: JwtVerifierProvider) {
     install(Authentication) {
         jwt(AUTH_JWT) {
-            realm = tokenService.realm
-            verifier(tokenService.verifier())
+            realm = jwtVerifierProvider.realm
+            verifier(jwtVerifierProvider.verifier())
             validate { credential ->
                 val subject = credential.payload.subject
                 if (!subject.isNullOrBlank()) {
