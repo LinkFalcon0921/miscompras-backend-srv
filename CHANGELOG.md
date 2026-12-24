@@ -6,6 +6,22 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-24
+
+### Added
+- **Fase 1.1 (Anillo 0 en `:contracts`):**
+  - `ConfigSource` y `DefaultHierarchicalConfigSource` con precedencia estricta `.properties` → `.env`/OS env → defaults (cero hardcoding rígido).
+  - `BackendFeatureFlag`, `FeatureFlagProvider` y `DefaultFeatureFlagProvider` para comportamientos estándar (`RATE_LIMITING_ENABLED`, `CACHE_ENABLED`, `SSE_REALTIME_ENABLED`, `READ_REPLICA_ROUTING_ENABLED`, `TURSO_EMBEDDED_REPLICA_ENABLED`, `E2EE_STRICT_AAD_REQUIRED`, `CLIENT_ATTESTATION_ENFORCED`, `CLOUD_MEDIA_BACKUP_ENABLED`, `KEY_ROTATION_ON_EPHEMERAL_EXPIRY`) con puente hacia `FeatureFlagsConfig` del core.
+  - `DatabaseEngine` (`TURSO_LIBSQL`, `POSTGRESQL`), parámetros configurables de pool/PRAGMA en `DatabaseEngineConfig.Turso`, `ServerConfig`, `PaginationLimitsConfig` y `VersionInfo`.
+  - Taxonomía sellada `AppError`, `ValidationResult` / `ValidationViolation`, `ZeroKnowledgeGuard` (`StandardZeroKnowledgeGuard`) y `LifecyclePolicyValidator` (`StandardLifecyclePolicyValidator`).
+  - `DefaultClockProvider` y `DefaultIdGenerator` en el módulo principal.
+- Enlace completo en `di/SharedCoreModule.kt` de `EnvelopeValidator` (`DefaultEnvelopeValidator` con `EnvelopePolicyConfig` inyectado) y las 13 políticas `Default*` de `com.miscompras.core:shared-domain`.
+- Suites Kotest exigentes para Anillo 0 (`Ring0ContractsSpec`) y configuración jerárquica / feature flags (`HierarchicalConfigAndFlagsSpec`).
+
+### Changed
+- `StatusPages.kt` migrado a los nuevos códigos canónicos de `ApiErrorCode` (`INVALID_PAYLOAD`, `FORBIDDEN`, `RATE_LIMIT_EXCEEDED`, `INTERNAL_ERROR`) vía `AppError`.
+- `DefaultEnvConfigLoader` soporta carga jerárquica completa de `EnvelopePolicyConfig`, `PaginationLimitsConfig`, `BackendFeatureFlag` (y flags custom `feature.custom.*` / `FEATURE_CUSTOM_*`), `DatabaseEngine` y `CacheEngineConfig`.
+
 ## [0.2.1] - 2026-12-23
 
 ### Added
