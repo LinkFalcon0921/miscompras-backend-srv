@@ -1,5 +1,6 @@
 package com.miscompras.backend.plugins
 
+import com.miscompras.backend.contracts.common.BackendDomainException
 import com.miscompras.core.contracts.ApiErrorCode
 import com.miscompras.core.contracts.ApiErrorResponse
 import io.ktor.http.HttpStatusCode
@@ -14,19 +15,11 @@ import io.ktor.server.response.respond
 import kotlinx.serialization.SerializationException
 import org.slf4j.LoggerFactory
 
-class DomainException(
-    val errorCode: ApiErrorCode,
-    val httpStatus: Int,
-    override val message: String,
-    val retryable: Boolean = false,
-    val details: Map<String, String> = emptyMap(),
-) : RuntimeException(message)
-
 fun Application.configureStatusPages() {
     val logger = LoggerFactory.getLogger("StatusPages")
 
     install(StatusPages) {
-        exception<DomainException> { call, cause ->
+        exception<BackendDomainException> { call, cause ->
             val status = HttpStatusCode.fromValue(cause.httpStatus)
             call.respondError(
                 status = status,

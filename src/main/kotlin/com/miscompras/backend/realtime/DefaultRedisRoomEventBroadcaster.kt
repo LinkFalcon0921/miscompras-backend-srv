@@ -1,5 +1,9 @@
 package com.miscompras.backend.realtime
 
+import com.miscompras.backend.contracts.health.ComponentHealth
+import com.miscompras.backend.contracts.health.HealthStatus
+import com.miscompras.backend.contracts.realtime.BroadcastChannel
+import com.miscompras.backend.contracts.realtime.RoomEventBroadcaster
 import com.miscompras.core.contracts.RoomEventEnvelope
 import com.miscompras.core.models.createCoreJson
 import io.lettuce.core.RedisClient
@@ -12,12 +16,15 @@ import kotlinx.coroutines.future.await
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
+import kotlin.time.measureTimedValue
 
 class DefaultRedisRoomEventBroadcaster(
     private val redisClient: RedisClient,
     private val json: Json = createCoreJson(),
 ) : RoomEventBroadcaster {
     private val logger = LoggerFactory.getLogger(DefaultRedisRoomEventBroadcaster::class.java)
+
+    override val componentName: String = "redis-pubsub"
 
     private val publisherConnection: StatefulRedisPubSubConnection<String, String> by lazy {
         redisClient.connectPubSub()
@@ -27,14 +34,14 @@ class DefaultRedisRoomEventBroadcaster(
         roomId: String,
         envelope: RoomEventEnvelope,
     ) {
-        val channel = channelFor(roomId)
+        val channel = BroadcastChannel.Room(roomId).key
         val payload = json.encodeToString(envelope)
         publisherConnection.async().publish(channel, payload).await()
     }
 
     override fun subscribe(roomId: String): Flow<RoomEventEnvelope> =
         callbackFlow {
-            val channel = channelFor(roomId)
+            val channel = BroadcastChannel.Room(roomId).key
             val subscriberConnection = redisClient.connectPubSub()
             val listener =
                 object : RedisPubSubAdapter<String, String>() {
@@ -55,17 +62,45 @@ class DefaultRedisRoomEventBroadcaster(
             subscriberConnection.async().subscribe(channel)
 
             awaitClose {
-                runCatching {
+                try {
                     subscriberConnection.sync().unsubscribe(channel)
                     subscriberConnection.removeListener(listener)
                     subscriberConnection.close()
-                }.getOrNull()
+                } catch (ex: Exception) {
+                    logger.debug("Ignoring error closing Redis Pub/Sub subscriber: {}", ex.message)
+                }
             }
         }
 
-    override fun close() {
-        runCatching { publisherConnection.close() }.getOrNull()
+    override suspend fun checkHealth(): ComponentHealth {
+        val (ok, elapsed) =
+            measureTimedValue {
+                runCatching {
+                    publisherConnection
+                        .async()
+                        .ping()
+                        .await()
+                        .equals("PONG", ignoreCase = true)
+                }.getOrDefault(false)
+            }
+        val status =
+            if (ok) {
+                HealthStatus.Healthy
+            } else {
+                HealthStatus.Unhealthy("Redis Pub/Sub ping failed.")
+            }
+        return ComponentHealth(
+            component = componentName,
+            status = status,
+            latencyMs = elapsed.inWholeMilliseconds,
+        )
     }
 
-    private fun channelFor(roomId: String): String = "room:$roomId:events"
+    override fun close() {
+        try {
+            publisherConnection.close()
+        } catch (ex: Exception) {
+            logger.debug("Ignoring error closing Redis Pub/Sub publisher: {}", ex.message)
+        }
+    }
 }

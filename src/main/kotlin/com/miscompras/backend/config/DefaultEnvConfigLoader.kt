@@ -1,11 +1,14 @@
 package com.miscompras.backend.config
 
-class ConfigValidationException(
-    val errors: List<String>,
-) : IllegalStateException(
-        "Application configuration failed fail-fast validation:\n" +
-            errors.joinToString(separator = "\n") { " - $it" },
-    )
+import com.miscompras.backend.contracts.config.AppConfig
+import com.miscompras.backend.contracts.config.AppEnvironment
+import com.miscompras.backend.contracts.config.CacheEngineConfig
+import com.miscompras.backend.contracts.config.ConfigValidationException
+import com.miscompras.backend.contracts.config.CorsConfig
+import com.miscompras.backend.contracts.config.DatabaseEngineConfig
+import com.miscompras.backend.contracts.config.EnvConfigLoader
+import com.miscompras.backend.contracts.config.JwtConfig
+import com.miscompras.backend.contracts.config.RateLimitConfig
 
 class DefaultEnvConfigLoader(
     private val envProvider: (String) -> String? = System::getenv,
@@ -43,12 +46,44 @@ class DefaultEnvConfigLoader(
             errors += "Invalid LOG_LEVEL='$logLevel'. Expected one of: ${VALID_LOG_LEVELS.joinToString()}"
         }
 
+        val dbEngine = (envProvider("DB_ENGINE")?.trim()?.lowercase()).orEmpty().ifEmpty { "postgres" }
         val databaseUrl = requireNonBlank("DATABASE_URL")
-        if (databaseUrl.isNotEmpty() && !databaseUrl.startsWith("jdbc:postgresql://")) {
-            errors += "Invalid DATABASE_URL. Must start with 'jdbc:postgresql://'."
-        }
-        val databaseUser = requireNonBlank("DATABASE_USER")
-        val databasePassword = requireNonBlank("DATABASE_PASSWORD")
+        val databaseConfig: DatabaseEngineConfig? =
+            when (dbEngine) {
+                "turso" -> {
+                    if (
+                        databaseUrl.isNotEmpty() &&
+                        !databaseUrl.startsWith("libsql://") &&
+                        !databaseUrl.startsWith("file:") &&
+                        !databaseUrl.startsWith("jdbc:sqlite:")
+                    ) {
+                        errors += "Invalid DATABASE_URL for turso. Expected 'libsql://', 'file:' or 'jdbc:sqlite:'."
+                    }
+                    DatabaseEngineConfig.Turso(
+                        primaryUrl = databaseUrl,
+                        authToken = envProvider("TURSO_AUTH_TOKEN")?.trim()?.takeIf { it.isNotEmpty() },
+                        embeddedReplicaPath = envProvider("TURSO_REPLICA_PATH")?.trim()?.takeIf { it.isNotEmpty() },
+                    )
+                }
+
+                "postgres" -> {
+                    if (databaseUrl.isNotEmpty() && !databaseUrl.startsWith("jdbc:postgresql://")) {
+                        errors += "Invalid DATABASE_URL. Must start with 'jdbc:postgresql://'."
+                    }
+                    val databaseUser = requireNonBlank("DATABASE_USER")
+                    val databasePassword = requireNonBlank("DATABASE_PASSWORD")
+                    DatabaseEngineConfig.Postgres(
+                        primaryUrl = databaseUrl,
+                        user = databaseUser,
+                        password = databasePassword,
+                    )
+                }
+
+                else -> {
+                    errors += "Invalid DB_ENGINE='$dbEngine'. Expected one of: turso, postgres."
+                    null
+                }
+            }
 
         val redisUrl = requireNonBlank("REDIS_URL")
         if (redisUrl.isNotEmpty() && !redisUrl.startsWith("redis://") && !redisUrl.startsWith("rediss://")) {
@@ -89,13 +124,8 @@ class DefaultEnvConfigLoader(
             environment = requireNotNull(environment),
             port = requireNotNull(port),
             logLevel = logLevel,
-            database =
-                DatabaseConfig(
-                    url = databaseUrl,
-                    user = databaseUser,
-                    password = databasePassword,
-                ),
-            redis = RedisConfig(url = redisUrl),
+            database = requireNotNull(databaseConfig),
+            cache = CacheEngineConfig.Redis(url = redisUrl),
             jwt =
                 JwtConfig(
                     secret = jwtSecret,

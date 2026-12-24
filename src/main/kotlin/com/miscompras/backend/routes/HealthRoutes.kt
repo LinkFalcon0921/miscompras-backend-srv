@@ -1,7 +1,7 @@
 package com.miscompras.backend.routes
 
-import com.miscompras.backend.infrastructure.cache.CacheStore
-import com.miscompras.backend.infrastructure.db.DatabaseFactory
+import com.miscompras.backend.contracts.cache.CacheStore
+import com.miscompras.backend.contracts.persistence.DatabaseLifecycle
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
@@ -15,8 +15,8 @@ data class LivenessResponse(
 
 @Serializable
 data class ReadinessDependencies(
-    val postgres: String,
-    val redis: String,
+    val database: String,
+    val cache: String,
 )
 
 @Serializable
@@ -26,7 +26,7 @@ data class ReadinessResponse(
 )
 
 fun Route.healthRoutes(
-    databaseFactory: DatabaseFactory,
+    databaseLifecycle: DatabaseLifecycle,
     cacheStore: CacheStore,
 ) {
     get("/health/live") {
@@ -34,9 +34,9 @@ fun Route.healthRoutes(
     }
 
     get("/health/ready") {
-        val dbUp = databaseFactory.isHealthy()
-        val redisUp = cacheStore.ping()
-        val overallUp = dbUp && redisUp
+        val dbHealth = databaseLifecycle.checkHealth()
+        val cacheHealth = cacheStore.checkHealth()
+        val overallUp = dbHealth.isHealthy && cacheHealth.isHealthy
 
         val statusCode = if (overallUp) HttpStatusCode.OK else HttpStatusCode.ServiceUnavailable
         call.respond(
@@ -46,8 +46,8 @@ fun Route.healthRoutes(
                     status = if (overallUp) "UP" else "DOWN",
                     dependencies =
                         ReadinessDependencies(
-                            postgres = if (dbUp) "UP" else "DOWN",
-                            redis = if (redisUp) "UP" else "DOWN",
+                            database = dbHealth.status.label,
+                            cache = cacheHealth.status.label,
                         ),
                 ),
         )

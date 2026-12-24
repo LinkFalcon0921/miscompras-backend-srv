@@ -1,6 +1,6 @@
 package com.miscompras.backend.di
 
-import com.miscompras.backend.config.AppConfig
+import com.miscompras.backend.contracts.config.AppConfig
 import io.ktor.server.application.Application
 import io.ktor.server.application.install
 import org.koin.core.module.Module
