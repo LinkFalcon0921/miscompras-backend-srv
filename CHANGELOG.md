@@ -6,6 +6,24 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-23
+
+### Added
+- Submódulo Gradle independiente `:contracts` (`com.miscompras.backend.contracts.*`) con cero dependencias de infraestructura (sin Exposed, JDBC, Turso/SQLite, Postgres, Lettuce/Redis, Ktor, Koin ni Auth0 JWT).
+- Contratos puros organizados por capacidad:
+  - `common`: `BackendDomainException`, `ContractResult`, `InfrastructureError`, `ClockProvider`, `IdGenerator`.
+  - `health`: `HealthCheckable`, `HealthStatus`, `ComponentHealth`.
+  - `config`: `AppEnvironment`, `DatabaseEngineConfig` (`Turso` y `Postgres`), `CacheEngineConfig` (`Redis` e `InMemory`), `JwtConfig`, `CorsConfig`, `RateLimitConfig`, `AppConfig`, `ConfigValidationException`, `EnvConfigLoader`.
+  - `persistence`: `DatabaseLifecycle`, `MigrationReport`, `TransactionRunner`, `TransactionScope`, `TransactionMode` (`ReadWrite` y `ReadOnlyReplica`), `TransactionIsolation`.
+  - `cache`: `CacheStore`, `CacheEntryOptions`.
+  - `realtime`: `RoomEventBroadcaster`, `BroadcastChannel`.
+  - `security`: `TokenService`, `AuthenticatedPrincipalPayload`, `TokenVerificationResult`.
+- Documentación normativa `contracts/README.md` y suite de tests unitarios Kotest en `:contracts`.
+
+### Changed
+- El módulo principal (`miscompras-backend-srv`) consume `project(":contracts")` y adapta `DefaultDatabaseFactory`, `DefaultRedisCacheStore`, `DefaultRedisRoomEventBroadcaster`, `DefaultJwtTokenService`, `DefaultEnvConfigLoader`, Koin, plugins y rutas a los nuevos contratos puros.
+- `DefaultEnvConfigLoader` soporta configuración fail-fast tanto para `DB_ENGINE=turso` como `DB_ENGINE=postgres`.
+
 ## [0.2.0] - 2026-12-23
 
 ### Added

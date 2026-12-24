@@ -1,10 +1,11 @@
 package com.miscompras.backend
 
-import com.miscompras.backend.config.AppConfig
 import com.miscompras.backend.config.DefaultEnvConfigLoader
+import com.miscompras.backend.contracts.cache.CacheStore
+import com.miscompras.backend.contracts.config.AppConfig
+import com.miscompras.backend.contracts.persistence.DatabaseLifecycle
+import com.miscompras.backend.contracts.realtime.RoomEventBroadcaster
 import com.miscompras.backend.di.configureKoin
-import com.miscompras.backend.infrastructure.cache.CacheStore
-import com.miscompras.backend.infrastructure.db.DatabaseFactory
 import com.miscompras.backend.plugins.configureCors
 import com.miscompras.backend.plugins.configureLogging
 import com.miscompras.backend.plugins.configureRateLimiting
@@ -12,10 +13,9 @@ import com.miscompras.backend.plugins.configureSecurity
 import com.miscompras.backend.plugins.configureSerialization
 import com.miscompras.backend.plugins.configureSse
 import com.miscompras.backend.plugins.configureStatusPages
-import com.miscompras.backend.realtime.RoomEventBroadcaster
 import com.miscompras.backend.routes.healthRoutes
 import com.miscompras.backend.routes.systemRoutes
-import com.miscompras.backend.security.TokenService
+import com.miscompras.backend.security.JwtVerifierProvider
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationStopping
 import io.ktor.server.cio.CIO
@@ -24,6 +24,7 @@ import io.ktor.server.routing.routing
 import io.lettuce.core.RedisClient
 import org.koin.core.module.Module
 import org.koin.ktor.ext.inject
+import org.slf4j.LoggerFactory
 
 fun main() {
     val config = DefaultEnvConfigLoader().load()
@@ -40,26 +41,47 @@ fun Application.module(
     overrideModules: List<Module> = emptyList(),
     initializeInfrastructure: Boolean = true,
 ) {
+    val logger = LoggerFactory.getLogger("Application")
     configureKoin(appConfig = appConfig, overrideModules = overrideModules)
 
     val config: AppConfig by inject()
-    val databaseFactory: DatabaseFactory by inject()
+    val databaseLifecycle: DatabaseLifecycle by inject()
     val cacheStore: CacheStore by inject()
     val roomEventBroadcaster: RoomEventBroadcaster by inject()
-    val tokenService: TokenService by inject()
+    val jwtVerifierProvider: JwtVerifierProvider by inject()
 
     if (initializeInfrastructure) {
-        databaseFactory.init()
+        val migrationReport = databaseLifecycle.init()
+        logger.info(
+            "Database initialized [engine={}, migrationsApplied={}, schemaVersion={}]",
+            migrationReport.engine,
+            migrationReport.migrationsApplied,
+            migrationReport.currentSchemaVersion,
+        )
     }
 
     monitor.subscribe(ApplicationStopping) {
-        runCatching { roomEventBroadcaster.close() }.getOrNull()
-        runCatching { cacheStore.close() }.getOrNull()
-        runCatching { databaseFactory.close() }.getOrNull()
-        runCatching {
+        try {
+            roomEventBroadcaster.close()
+        } catch (ex: Exception) {
+            logger.debug("Error closing broadcaster: {}", ex.message)
+        }
+        try {
+            cacheStore.close()
+        } catch (ex: Exception) {
+            logger.debug("Error closing cacheStore: {}", ex.message)
+        }
+        try {
+            databaseLifecycle.close()
+        } catch (ex: Exception) {
+            logger.debug("Error closing databaseLifecycle: {}", ex.message)
+        }
+        try {
             val redisClient: RedisClient by inject()
             redisClient.shutdown()
-        }.getOrNull()
+        } catch (ex: Exception) {
+            logger.debug("Error shutting down RedisClient: {}", ex.message)
+        }
     }
 
     configureLogging()
@@ -67,12 +89,12 @@ fun Application.module(
     configureCors(config.cors)
     configureRateLimiting(config.rateLimit)
     configureStatusPages()
-    configureSecurity(tokenService)
+    configureSecurity(jwtVerifierProvider)
     configureSse()
 
     routing {
         healthRoutes(
-            databaseFactory = databaseFactory,
+            databaseLifecycle = databaseLifecycle,
             cacheStore = cacheStore,
         )
         systemRoutes()
