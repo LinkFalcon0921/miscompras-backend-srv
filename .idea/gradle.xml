@@ -21,6 +21,7 @@
           <set>
             <option value="$PROJECT_DIR$" />
             <option value="$PROJECT_DIR$/build-logic" />
+            <option value="$PROJECT_DIR$/contracts" />
           </set>
         </option>
         <option name="myGradleHome" value="C:\Gradle\gradle-9.9.4" />

@@ -6,6 +6,16 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-24
+
+### Added
+- **Fase 1.3 (Persistencia Dual Turso/SQLite + PostgreSQL vía Exposed 1.6.2 JDBC y Bootstrap):**
+  - Dependencia `org.xerial:sqlite-jdbc:3.49.1.0` en el módulo principal (manteniendo `:contracts` 100% puro).
+  - `DefaultFlywayMigrationRunner` seleccionando migraciones por motor (`db/migration/sqlite/` y `db/migration/postgresql/`).
+  - `DefaultTursoDatabaseProvider` (`DatabaseProvider` + `TransactionRunner`) con HikariCP acotado y PRAGMAs configurables (`WAL`, `foreign_keys=ON`, `busy_timeout`).
+  - Endpoint `GET /v1/bootstrap/config` (`BootstrapRoutes.kt` / `ApiRoutes.BOOTSTRAP_CONFIG`) sirviendo `BootstrapConfigDto` con `FeatureFlagProvider.toCoreFeatureFlagsConfig()` y cuotas activas.
+  - Suites Kotest reales: `TursoDatabaseProviderSpec` (Flyway SQLite + Exposed 1.6.2 + PRAGMAs + `TransactionRunner`) y `BootstrapAndHealthRoutesSpec` (`testApplication` sobre Turso/SQLite real + `/health/live`, `/health/ready`, `/v1/bootstrap/config`).
+
 ## [0.2.3] - 2026-12-24
 
 ### Added

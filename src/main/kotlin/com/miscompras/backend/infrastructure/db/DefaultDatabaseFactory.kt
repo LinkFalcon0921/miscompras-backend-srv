@@ -15,7 +15,6 @@ import com.zaxxer.hikari.HikariDataSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import org.flywaydb.core.Flyway
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -54,24 +53,8 @@ class DefaultDatabaseFactory(
         val ds = HikariDataSource(hikariConfig)
         dataSource = ds
 
-        logger.info("Running Flyway database migrations...")
-        val migrationResult =
-            Flyway
-                .configure()
-                .dataSource(ds)
-                .locations("classpath:db/migration")
-                .baselineOnMigrate(true)
-                .load()
-                .migrate()
-        logger.info("Flyway migrations completed. Applied: {}", migrationResult.migrationsExecuted)
-
+        val report = DefaultFlywayMigrationRunner(ds).migrate(engine)
         database = Database.connect(ds)
-        val report =
-            MigrationReport(
-                engine = config.engineName,
-                migrationsApplied = migrationResult.migrationsExecuted,
-                currentSchemaVersion = migrationResult.targetSchemaVersion,
-            )
         lastReport = report
         return report
     }

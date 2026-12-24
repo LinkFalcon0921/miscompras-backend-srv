@@ -3,6 +3,8 @@ package com.miscompras.backend
 import com.miscompras.backend.config.DefaultEnvConfigLoader
 import com.miscompras.backend.contracts.cache.CacheStore
 import com.miscompras.backend.contracts.config.AppConfig
+import com.miscompras.backend.contracts.config.BackendFeatureFlag
+import com.miscompras.backend.contracts.config.FeatureFlagProvider
 import com.miscompras.backend.contracts.persistence.DatabaseLifecycle
 import com.miscompras.backend.contracts.realtime.RoomEventBroadcaster
 import com.miscompras.backend.di.configureKoin
@@ -13,6 +15,7 @@ import com.miscompras.backend.plugins.configureSecurity
 import com.miscompras.backend.plugins.configureSerialization
 import com.miscompras.backend.plugins.configureSse
 import com.miscompras.backend.plugins.configureStatusPages
+import com.miscompras.backend.routes.bootstrapRoutes
 import com.miscompras.backend.routes.healthRoutes
 import com.miscompras.backend.routes.systemRoutes
 import com.miscompras.backend.security.JwtVerifierProvider
@@ -31,7 +34,7 @@ fun main() {
     embeddedServer(
         factory = CIO,
         port = config.port,
-        host = "0.0.0.0",
+        host = config.server.host,
         module = { module(appConfig = config) },
     ).start(wait = true)
 }
@@ -45,6 +48,7 @@ fun Application.module(
     configureKoin(appConfig = appConfig, overrideModules = overrideModules)
 
     val config: AppConfig by inject()
+    val featureFlagProvider: FeatureFlagProvider by inject()
     val databaseLifecycle: DatabaseLifecycle by inject()
     val cacheStore: CacheStore by inject()
     val roomEventBroadcaster: RoomEventBroadcaster by inject()
@@ -76,11 +80,13 @@ fun Application.module(
         } catch (ex: Exception) {
             logger.debug("Error closing databaseLifecycle: {}", ex.message)
         }
-        try {
-            val redisClient: RedisClient by inject()
-            redisClient.shutdown()
-        } catch (ex: Exception) {
-            logger.debug("Error shutting down RedisClient: {}", ex.message)
+        if (featureFlagProvider.isEnabled(BackendFeatureFlag.CACHE_ENABLED)) {
+            try {
+                val redisClient: RedisClient by inject()
+                redisClient.shutdown()
+            } catch (ex: Exception) {
+                logger.debug("Error shutting down RedisClient: {}", ex.message)
+            }
         }
     }
 
@@ -96,6 +102,10 @@ fun Application.module(
         healthRoutes(
             databaseLifecycle = databaseLifecycle,
             cacheStore = cacheStore,
+        )
+        bootstrapRoutes(
+            appConfig = config,
+            featureFlagProvider = featureFlagProvider,
         )
         systemRoutes()
     }
