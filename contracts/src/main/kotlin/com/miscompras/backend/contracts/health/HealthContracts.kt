@@ -48,3 +48,23 @@ interface HealthCheckable {
 
     suspend fun isHealthy(): Boolean = checkHealth().isHealthy
 }
+
+/**
+ * Aggregated readiness snapshot across all registered [HealthCheckable] components.
+ */
+data class AggregatedHealthReport(
+    val status: HealthStatus,
+    val components: List<ComponentHealth>,
+) {
+    val isReady: Boolean
+        get() = status is HealthStatus.Healthy
+}
+
+/**
+ * Port for `/health/live` and `/health/ready` probes decoupling HTTP routes from vendor names.
+ */
+interface HealthCheckPort {
+    fun checkLiveness(): HealthStatus = HealthStatus.Healthy
+
+    suspend fun checkReadiness(): AggregatedHealthReport
+}

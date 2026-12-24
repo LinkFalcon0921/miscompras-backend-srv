@@ -1,0 +1,94 @@
+package com.miscompras.backend.di
+
+import com.miscompras.backend.contracts.cache.CacheStore
+import com.miscompras.backend.contracts.common.ClockProvider
+import com.miscompras.backend.contracts.common.IdGenerator
+import com.miscompras.backend.contracts.config.AppConfig
+import com.miscompras.backend.contracts.config.AppEnvironment
+import com.miscompras.backend.contracts.config.BackendFeatureFlag
+import com.miscompras.backend.contracts.config.CacheEngineConfig
+import com.miscompras.backend.contracts.config.CorsConfig
+import com.miscompras.backend.contracts.config.DatabaseEngineConfig
+import com.miscompras.backend.contracts.config.FeatureFlagProvider
+import com.miscompras.backend.contracts.config.JwtConfig
+import com.miscompras.backend.contracts.config.RateLimitConfig
+import com.miscompras.backend.contracts.health.HealthCheckPort
+import com.miscompras.backend.contracts.persistence.DatabaseLifecycle
+import com.miscompras.backend.contracts.persistence.DatabaseProvider
+import com.miscompras.backend.contracts.persistence.TransactionRunner
+import com.miscompras.backend.contracts.realtime.RoomEventBroadcaster
+import com.miscompras.backend.contracts.security.TokenService
+import com.miscompras.backend.contracts.validation.LifecyclePolicyValidator
+import com.miscompras.backend.contracts.validation.ZeroKnowledgeGuard
+import com.miscompras.backend.infrastructure.cache.DefaultNoOpCacheStore
+import com.miscompras.backend.realtime.DefaultNoOpRoomEventBroadcaster
+import com.miscompras.core.contracts.domain.AccessPolicy
+import com.miscompras.core.contracts.domain.EnvelopeValidator
+import com.miscompras.core.contracts.domain.OfflineReconciler
+import com.miscompras.core.contracts.domain.RoomStateMachine
+import io.kotest.core.spec.style.DescribeSpec
+import io.kotest.matchers.booleans.shouldBeFalse
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
+import org.koin.dsl.koinApplication
+
+class KoinModulesVerificationSpec :
+    DescribeSpec({
+        fun testAppConfig(
+            cacheEnabled: Boolean = false,
+            sseEnabled: Boolean = false,
+        ) = AppConfig(
+            environment = AppEnvironment.LOCAL,
+            port = 8080,
+            logLevel = "INFO",
+            database =
+                DatabaseEngineConfig.Postgres(
+                    primaryUrl = "jdbc:postgresql://localhost:5432/miscompras",
+                    user = "postgres",
+                    password = "secret",
+                ),
+            cache = CacheEngineConfig.InMemory(),
+            jwt = JwtConfig("a".repeat(32), "issuer", "audience"),
+            cors = CorsConfig(listOf("http://localhost:3000")),
+            rateLimit = RateLimitConfig(120),
+            featureFlags =
+                mapOf(
+                    BackendFeatureFlag.CACHE_ENABLED.wireKey to cacheEnabled,
+                    BackendFeatureFlag.SSE_REALTIME_ENABLED.wireKey to sseEnabled,
+                ),
+        )
+
+        describe("Koin Composition Root (allAppModules)") {
+            it("resolves all Ring 0, Ring 1, Security and Core Domain bindings cleanly with NoOp adapters when flags are disabled") {
+                val app =
+                    koinApplication {
+                        modules(allAppModules(testAppConfig(cacheEnabled = false, sseEnabled = false)))
+                    }
+                val koin = app.koin
+
+                koin.get<ClockProvider>()
+                koin.get<IdGenerator>()
+                koin.get<FeatureFlagProvider>()
+                koin.get<ZeroKnowledgeGuard>()
+                koin.get<LifecyclePolicyValidator>()
+                koin.get<EnvelopeValidator>()
+                koin.get<AccessPolicy>()
+                koin.get<OfflineReconciler>()
+                koin.get<RoomStateMachine>()
+                koin.get<TokenService>()
+
+                val dbProvider = koin.get<DatabaseProvider>()
+                dbProvider shouldBe koin.get<DatabaseLifecycle>()
+                dbProvider shouldBe koin.get<TransactionRunner>()
+
+                koin.get<CacheStore>().shouldBeInstanceOf<DefaultNoOpCacheStore>()
+                koin.get<RoomEventBroadcaster>().shouldBeInstanceOf<DefaultNoOpRoomEventBroadcaster>()
+
+                val health = koin.get<HealthCheckPort>().checkReadiness()
+                health.isReady.shouldBeFalse() // DB not initialized yet, Cache NoOp is Healthy
+                health.components.size shouldBe 2
+
+                app.close()
+            }
+        }
+    })

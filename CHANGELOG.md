@@ -6,6 +6,15 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-24
+
+### Added
+- **Fase 1.2 (Anillo 1 + Anillo 2 en `:contracts` alineado con `com.miscompras.core` `0.2.3`):**
+  - Puertos de Anillo 1: `DatabaseProvider` (`engine: DatabaseEngine`), `MigrationRunner` y `HealthCheckPort` (`AggregatedHealthReport`).
+  - Contratos de repositorio Zero-Knowledge de Anillo 2: `RoomRepository`, `CardRepository`, `MemberRepository`, `InviteRepository`, `TimelineRepository` (consumiendo `SequencePageRequest` y `SequencePageResult<T>` de `core 0.2.3` + `requireWithin(PaginationLimitsConfig)`), `SettlementRepository` e `IdempotencyStore` (`IdempotencyRecord`, `IdempotencyCheckResult`).
+  - Adaptadores seguros controlados por Feature Flags en el módulo principal: `DefaultNoOpCacheStore` (`CACHE_ENABLED`), `DefaultNoOpRoomEventBroadcaster` (`SSE_REALTIME_ENABLED`) y `DefaultHealthCheckPort`.
+  - Suites Kotest TCK (`Ring1AndRing2ContractsSpec`) y verificación del grafo Koin (`KoinModulesVerificationSpec`).
+
 ## [0.2.2] - 2026-12-24
 
 ### Added

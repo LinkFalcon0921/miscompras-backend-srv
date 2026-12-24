@@ -1,9 +1,10 @@
 package com.miscompras.backend.infrastructure.db
 
+import com.miscompras.backend.contracts.config.DatabaseEngine
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
 import com.miscompras.backend.contracts.health.ComponentHealth
 import com.miscompras.backend.contracts.health.HealthStatus
-import com.miscompras.backend.contracts.persistence.DatabaseLifecycle
+import com.miscompras.backend.contracts.persistence.DatabaseProvider
 import com.miscompras.backend.contracts.persistence.MigrationReport
 import com.miscompras.backend.contracts.persistence.TransactionIsolation
 import com.miscompras.backend.contracts.persistence.TransactionMode
@@ -24,13 +25,14 @@ import kotlin.time.measureTimedValue
 
 class DefaultDatabaseFactory(
     private val config: DatabaseEngineConfig.Postgres,
-) : DatabaseLifecycle,
+) : DatabaseProvider,
     TransactionRunner {
     private val logger = LoggerFactory.getLogger(DefaultDatabaseFactory::class.java)
     private var dataSource: HikariDataSource? = null
     private var database: Database? = null
     private var lastReport: MigrationReport? = null
 
+    override val engine: DatabaseEngine = config.engine
     override val componentName: String = config.engineName
 
     override fun init(): MigrationReport {
