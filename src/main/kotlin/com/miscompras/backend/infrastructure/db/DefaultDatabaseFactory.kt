@@ -6,9 +6,9 @@ import com.zaxxer.hikari.HikariDataSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.flywaydb.core.Flyway
-import org.jetbrains.exposed.sql.Database
-import org.jetbrains.exposed.sql.transactions.TransactionManager
-import org.jetbrains.exposed.sql.transactions.experimental.newSuspendedTransaction
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.slf4j.LoggerFactory
 
 class DefaultDatabaseFactory(
@@ -58,7 +58,7 @@ class DefaultDatabaseFactory(
         val db = database ?: return false
         return runCatching {
             withContext(Dispatchers.IO) {
-                newSuspendedTransaction(db = db) {
+                transaction(db = db) {
                     exec("SELECT 1") { rs -> rs.next() && rs.getInt(1) == 1 } ?: false
                 }
             }

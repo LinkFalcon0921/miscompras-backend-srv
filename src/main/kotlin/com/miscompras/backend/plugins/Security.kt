@@ -1,7 +1,8 @@
 package com.miscompras.backend.plugins
 
 import com.miscompras.backend.security.TokenService
-import com.miscompras.core.models.ApiErrorResponse
+import com.miscompras.core.contracts.ApiErrorCode
+import com.miscompras.core.contracts.ApiErrorResponse
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
 import io.ktor.server.application.install
@@ -31,9 +32,10 @@ fun Application.configureSecurity(tokenService: TokenService) {
                     status = HttpStatusCode.Unauthorized,
                     message =
                         ApiErrorResponse(
-                            code = "UNAUTHORIZED",
+                            errorCode = ApiErrorCode.UNAUTHORIZED,
                             message = "Missing, expired, or invalid JWT token.",
-                            requestId = call.callId,
+                            retryable = false,
+                            details = call.callId?.let { mapOf("requestId" to it) }.orEmpty(),
                         ),
                 )
             }
