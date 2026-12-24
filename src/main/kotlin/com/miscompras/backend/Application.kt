@@ -53,13 +53,13 @@ fun Application.module(
     }
 
     monitor.subscribe(ApplicationStopping) {
-        runCatching { roomEventBroadcaster.close() }
-        runCatching { cacheStore.close() }
-        runCatching { databaseFactory.close() }
+        runCatching { roomEventBroadcaster.close() }.getOrNull()
+        runCatching { cacheStore.close() }.getOrNull()
+        runCatching { databaseFactory.close() }.getOrNull()
         runCatching {
             val redisClient: RedisClient by inject()
             redisClient.shutdown()
-        }
+        }.getOrNull()
     }
 
     configureLogging()

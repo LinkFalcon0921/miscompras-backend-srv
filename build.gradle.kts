@@ -4,7 +4,7 @@ plugins {
     alias(ktorLibs.plugins.ktor)
     alias(libs.plugins.ktlint)
     alias(libs.plugins.kover)
-    `maven-publish`
+    id("com.miscompras.core.consumer")
 }
 
 group = "com.miscompras.backend"
@@ -16,6 +16,12 @@ application {
 
 kotlin {
     jvmToolchain(21)
+}
+
+miscomprasCore {
+    // Nivel 1 (opcional): si se deja vacío o comentado, cae a Nivel 2 (core.version / CORE_VERSION)
+    // y luego a Nivel 3 (miscompras-core en gradle/libs.versions.toml).
+    // coreVersion.set("0.1.0")
 }
 
 ktor {
@@ -34,42 +40,18 @@ sourceSets {
 }
 
 // ✅ Sin warnings en Gradle 9.8.1+ (lazy y compatible con dependencies { })
-val integrationTestImplementation = configurations.named("integrationTestImplementation") {
-    extendsFrom(configurations.testImplementation.get())
-}
-val integrationTestRuntimeOnly = configurations.named("integrationTestRuntimeOnly") {
-    extendsFrom(configurations.testRuntimeOnly.get())
-}
-
-publishing {
-    repositories {
-        maven {
-            val user = providers.gradleProperty("gpr.user").getOrNull() ?: System.getenv("USERNAME")
-            val passwordKey = providers.gradleProperty("gpr.key").getOrNull() ?: System.getenv("TOKEN")
-
-
-            name = "GitHubPackages"
-            url = uri("https://maven.pkg.github.com/$user/miscompras-shared-core")
-            credentials {
-                username = user
-                password = passwordKey
-            }
-        }
+val integrationTestImplementation =
+    configurations.named("integrationTestImplementation") {
+        extendsFrom(configurations.testImplementation.get())
     }
-    publications {
-        register<MavenPublication>("gpr") {
-            from(components["java"])
-        }
+val integrationTestRuntimeOnly =
+    configurations.named("integrationTestRuntimeOnly") {
+        extendsFrom(configurations.testRuntimeOnly.get())
     }
-}
 
 dependencies {
-    // Shared Core (com.miscompras.core)
-    implementation(libs.bundles.miscompras.core)
-
     // Ktor Server (CIO engine + modular plugins via ktorLibs catalog)
     implementation(ktorLibs.server.cio)
-    implementation(ktorLibs.server.netty)
     implementation(ktorLibs.server.core)
     implementation(ktorLibs.server.contentNegotiation)
     implementation(ktorLibs.serialization.kotlinx.json)
@@ -101,7 +83,8 @@ dependencies {
     implementation(libs.postgresql)
     implementation(libs.bundles.flyway)
 
-    // Redis (Lettuce + Reactive Coroutines)
+    // Redis (Lettuce + Netty BOM + Reactive Coroutines)
+    implementation(platform(libs.netty.bom))
     implementation(libs.lettuce.core)
     implementation(libs.kotlinx.coroutines.reactive)
     implementation(libs.kotlinx.datetime)
@@ -126,14 +109,15 @@ tasks.withType<Test>().configureEach {
     useJUnitPlatform()
 }
 
-val integrationTest = tasks.register<Test>("integrationTest") {
-    description = "Runs Docker-backed integration tests using Testcontainers (PostgreSQL & Redis)."
-    group = LifecycleBasePlugin.VERIFICATION_GROUP
-    testClassesDirs = sourceSets["integrationTest"].output.classesDirs
-    classpath = sourceSets["integrationTest"].runtimeClasspath
-    shouldRunAfter(tasks.test)
-    useJUnitPlatform()
-}
+val integrationTest =
+    tasks.register<Test>("integrationTest") {
+        description = "Runs Docker-backed integration tests using Testcontainers (PostgreSQL & Redis)."
+        group = LifecycleBasePlugin.VERIFICATION_GROUP
+        testClassesDirs = sourceSets["integrationTest"].output.classesDirs
+        classpath = sourceSets["integrationTest"].runtimeClasspath
+        shouldRunAfter(tasks.test)
+        useJUnitPlatform()
+    }
 
 tasks.named("check") {
     dependsOn(integrationTest)

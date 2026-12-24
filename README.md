@@ -8,6 +8,7 @@ Backend oficial de **MisCompras** construido en **Kotlin 2.5.0**, **Java 21** y 
 - [ARCHITECTURE.md](ARCHITECTURE.md): capas del servicio, integración con `miscompras-shared-core`, Exposed + Flyway + HikariCP, Lettuce Redis y `StatusPages`.
 - [DEPLOYMENT.md](DEPLOYMENT.md): ejecución local con `docker-compose.yml` y guía paso a paso para Dokploy.
 - [TESTING.md](TESTING.md): estrategia de pruebas (Kotest, MockK, `testApplication`, Koin `verify()`, Testcontainers) y comandos Gradle.
+- [docs/BUILD_AND_PLUGIN_PHASES.md](docs/BUILD_AND_PLUGIN_PHASES.md): evolución por fases (0.1–0.3) del stack, acceso a GitHub Packages, `build-logic` y jerarquía DSL de `miscompras-shared-core`.
 - [CHANGELOG.md](CHANGELOG.md): historial de versiones.
 
 ## Inicio rápido (Local)
@@ -33,8 +34,28 @@ Endpoints de infraestructura disponibles:
 ./gradlew check
 ```
 
-Para desarrollar usando un checkout local de `../miscompras-shared-core`:
+## Consumo de `miscompras-shared-core` (`build-logic`)
+
+El repositorio centraliza la resolución y el versionado de `com.miscompras.core` mediante dos plugins Gradle en `build-logic/`:
+
+- `com.miscompras.core.repositories` (Settings): registra GitHub Packages (`gpr.owner` / `GPR_OWNER` / `GITHUB_REPOSITORY_OWNER` + credenciales `gpr.user`/`gpr.key`, `GPR_USER`/`GPR_KEY` o `GITHUB_ACTOR`/`GITHUB_TOKEN`) y soporta composite build local.
+- `com.miscompras.core.consumer` (Project): agrega `shared-models`, `shared-contracts` y `shared-domain` configurables vía DSL `miscomprasCore { ... }` y resuelve la versión con prioridad:
+  1. `-Pcore.version=X.Y.Z` o `core.version` en `gradle.properties`
+  2. Variable de entorno `CORE_VERSION`
+  3. Versión por defecto `miscompras-core` en `gradle/libs.versions.toml`
+
+Override temporal de versión del core:
+
+```bash
+./gradlew dependencyInsight --dependency com.miscompras.core:shared-domain --configuration runtimeClasspath -Pcore.version=0.1.0
+# o mediante variable de entorno:
+CORE_VERSION=0.1.0 ./gradlew build
+```
+
+Desarrollo usando un checkout local de `miscompras-shared-core` (sin publicar):
 
 ```bash
 ./gradlew check -PuseLocalCore=true
+# ruta personalizada opcional:
+./gradlew check -PuseLocalCore=true -PlocalCorePath=../otra-ruta/miscompras-shared-core
 ```

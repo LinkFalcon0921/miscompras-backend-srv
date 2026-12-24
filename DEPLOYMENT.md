@@ -41,11 +41,18 @@
 ### 2.2 Build Args (SOLO etapa `builder`)
 En Dokploy -> **Environment** -> **Build Arguments** (o sección `Build Args`), configura:
 ```env
-GPR_OWNER=flintcore
+GPR_OWNER=<owner-github>
 GPR_USER=<usuario-o-bot-github>
 GPR_KEY=<pat-con-read-packages>
+# Opcional: fuerza una versión específica de com.miscompras.core sobre libs.versions.toml
+CORE_VERSION=
 ```
-> **Seguridad:** El `Dockerfile` multi-etapa declara `ARG GPR_OWNER`, `ARG GPR_USER` y `ARG GPR_KEY` **exclusivamente** en la etapa `builder`. La imagen final `runtime` solo copia el fat-JAR compilado y corre con usuario no-root (`appuser`), sin rastros de credenciales de GitHub Packages.
+> **Seguridad:** El `Dockerfile` multi-etapa declara `ARG GPR_OWNER`, `ARG GPR_USER`, `ARG GPR_KEY` y `ARG CORE_VERSION=""` **exclusivamente** en la etapa `builder`, pasándolos únicamente de forma inline al comando `RUN ./gradlew --no-daemon installDist` (nunca en `ENV`). La imagen final `runtime` solo copia la distribución compilada (`/app`) y corre con usuario no-root (`appuser`), sin rastros de credenciales de GitHub Packages.
+
+> **Override de versión de `miscompras-shared-core`:**
+> - En local: `-Pcore.version=X.Y.Z` o `CORE_VERSION=X.Y.Z`.
+> - En desarrollo contra un checkout local sin publicar: `-PuseLocalCore=true` (y opcionalmente `-PlocalCorePath=../miscompras-shared-core`).
+> - En Docker/Dokploy: pasa `--build-arg CORE_VERSION=X.Y.Z` (si queda vacío, se usa la versión `miscompras-core` declarada en `gradle/libs.versions.toml`).
 
 ### 2.3 Environment Variables por ambiente
 

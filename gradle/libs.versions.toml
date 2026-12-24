@@ -2,6 +2,7 @@
 kotlin = "2.5.0"
 coroutines = "1.11.0"
 datetime = "0.9.1"
+# Custom OWNED Projects
 miscompras-core = "0.1.1"
 
 # Logging
@@ -19,9 +20,10 @@ flyway = "13.15.0"
 
 # Redis
 lettuce = "7.9.0.RELEASE"
+netty = "4.2.22.Final"
 
 # Quality & Testing
-ktlint-plugin = "12.2.0"
+ktlint-plugin = "15.0.1"
 kover = "0.9.11"
 kotest = "6.3.0"
 mockk = "1.14.13"
@@ -64,6 +66,7 @@ flyway-database-postgresql = { module = "org.flywaydb:flyway-database-postgresql
 
 # Redis
 lettuce-core = { module = "io.lettuce:lettuce-core", version.ref = "lettuce" }
+netty-bom = { module = "io.netty:netty-bom", version.ref = "netty" }
 
 # Testing (Kotest BOM + MockK + Testcontainers BOM)
 kotest-bom = { module = "io.kotest:kotest-bom", version.ref = "kotest" }
