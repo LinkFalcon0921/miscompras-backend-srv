@@ -9,7 +9,13 @@ Backend oficial de **MisCompras** construido en **Kotlin 2.5.0**, **Java 21** y 
 - [DEPLOYMENT.md](DEPLOYMENT.md): ejecución local con `docker-compose.yml` y guía paso a paso para Dokploy.
 - [TESTING.md](TESTING.md): estrategia de pruebas (Kotest, MockK, `testApplication`, Koin `verify()`, Testcontainers) y comandos Gradle.
 - [docs/BUILD_AND_PLUGIN_PHASES.md](docs/BUILD_AND_PLUGIN_PHASES.md): evolución por fases (0.1–0.3) del stack, acceso a GitHub Packages, `build-logic` y jerarquía DSL de `miscompras-shared-core`.
+- [docs/BRANCHING_AND_RELEASES.md](docs/BRANCHING_AND_RELEASES.md): gobernanza de ramas (`feature/* -> develop -> staging -> main`), versionado `MAJOR.MINOR.HOTFIX`, workflows y etiquetado automático `vX.Y.Z`.
+- [CONTRIBUTING.md](CONTRIBUTING.md): guía de contribución, convención de ramas y Conventional Commits.
 - [CHANGELOG.md](CHANGELOG.md): historial de versiones.
+
+## Flujo de Ramas y Releases
+
+El servicio sigue estrictamente la cadena de promoción **`feature/*` (o `fix/*`, `chore/*`, `docs/*`, `refactor/*`) → `develop` → `staging` → `main` (+ tag anotado `vX.Y.Z`)**, con soporte para `hotfix/* → main` y back-merge `main → staging → develop`. Consulta las reglas de validación, workflows activos y Branch Protection en [docs/BRANCHING_AND_RELEASES.md](docs/BRANCHING_AND_RELEASES.md).
 
 ## Inicio rápido (Local)
 

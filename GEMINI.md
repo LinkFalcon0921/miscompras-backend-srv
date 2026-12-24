@@ -50,12 +50,13 @@ El backend consume los artefactos de `com.miscompras.core` publicados en GitHub 
 1. **Fuente única de verdad de versión:** `version=<MAJOR>.<MINOR>.<HOTFIX>` en `gradle.properties` (ejemplo: `0.1.0`).
    - Formato obligatorio: tres enteros no negativos separados por punto (`^\d+\.\d+\.\d+$`), sin sufijos `-SNAPSHOT` en ramas protegidas.
 2. **Sincronización con `CHANGELOG.md`:**
-   - Todo cambio que incremente la versión debe documentarse bajo `[Unreleased]` durante desarrollo y promoverse a su sección `[X.Y.Z] - YYYY-MM-DD` antes de pasar a `staging`/`master`.
-   - En CI (`ci.yml`), los PRs hacia `develop` validan el flujo de ramas y el bump de versión cuando corresponde.
+   - Todo cambio que incremente la versión debe documentarse bajo `[Unreleased]` durante desarrollo y promoverse a su sección `[X.Y.Z] - YYYY-MM-DD` antes de pasar a `staging`/`main`.
+   - En GitHub Actions (`validate-branch-flow.yml` y `validate-version-bump.yml`), todos los PRs hacia `develop`, `staging` y `main` validan el flujo de ramas, el formato `MAJOR.MINOR.HOTFIX`, `CHANGELOG.md` y la disponibilidad del tag `vX.Y.Z`.
 3. **Flujo de ramas obligatorio:**
-   - `feature/*`, `fix/*`, `chore/*`, `hotfix/*` -> PR hacia `develop`.
+   - `feature/*`, `fix/*`, `chore/*`, `docs/*`, `refactor/*` -> PR hacia `develop`.
    - `develop` -> PR de promoción hacia `staging`.
-   - `staging` -> PR de promoción hacia `master` (genera tag `vX.Y.Z` y GitHub Release automáticamente; este backend **no** publica artefactos Maven).
+   - `staging` -> PR de promoción hacia `main` (dispara `release-tag.yml` para generar el tag anotado `vX.Y.Z` y GitHub Release automáticamente; este backend **no** publica artefactos Maven).
+   - `hotfix/*` -> PR de emergencia hacia `main` (seguido de back-merge `main -> staging -> develop`).
 
 ---
 
