@@ -6,6 +6,33 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
+### Added
+- Propiedad DSL `coreVersion: Property<String>` en `miscomprasCore` (`com.miscompras.core.consumer`) con jerarquía estricta de 3 niveles:
+  1. Nivel 1: `miscomprasCore.coreVersion` en `build.gradle.kts`.
+  2. Nivel 2: `core.version` (`gradle.properties` / `-Pcore.version`) -> `CORE_VERSION` (env).
+  3. Nivel 3 (fallback): `miscompras-core` en `gradle/libs.versions.toml`.
+- Bloque `miscomprasCore { }` visible y documentado en el `build.gradle.kts` raíz.
+- Documentación versionada por fases en `docs/BUILD_AND_PLUGIN_PHASES.md`, enlazada desde `README.md`.
+
+### Changed
+- Migrados los imports de persistencia de Exposed `0.6.x` (`org.jetbrains.exposed.sql.*`) a Exposed `1.6.2` (`org.jetbrains.exposed.v1.jdbc.*`).
+- Eliminado `ktorLibs.server.netty` de `build.gradle.kts`, manteniendo únicamente `ktorLibs.server.cio` como motor Ktor.
+- Añadido `io.netty:netty-bom:4.2.22.Final` (`implementation(platform(libs.netty.bom))`) para alinear todos los módulos transitivos de Netty usados por `lettuce-core`.
+- Actualizado `ktlint-plugin` de `12.2.0` a `15.0.1`, eliminando el warning de deprecación `Configuration.setVisible(boolean)` en Gradle `9.8.1`.
+
+## [0.1.1] - 2026-12-23
+
+### Added
+- Composite build `build-logic/` con los plugins Gradle reutilizables `com.miscompras.core.repositories` (`Plugin<Settings>`) y `com.miscompras.core.consumer` (`Plugin<Project>`) compatibles con Gradle `9.8.1`, Kotlin `2.5.0` y Configuration Cache.
+- Soporte de override de versión de `com.miscompras.core` vía `-Pcore.version` / `CORE_VERSION` (fallback a `miscompras-core` en `gradle/libs.versions.toml`) y soporte `-PuseLocalCore=true` / `-PlocalCorePath`.
+
+### Changed
+- Refactorizados `settings.gradle.kts` y `build.gradle.kts` para consumir `com.miscompras.core.repositories` y `com.miscompras.core.consumer`.
+- Actualizado `Dockerfile` para construir con `./gradlew installDist` pasando `GPR_OWNER`, `GPR_USER`, `GPR_KEY` y `CORE_VERSION` únicamente de forma inline en `RUN` de la etapa `builder` (sin `ENV` ni exposición en `runtime`).
+- Actualizados `README.md` y `DEPLOYMENT.md` con guía de uso de los plugins `build-logic`, overrides de versión y desarrollo local.
+
 ## [0.1.0] - 2026-12-23
 
 ### Added

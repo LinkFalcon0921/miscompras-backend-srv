@@ -1,6 +1,6 @@
 package com.miscompras.backend.realtime
 
-import com.miscompras.core.models.RoomEventEnvelope
+import com.miscompras.core.contracts.RoomEventEnvelope
 import kotlinx.coroutines.flow.Flow
 
 /**

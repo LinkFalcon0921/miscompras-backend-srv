@@ -34,18 +34,25 @@
 ### 2.1 Creación de la aplicación
 1. En **Dokploy**, crea un nuevo proyecto (por ejemplo `miscompras`) y añade dos servicios tipo **Application**:
    - `miscompras-backend-staging` (conectado a la rama `staging`).
-   - `miscompras-backend-prod` (conectado a la rama `master`).
+   - `miscompras-backend-prod` (conectado a la rama `main`).
 2. En **Source**, selecciona **GitHub**, elige el repositorio `miscompras-backend-srv` y la rama correspondiente.
 3. En **Build Type**, selecciona **Dockerfile** y apunta a `./Dockerfile` (contexto `.`).
 
 ### 2.2 Build Args (SOLO etapa `builder`)
 En Dokploy -> **Environment** -> **Build Arguments** (o sección `Build Args`), configura:
 ```env
-GPR_OWNER=flintcore
+GPR_OWNER=<owner-github>
 GPR_USER=<usuario-o-bot-github>
 GPR_KEY=<pat-con-read-packages>
+# Opcional: fuerza una versión específica de com.miscompras.core sobre libs.versions.toml
+CORE_VERSION=
 ```
-> **Seguridad:** El `Dockerfile` multi-etapa declara `ARG GPR_OWNER`, `ARG GPR_USER` y `ARG GPR_KEY` **exclusivamente** en la etapa `builder`. La imagen final `runtime` solo copia el fat-JAR compilado y corre con usuario no-root (`appuser`), sin rastros de credenciales de GitHub Packages.
+> **Seguridad:** El `Dockerfile` multi-etapa declara `ARG GPR_OWNER`, `ARG GPR_USER`, `ARG GPR_KEY` y `ARG CORE_VERSION=""` **exclusivamente** en la etapa `builder`, pasándolos únicamente de forma inline al comando `RUN ./gradlew --no-daemon installDist` (nunca en `ENV`). La imagen final `runtime` solo copia la distribución compilada (`/app`) y corre con usuario no-root (`appuser`), sin rastros de credenciales de GitHub Packages.
+
+> **Override de versión de `miscompras-shared-core`:**
+> - En local: `-Pcore.version=X.Y.Z` o `CORE_VERSION=X.Y.Z`.
+> - En desarrollo contra un checkout local sin publicar: `-PuseLocalCore=true` (y opcionalmente `-PlocalCorePath=../miscompras-shared-core`).
+> - En Docker/Dokploy: pasa `--build-arg CORE_VERSION=X.Y.Z` (si queda vacío, se usa la versión `miscompras-core` declarada en `gradle/libs.versions.toml`).
 
 ### 2.3 Environment Variables por ambiente
 
@@ -75,19 +82,21 @@ Configura las sondas del contenedor y del balanceador:
   - Expected HTTP Status: `200`
   - Nota: `/health/ready` devuelve `503` si PostgreSQL o Redis no responden, evitando dirigir tráfico a réplicas degradadas.
 
-### 2.5 Webhooks para `staging` y `master`
+### 2.5 Webhooks para `staging` y `main`
+> **Nota de fase:** Actualmente los workflows en `.github/workflows/` cubren únicamente gobernanza de ramas, versionado y tagging en `main`. La automatización de build/CD y los webhooks de Dokploy se habilitarán en la fase de despliegue.
+
 1. En cada servicio de Dokploy (`staging` y `prod`), activa **Auto Deploy** y copia su **Webhook URL**.
 2. En GitHub -> **Settings** -> **Webhooks** -> **Add webhook**:
    - Payload URL: URL del webhook de Dokploy.
    - Content type: `application/json`.
    - Events: `Just the push event`.
-3. Flujo automático:
+3. Flujo automático (cuando se active la fase de despliegue):
    - Merge a `staging` (vía `promote-to-staging.yml`) -> dispara deploy automático en `miscompras-backend-staging`.
-   - Merge a `master` (vía `promote-to-master.yml`) -> dispara `auto-tag-on-merge.yml` (crea tag `vX.Y.Z` y GitHub Release) y deploy automático en `miscompras-backend-prod`.
+   - Merge a `main` (vía `promote-to-main.yml`) -> dispara `release-tag.yml` (crea tag anotado `vX.Y.Z` y GitHub Release) y deploy automático en `miscompras-backend-prod`.
 
 ### 2.6 Rollback por Tag
 Si una versión en producción presenta incidencias:
 1. Identifica el último tag estable en GitHub Releases (ejemplo: `v0.1.0`).
 2. **Opción A (Dokploy directo):** En `miscompras-backend-prod` -> **Deployments**, haz clic en **Rollback** sobre el deployment anterior exitoso, o cambia temporalmente la referencia de Git al tag `v0.1.0` y ejecuta **Redeploy**.
-3. **Opción B (Git revert controlado):** Crea un hotfix o `git revert` sobre `master` siguiendo el flujo de emergencia y verifica que las migraciones de Flyway sean compatibles hacia atrás (Flyway no hace rollback automático de DDL destructivo; aplicar siempre migraciones *expand-and-contract*).
+3. **Opción B (Git revert controlado):** Crea un `hotfix/*` o `git revert` sobre `main` siguiendo el flujo de emergencia (y sincroniza `main -> staging -> develop`) verificando que las migraciones de Flyway sean compatibles hacia atrás (Flyway no hace rollback automático de DDL destructivo; aplicar siempre migraciones *expand-and-contract*).
 4. Valida `/health/live`, `/health/ready` y logs JSON tras el rollback.

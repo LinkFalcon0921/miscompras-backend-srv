@@ -1,6 +1,8 @@
 package com.miscompras.backend.config
 
-enum class AppEnvironment(val value: String) {
+enum class AppEnvironment(
+    val value: String,
+) {
     LOCAL("local"),
     STAGING("staging"),
     PRODUCTION("production"),

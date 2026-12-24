@@ -1,0 +1,65 @@
+# Governance workflow: enforces strict branch promotion flow (develop -> staging -> main).
+# Note: Build, test, Docker, and Dokploy CD jobs are intentionally excluded in this phase
+# and will be integrated in the deployment phase.
+
+name: Validate Branch Flow
+
+on:
+  pull_request:
+    branches:
+      - develop
+      - staging
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-branch-flow-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  validate-branch-flow:
+    name: Validate Branch Flow
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate allowed branch transitions
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          echo "Validating PR flow: ${HEAD_REF} -> ${BASE_REF}"
+
+          case "${BASE_REF}" in
+            develop)
+              if [[ "${HEAD_REF}" =~ ^(feature|fix|chore|docs|refactor)/.+ ]] || [[ "${HEAD_REF}" == "staging" ]]; then
+                echo "OK: Allowed transition ${HEAD_REF} -> ${BASE_REF}"
+                exit 0
+              fi
+              echo "ERROR: Invalid PR transition '${HEAD_REF}' -> 'develop'."
+              echo "Allowed sources for 'develop': feature/*, fix/*, chore/*, docs/*, refactor/*, or 'staging' (back-merge)."
+              exit 1
+              ;;
+            staging)
+              if [[ "${HEAD_REF}" == "develop" || "${HEAD_REF}" == "main" ]]; then
+                echo "OK: Allowed transition ${HEAD_REF} -> ${BASE_REF}"
+                exit 0
+              fi
+              echo "ERROR: Invalid PR transition '${HEAD_REF}' -> 'staging'."
+              echo "Allowed sources for 'staging': 'develop' or 'main' (back-merge)."
+              exit 1
+              ;;
+            main)
+              if [[ "${HEAD_REF}" == "staging" ]] || [[ "${HEAD_REF}" =~ ^hotfix/.+ ]]; then
+                echo "OK: Allowed transition ${HEAD_REF} -> ${BASE_REF}"
+                exit 0
+              fi
+              echo "ERROR: Invalid PR transition '${HEAD_REF}' -> 'main'."
+              echo "Allowed sources for 'main': 'staging' or 'hotfix/*'."
+              exit 1
+              ;;
+            *)
+              echo "ERROR: Unsupported target branch '${BASE_REF}'."
+              exit 1
+              ;;
+          esac

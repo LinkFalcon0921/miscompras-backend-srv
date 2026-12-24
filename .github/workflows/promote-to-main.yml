@@ -1,0 +1,62 @@
+# Governance workflow: opens or updates the promotion PR from staging to main.
+# Follows the exact convention of miscompras-shared-core (PROMOTION_TOKEN || GITHUB_TOKEN).
+
+name: Promote staging to main
+
+on:
+  push:
+    branches:
+      - staging
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: promote-to-main
+  cancel-in-progress: true
+
+jobs:
+  promote-to-main:
+    name: Create or update PR staging -> main
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check diff and create or update PR to main
+        env:
+          GH_TOKEN: ${{ secrets.PROMOTION_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          git fetch origin main staging --quiet
+          AHEAD="$(git rev-list --count origin/main..origin/staging)"
+          if [[ "${AHEAD}" -eq 0 ]]; then
+            echo "No hay cambios nuevos en staging respecto a main."
+            exit 0
+          fi
+
+          VERSION="$(grep -E '^version=' gradle.properties | head -n1 | cut -d'=' -f2 | tr -d '[:space:]')"
+          bash .github/scripts/generate-pr-body.sh \
+            "main" \
+            "staging" \
+            pr_body.md \
+            "Usar **Merge commit**. Al aprobar y fusionar en \`main\`, \`release-tag.yml\` creará automáticamente el tag anotado \`v${VERSION}\` y el GitHub Release."
+
+          EXISTING_PR="$(gh pr list --base main --head staging --state open --json number --jq '.[0].number // empty')"
+          if [[ -n "${EXISTING_PR}" ]]; then
+            gh pr edit "${EXISTING_PR}" \
+              --title "chore(release): promote staging to main (v${VERSION})" \
+              --body-file pr_body.md
+            echo "Actualizado PR #${EXISTING_PR} (staging -> main)."
+          else
+            gh pr create \
+              --base main \
+              --head staging \
+              --title "chore(release): promote staging to main (v${VERSION})" \
+              --body-file pr_body.md
+          fi
