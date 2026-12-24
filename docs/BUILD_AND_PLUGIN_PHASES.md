@@ -119,3 +119,9 @@ Con `coreVersion` comentado y sin `core.version` ni `CORE_VERSION`, Gradle resue
        // coreVersion.set("0.1.1") // Opcional (Nivel 1)
    }
    ```
+
+---
+
+## Gobernanza de Ramas y Releases (`develop -> staging -> main`)
+
+La promoción por ambientes y el etiquetado automático (`vX.Y.Z`) están gobernados por los workflows modulares en `.github/workflows/` (`validate-branch-flow.yml`, `validate-version-bump.yml`, `auto-pr.yml`, `promote-to-staging.yml`, `promote-to-main.yml` y `release-tag.yml`), alineados con `miscompras-shared-core` y sin jobs de empaquetado ni despliegue en esta fase. Consulta la guía completa en [docs/BRANCHING_AND_RELEASES.md](BRANCHING_AND_RELEASES.md).

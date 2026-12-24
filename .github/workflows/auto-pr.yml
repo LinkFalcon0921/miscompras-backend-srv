@@ -1,0 +1,73 @@
+# Governance workflow: opens or updates PRs from working branches to develop (and hotfix/* to main).
+# Follows the exact convention of miscompras-shared-core (PROMOTION_TOKEN || GITHUB_TOKEN).
+
+name: Auto PR
+
+on:
+  push:
+    branches:
+      - "feature/**"
+      - "fix/**"
+      - "chore/**"
+      - "docs/**"
+      - "refactor/**"
+      - "hotfix/**"
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: auto-pr-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  auto-pr:
+    name: Create or Update PR
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check diff and create or update PR
+        env:
+          GH_TOKEN: ${{ secrets.PROMOTION_TOKEN || secrets.GITHUB_TOKEN }}
+          HEAD_BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+
+          if [[ "${HEAD_BRANCH}" =~ ^hotfix/.+ ]]; then
+            BASE_BRANCH="main"
+            STRATEGY_NOTE="Usar **Merge commit** (hotfix de emergencia). Tras fusionar, sincronizar \`main -> staging -> develop\`."
+          else
+            BASE_BRANCH="develop"
+            STRATEGY_NOTE="Usar **Squash and merge**."
+          fi
+
+          git fetch origin "${BASE_BRANCH}" --quiet
+          AHEAD="$(git rev-list --count "origin/${BASE_BRANCH}..HEAD")"
+          if [[ "${AHEAD}" -eq 0 ]]; then
+            echo "No hay commits nuevos en ${HEAD_BRANCH} respecto a ${BASE_BRANCH}."
+            exit 0
+          fi
+
+          bash .github/scripts/generate-pr-body.sh "${BASE_BRANCH}" "${HEAD_BRANCH}" pr_body.md "${STRATEGY_NOTE}"
+
+          EXISTING_PR="$(gh pr list --base "${BASE_BRANCH}" --head "${HEAD_BRANCH}" --state open --json number --jq '.[0].number // empty')"
+          if [[ -n "${EXISTING_PR}" ]]; then
+            gh pr edit "${EXISTING_PR}" --body-file pr_body.md
+            echo "Actualizado PR #${EXISTING_PR} (${HEAD_BRANCH} -> ${BASE_BRANCH})."
+          else
+            PR_TITLE="$(git log -1 --pretty=%s)"
+            if [[ -z "${PR_TITLE}" ]]; then
+              PR_TITLE="chore: ${HEAD_BRANCH}"
+            fi
+
+            gh pr create \
+              --base "${BASE_BRANCH}" \
+              --head "${HEAD_BRANCH}" \
+              --title "${PR_TITLE}" \
+              --body-file pr_body.md
+          fi

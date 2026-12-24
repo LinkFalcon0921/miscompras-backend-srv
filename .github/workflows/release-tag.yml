@@ -1,0 +1,72 @@
+# Governance workflow: creates and pushes the annotated tag v<version> and GitHub Release on push to main.
+# Note: Build, distribution packaging (installDist/publish), Docker, and Dokploy CD jobs are
+# intentionally excluded in this phase and will be integrated in the deployment phase.
+
+name: Release Tag on main
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-tag-main
+  cancel-in-progress: false
+
+jobs:
+  release-tag:
+    name: Create Annotated Tag & GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Create annotated tag and GitHub Release from CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          VERSION="$(grep -E '^version=' gradle.properties | head -n1 | cut -d'=' -f2 | tr -d '[:space:]')"
+          if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: version='${VERSION}' in gradle.properties must follow MAJOR.MINOR.HOTFIX."
+            exit 1
+          fi
+
+          TAG="v${VERSION}"
+          if [[ -n "$(git ls-remote --tags origin "refs/tags/${TAG}")" ]]; then
+            echo "Tag ${TAG} already exists on origin. Skipping tag and release creation."
+            exit 0
+          fi
+
+          # Extract release notes for [${VERSION}] from CHANGELOG.md
+          awk -v ver="${VERSION}" '
+            $0 ~ "^## \\[" ver "\\]" { in_section=1; next }
+            in_section && /^## \[/ { exit }
+            in_section { print }
+          ' CHANGELOG.md > release_notes.md
+
+          if [[ ! -s release_notes.md ]] || [[ -z "$(tr -d '[:space:]' < release_notes.md)" ]]; then
+            echo "Release ${TAG}" > release_notes.md
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git tag -a "${TAG}" -F release_notes.md
+          git push origin "refs/tags/${TAG}"
+          echo "Created and pushed annotated tag ${TAG}."
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "GitHub Release ${TAG} already exists. Skipping."
+          else
+            gh release create "${TAG}" \
+              --title "${TAG}" \
+              --notes-file release_notes.md
+            echo "Created GitHub Release ${TAG}."
+          fi
