@@ -1,4 +1,5 @@
-# Governance workflow: creates and pushes the annotated tag v<version> and GitHub Release on push to main.
+# Governance workflow: creates a Verified release tag v<version> and GitHub Release on push to main
+# via the GitHub API (compatible with "Require signed commits" rulesets).
 # Note: Build, distribution packaging (installDist/publish), Docker, and Dokploy CD jobs are
 # intentionally excluded in this phase and will be integrated in the deployment phase.
 
@@ -18,7 +19,7 @@ concurrency:
 
 jobs:
   release-tag:
-    name: Create Annotated Tag & GitHub Release
+    name: Create Verified Tag & GitHub Release
     runs-on: ubuntu-latest
     steps:
       - name: Checkout main
@@ -26,7 +27,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Create annotated tag and GitHub Release from CHANGELOG.md
+      - name: Create Verified tag and GitHub Release via GitHub API
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -55,18 +56,10 @@ jobs:
             echo "Release ${TAG}" > release_notes.md
           fi
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          git tag -a "${TAG}" -F release_notes.md
-          git push origin "refs/tags/${TAG}"
-          echo "Created and pushed annotated tag ${TAG}."
-
-          if gh release view "${TAG}" >/dev/null 2>&1; then
-            echo "GitHub Release ${TAG} already exists. Skipping."
-          else
-            gh release create "${TAG}" \
-              --title "${TAG}" \
-              --notes-file release_notes.md
-            echo "Created GitHub Release ${TAG}."
-          fi
+          # Create tag + release via GitHub API (instead of local git tag + push) so GitHub signs
+          # the tag automatically and marks it as Verified under "Require signed commits".
+          gh release create "${TAG}" \
+            --target "${GITHUB_SHA}" \
+            --title "${TAG}" \
+            --notes-file release_notes.md
+          echo "Created Verified tag and GitHub Release ${TAG} at ${GITHUB_SHA}."
