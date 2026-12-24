@@ -1,6 +1,6 @@
 package com.miscompras.backend.plugins
 
-import com.miscompras.backend.config.CorsConfig
+import com.miscompras.backend.contracts.config.CorsConfig
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.server.application.Application

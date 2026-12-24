@@ -1,30 +1,44 @@
 package com.miscompras.backend.infrastructure.db
 
-import com.miscompras.backend.config.DatabaseConfig
+import com.miscompras.backend.contracts.config.DatabaseEngineConfig
+import com.miscompras.backend.contracts.health.ComponentHealth
+import com.miscompras.backend.contracts.health.HealthStatus
+import com.miscompras.backend.contracts.persistence.DatabaseLifecycle
+import com.miscompras.backend.contracts.persistence.MigrationReport
+import com.miscompras.backend.contracts.persistence.TransactionIsolation
+import com.miscompras.backend.contracts.persistence.TransactionMode
+import com.miscompras.backend.contracts.persistence.TransactionRunner
+import com.miscompras.backend.contracts.persistence.TransactionScope
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.flywaydb.core.Flyway
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.slf4j.LoggerFactory
+import java.sql.Connection
+import kotlin.time.measureTimedValue
 
 class DefaultDatabaseFactory(
-    private val config: DatabaseConfig,
-) : DatabaseFactory {
+    private val config: DatabaseEngineConfig.Postgres,
+) : DatabaseLifecycle,
+    TransactionRunner {
     private val logger = LoggerFactory.getLogger(DefaultDatabaseFactory::class.java)
     private var dataSource: HikariDataSource? = null
     private var database: Database? = null
+    private var lastReport: MigrationReport? = null
 
-    override fun init(): Database {
-        val existing = database
-        if (existing != null) return existing
+    override val componentName: String = config.engineName
+
+    override fun init(): MigrationReport {
+        lastReport?.let { return it }
 
         val hikariConfig =
             HikariConfig().apply {
-                jdbcUrl = config.url
+                jdbcUrl = config.primaryUrl
                 username = config.user
                 password = config.password
                 driverClassName = "org.postgresql.Driver"
@@ -49,27 +63,87 @@ class DefaultDatabaseFactory(
                 .migrate()
         logger.info("Flyway migrations completed. Applied: {}", migrationResult.migrationsExecuted)
 
-        val db = Database.connect(ds)
-        database = db
-        return db
+        database = Database.connect(ds)
+        val report =
+            MigrationReport(
+                engine = config.engineName,
+                migrationsApplied = migrationResult.migrationsExecuted,
+                currentSchemaVersion = migrationResult.targetSchemaVersion,
+            )
+        lastReport = report
+        return report
     }
 
-    override suspend fun isHealthy(): Boolean {
-        val db = database ?: return false
-        return runCatching {
-            withContext(Dispatchers.IO) {
-                transaction(db = db) {
-                    exec("SELECT 1") { rs -> rs.next() && rs.getInt(1) == 1 } ?: false
-                }
+    override fun isInitialized(): Boolean = database != null
+
+    override suspend fun checkHealth(): ComponentHealth {
+        val db =
+            database ?: return ComponentHealth(
+                component = componentName,
+                status = HealthStatus.Unhealthy("Database has not been initialized."),
+            )
+
+        val (ok, elapsed) =
+            measureTimedValue {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        transaction(db = db) {
+                            exec("SELECT 1") { rs -> rs.next() && rs.getInt(1) == 1 } ?: false
+                        }
+                    }
+                }.onFailure { ex ->
+                    logger.warn("PostgreSQL readiness check failed: {}", ex.message)
+                }.getOrDefault(false)
             }
-        }.onFailure { ex ->
-            logger.warn("PostgreSQL readiness check failed: {}", ex.message)
-        }.getOrDefault(false)
+
+        val status =
+            if (ok) {
+                HealthStatus.Healthy
+            } else {
+                HealthStatus.Unhealthy("Database connectivity check failed.")
+            }
+        return ComponentHealth(
+            component = componentName,
+            status = status,
+            latencyMs = elapsed.inWholeMilliseconds,
+        )
+    }
+
+    override suspend fun <T> execute(
+        mode: TransactionMode,
+        isolation: TransactionIsolation,
+        block: suspend TransactionScope.() -> T,
+    ): T {
+        val db = checkNotNull(database) { "Database must be initialized before executing transactions." }
+        val jdbcIsolation =
+            when (isolation) {
+                TransactionIsolation.DEFAULT -> TransactionManager.managerFor(db).defaultIsolationLevel
+                TransactionIsolation.READ_COMMITTED -> Connection.TRANSACTION_READ_COMMITTED
+                TransactionIsolation.REPEATABLE_READ -> Connection.TRANSACTION_REPEATABLE_READ
+                TransactionIsolation.SERIALIZABLE -> Connection.TRANSACTION_SERIALIZABLE
+            }
+        val readOnly = mode is TransactionMode.ReadOnlyReplica
+        val scope =
+            object : TransactionScope {
+                override val mode: TransactionMode = mode
+                override val isolation: TransactionIsolation = isolation
+            }
+
+        return withContext(Dispatchers.IO) {
+            transaction(
+                db = db,
+                transactionIsolation = jdbcIsolation,
+                readOnly = readOnly,
+            ) {
+                runBlocking { scope.block() }
+            }
+        }
     }
 
     override fun close() {
         database?.let { TransactionManager.closeAndUnregister(it) }
         database = null
+        lastReport = null
         dataSource?.close()
         dataSource = null
     }

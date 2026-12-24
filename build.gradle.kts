@@ -50,6 +50,9 @@ val integrationTestRuntimeOnly =
     }
 
 dependencies {
+    // Internal pure contracts module (zero concrete infrastructure dependencies)
+    implementation(project(":contracts"))
+
     // Ktor Server (CIO engine + modular plugins via ktorLibs catalog)
     implementation(ktorLibs.server.cio)
     implementation(ktorLibs.server.core)
