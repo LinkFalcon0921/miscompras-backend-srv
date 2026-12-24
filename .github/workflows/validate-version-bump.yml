@@ -1,0 +1,139 @@
+# Governance workflow: validates MAJOR.MINOR.HOTFIX versioning, CHANGELOG.md, and release tag availability.
+# Note: Build, test, Docker, and Dokploy CD jobs are intentionally excluded in this phase
+# and will be integrated in the deployment phase.
+
+name: Validate Version Bump
+
+on:
+  pull_request:
+    branches:
+      - develop
+      - staging
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-version-bump-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  validate-version-bump:
+    name: Validate Version Bump
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate MAJOR.MINOR.HOTFIX, version progression, CHANGELOG.md, and tag
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          set -euo pipefail
+
+          git fetch origin "${BASE_REF}" --quiet
+
+          HEAD_VER="$(grep -E '^version=' gradle.properties | head -n1 | cut -d'=' -f2 | tr -d '[:space:]')"
+          BASE_VER="$(git show "origin/${BASE_REF}:gradle.properties" 2>/dev/null | grep -E '^version=' | head -n1 | cut -d'=' -f2 | tr -d '[:space:]' || true)"
+
+          SEMVER_REGEX='^[0-9]+\.[0-9]+\.[0-9]+$'
+          if [[ ! "${HEAD_VER}" =~ ${SEMVER_REGEX} ]]; then
+            echo "ERROR: version='${HEAD_VER}' in gradle.properties must follow strict MAJOR.MINOR.HOTFIX (e.g. 0.2.1)."
+            exit 1
+          fi
+          if [[ -n "${BASE_VER}" && ! "${BASE_VER}" =~ ${SEMVER_REGEX} ]]; then
+            echo "ERROR: base version='${BASE_VER}' in origin/${BASE_REF} does not follow MAJOR.MINOR.HOTFIX."
+            exit 1
+          fi
+
+          echo "Transition: ${HEAD_REF} -> ${BASE_REF} | Base: ${BASE_VER:-<none>} | Head: ${HEAD_VER}"
+
+          semver_cmp() {
+            local IFS=.
+            local -a a=($1) b=($2)
+            for i in 0 1 2; do
+              if (( 10#${a[i]} > 10#${b[i]} )); then echo 1; return 0; fi
+              if (( 10#${a[i]} < 10#${b[i]} )); then echo -1; return 0; fi
+            done
+            echo 0
+          }
+
+          CMP=1
+          if [[ -n "${BASE_VER}" ]]; then
+            CMP="$(semver_cmp "${HEAD_VER}" "${BASE_VER}")"
+          fi
+
+          if [[ "${CMP}" -lt 0 ]]; then
+            echo "ERROR: version '${HEAD_VER}' is lower than target branch '${BASE_REF}' ('${BASE_VER}')."
+            exit 1
+          fi
+
+          # Check if code/build files changed relative to the target branch
+          CHANGED_CODE="$(git diff --name-only "origin/${BASE_REF}...HEAD" -- \
+            src/ contracts/ build-logic/ build.gradle.kts settings.gradle.kts gradle/libs.versions.toml || true)"
+
+          require_changelog_section() {
+            if ! grep -Eq "^## \[${HEAD_VER}\]" CHANGELOG.md; then
+              echo "ERROR: CHANGELOG.md must contain a section header '## [${HEAD_VER}]' before promoting to '${BASE_REF}'."
+              exit 1
+            fi
+            echo "OK: Found section '## [${HEAD_VER}]' in CHANGELOG.md."
+          }
+
+          require_tag_available() {
+            local TAG="v${HEAD_VER}"
+            if [[ -n "$(git ls-remote --tags origin "refs/tags/${TAG}")" ]]; then
+              echo "ERROR: Release tag '${TAG}' already exists on origin. Increment version in gradle.properties and document it in CHANGELOG.md."
+              exit 1
+            fi
+            echo "OK: Release tag '${TAG}' is available."
+          }
+
+          # Back-merges (main -> staging, staging -> develop): allow equality to sync hotfixes cleanly
+          if [[ ("${BASE_REF}" == "staging" && "${HEAD_REF}" == "main") || ("${BASE_REF}" == "develop" && "${HEAD_REF}" == "staging") ]]; then
+            echo "OK: Back-merge detected (${HEAD_REF} -> ${BASE_REF}); version ${HEAD_VER} >= ${BASE_VER:-0.0.0}."
+            exit 0
+          fi
+
+          case "${BASE_REF}" in
+            develop)
+              if [[ -n "${CHANGED_CODE}" ]]; then
+                if [[ "${CMP}" -le 0 ]]; then
+                  echo "ERROR: Code/build changes detected but gradle.properties version (${HEAD_VER}) does not exceed develop (${BASE_VER})."
+                  echo "Increment MAJOR.MINOR.HOTFIX in gradle.properties and document the change in CHANGELOG.md."
+                  exit 1
+                fi
+                echo "OK: Valid SemVer bump for code/build changes (${BASE_VER} -> ${HEAD_VER})."
+              else
+                echo "OK: No code/build changes detected; version bump is optional (${BASE_VER:-<none>} -> ${HEAD_VER})."
+              fi
+              ;;
+            staging)
+              # develop -> staging: allow equality if already bumped in develop, require CHANGELOG section
+              require_changelog_section
+              echo "OK: Promotion to staging validated (${BASE_VER:-<none>} -> ${HEAD_VER})."
+              ;;
+            main)
+              require_changelog_section
+              if [[ "${HEAD_REF}" =~ ^hotfix/.+ ]]; then
+                if [[ "${CMP}" -le 0 ]]; then
+                  echo "ERROR: Hotfix PR to 'main' must strictly increment version (${BASE_VER} -> ${HEAD_VER})."
+                  exit 1
+                fi
+                require_tag_available
+                echo "OK: Hotfix version validated (${BASE_VER} -> ${HEAD_VER})."
+              else
+                # staging -> main: allow equality only if no code/build changes, or if tag does not exist yet
+                if [[ -n "${CHANGED_CODE}" ]]; then
+                  require_tag_available
+                elif [[ -n "$(git ls-remote --tags origin "refs/tags/v${HEAD_VER}")" ]]; then
+                  echo "NOTE: Tag v${HEAD_VER} already exists and no code/build files changed; release-tag.yml will skip tag creation."
+                fi
+                echo "OK: Promotion to main validated (${BASE_VER:-<none>} -> ${HEAD_VER})."
+              fi
+              ;;
+          esac

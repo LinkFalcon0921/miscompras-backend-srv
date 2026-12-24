@@ -1,6 +1,6 @@
 package com.miscompras.backend.realtime
 
-import com.miscompras.core.models.RoomEventEnvelope
+import com.miscompras.core.contracts.RoomEventEnvelope
 import com.miscompras.core.models.createCoreJson
 import io.lettuce.core.RedisClient
 import io.lettuce.core.pubsub.RedisPubSubAdapter
@@ -8,7 +8,7 @@ import io.lettuce.core.pubsub.StatefulRedisPubSubConnection
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.reactive.awaitSingle
+import kotlinx.coroutines.future.await
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
@@ -29,7 +29,7 @@ class DefaultRedisRoomEventBroadcaster(
     ) {
         val channel = channelFor(roomId)
         val payload = json.encodeToString(envelope)
-        publisherConnection.reactive().publish(channel, payload).awaitSingle()
+        publisherConnection.async().publish(channel, payload).await()
     }
 
     override fun subscribe(roomId: String): Flow<RoomEventEnvelope> =
@@ -59,12 +59,12 @@ class DefaultRedisRoomEventBroadcaster(
                     subscriberConnection.sync().unsubscribe(channel)
                     subscriberConnection.removeListener(listener)
                     subscriberConnection.close()
-                }
+                }.getOrNull()
             }
         }
 
     override fun close() {
-        runCatching { publisherConnection.close() }
+        runCatching { publisherConnection.close() }.getOrNull()
     }
 
     private fun channelFor(roomId: String): String = "room:$roomId:events"

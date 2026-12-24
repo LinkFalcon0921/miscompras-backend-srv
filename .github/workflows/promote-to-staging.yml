@@ -1,4 +1,7 @@
-name: Promote Develop to Staging
+# Governance workflow: opens or updates the promotion PR from develop to staging.
+# Follows the exact convention of miscompras-shared-core (PROMOTION_TOKEN || GITHUB_TOKEN).
+
+name: Promote develop to staging
 
 on:
   push:
@@ -10,8 +13,13 @@ permissions:
   contents: read
   pull-requests: write
 
+concurrency:
+  group: promote-to-staging
+  cancel-in-progress: true
+
 jobs:
   promote-to-staging:
+    name: Create or update PR develop -> staging
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -19,27 +27,36 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Create or update promotion PR (develop -> staging)
+      - name: Check diff and create or update PR to staging
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.PROMOTION_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          git fetch origin staging develop
-          AHEAD_COUNT="$(git rev-list --count origin/staging..origin/develop)"
-          if [ "${AHEAD_COUNT}" -eq 0 ]; then
-            echo "No new commits on develop to promote to staging."
+          set -euo pipefail
+
+          git fetch origin staging develop --quiet
+          AHEAD="$(git rev-list --count origin/staging..origin/develop)"
+          if [[ "${AHEAD}" -eq 0 ]]; then
+            echo "No hay cambios nuevos en develop respecto a staging."
             exit 0
           fi
 
-          VERSION="$(grep -E '^version=' gradle.properties | cut -d'=' -f2 | tr -d '\r')"
-          BODY="$(bash .github/scripts/generate-pr-body.sh staging develop)"
-          EXISTING_PR="$(gh pr list --base staging --head develop --state open --json number --jq '.[0].number // empty')"
+          VERSION="$(grep -E '^version=' gradle.properties | head -n1 | cut -d'=' -f2 | tr -d '[:space:]')"
+          bash .github/scripts/generate-pr-body.sh \
+            "staging" \
+            "develop" \
+            pr_body.md \
+            "Usar **Merge commit**. La promoción final a \`main\` requiere validación y aprobación manual."
 
-          if [ -n "${EXISTING_PR}" ]; then
-            gh pr edit "${EXISTING_PR}" --title "release(staging): promote v${VERSION}" --body "${BODY}"
+          EXISTING_PR="$(gh pr list --base staging --head develop --state open --json number --jq '.[0].number // empty')"
+          if [[ -n "${EXISTING_PR}" ]]; then
+            gh pr edit "${EXISTING_PR}" \
+              --title "chore(release): promote develop to staging (v${VERSION})" \
+              --body-file pr_body.md
+            echo "Actualizado PR #${EXISTING_PR} (develop -> staging)."
           else
             gh pr create \
               --base staging \
               --head develop \
-              --title "release(staging): promote v${VERSION}" \
-              --body "${BODY}"
+              --title "chore(release): promote develop to staging (v${VERSION})" \
+              --body-file pr_body.md
           fi
