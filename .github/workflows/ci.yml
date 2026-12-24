@@ -1,0 +1,112 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - develop
+      - staging
+      - main
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  validate-branch-flow:
+    name: Validate Branch Flow
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enforce develop -> staging -> master branch policy
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "Validating PR flow: ${HEAD_REF} -> ${BASE_REF}"
+          case "${BASE_REF}" in
+            develop)
+              if [[ ! "${HEAD_REF}" =~ ^(feature|fix|chore|hotfix)/.+ ]]; then
+                echo "ERROR: PRs to 'develop' must come from feature/*, fix/*, chore/*, or hotfix/*."
+                exit 1
+              fi
+              ;;
+            staging)
+              if [[ "${HEAD_REF}" != "develop" && ! "${HEAD_REF}" =~ ^hotfix/.+ ]]; then
+                echo "ERROR: PRs to 'staging' must come from 'develop' or 'hotfix/*'."
+                exit 1
+              fi
+              ;;
+            main)
+              if [[ "${HEAD_REF}" != "staging" && ! "${HEAD_REF}" =~ ^hotfix/.+ ]]; then
+                echo "ERROR: PRs to 'main' must come from 'staging' or 'hotfix/*'."
+                exit 1
+              fi
+              ;;
+            *)
+              echo "ERROR: Unsupported target branch '${BASE_REF}'."
+              exit 1
+              ;;
+          esac
+
+  validate-version-bump:
+    name: Validate Version Bump (develop only)
+    needs: validate-branch-flow
+    if: github.base_ref == 'develop'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate MAJOR.MINOR.HOTFIX format and version bump
+        run: |
+          HEAD_VERSION="$(grep -E '^version=' gradle.properties | cut -d'=' -f2 | tr -d '\r')"
+          if [[ ! "${HEAD_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: gradle.properties version '${HEAD_VERSION}' must follow MAJOR.MINOR.HOTFIX."
+            exit 1
+          fi
+
+          BASE_VERSION="$(git show "origin/${GITHUB_BASE_REF}:gradle.properties" 2>/dev/null | grep -E '^version=' | cut -d'=' -f2 | tr -d '\r' || true)"
+          echo "Base version: ${BASE_VERSION:-<none>} | Head version: ${HEAD_VERSION}"
+
+          if [ -n "${BASE_VERSION}" ] && [ "${BASE_VERSION}" = "${HEAD_VERSION}" ]; then
+            echo "ERROR: Version in gradle.properties (${HEAD_VERSION}) must be bumped compared to ${GITHUB_BASE_REF} (${BASE_VERSION})."
+            exit 1
+          fi
+
+  build-and-test:
+    name: Build, Test (Testcontainers) & Docker Build (develop only)
+    needs: validate-version-bump
+    if: github.base_ref == 'develop'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run ktlintCheck, check (unit + integrationTest) and koverVerify
+        env:
+          GPR_OWNER: ${{ vars.GPR_OWNER || 'flintcore' }}
+          GPR_USER: ${{ secrets.GPR_USER || github.actor }}
+          GPR_KEY: ${{ secrets.GPR_KEY || secrets.GITHUB_TOKEN }}
+        run: ./gradlew --no-daemon ktlintCheck check koverVerify
+
+      - name: Verify Docker multi-stage build
+        env:
+          GPR_OWNER: ${{ vars.GPR_OWNER || 'flintcore' }}
+          GPR_USER: ${{ secrets.GPR_USER || github.actor }}
+          GPR_KEY: ${{ secrets.GPR_KEY || secrets.GITHUB_TOKEN }}
+        run: |
+          docker build \
+            --build-arg GPR_OWNER="${GPR_OWNER}" \
+            --build-arg GPR_USER="${GPR_USER}" \
+            --build-arg GPR_KEY="${GPR_KEY}" \
+            -t miscompras-backend-srv:ci-check .

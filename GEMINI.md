@@ -1,0 +1,78 @@
+# GEMINI.md — Estatuto Normativo de Agentes (`miscompras-backend-srv`)
+
+Este documento es de **cumplimiento obligatorio** para todo agente de IA y desarrollador que modifique el repositorio `miscompras-backend-srv`. Cualquier cambio que viole estas reglas debe ser rechazado antes de hacer commit o abrir PR.
+
+---
+
+## 1. Principios de Arquitectura y SOLID / DIP
+
+1. **Inversión de Dependencias (DIP) obligatoria:**
+   - Todo servicio, puerto de infraestructura, repositorio, broadcaster o cargador de configuración **debe** exponerse mediante una `interface` pública y una implementación nombrada `Default<Nombre>` (ejemplo: `EnvConfigLoader` -> `DefaultEnvConfigLoader`, `CacheStore` -> `DefaultRedisCacheStore`, `TokenService` -> `DefaultJwtTokenService`).
+   - Las rutas HTTP/SSE y casos de uso **solo** dependen de interfaces inyectadas mediante Koin; nunca instancian implementaciones concretas directamente.
+2. **Cero `object` singletons para servicios o estado mutable:**
+   - Está estrictamente prohibido usar `object` para servicios, clientes de base de datos, clientes Redis, configuración global o estado compartido.
+   - Todo ciclo de vida singleton o factory se gestiona exclusivamente en los módulos de Koin (`di/`).
+   - Se permite `object` únicamente para tablas de Exposed (`object SystemMetadataTable : Table(...)`), constantes puras sin estado o `companion object` con constantes/factories de datos inmutables.
+3. **Motor Ktor CIO:**
+   - Este servicio utiliza **Ktor Server CIO** (`ktorLibs.server.cio`). No reemplazar por Netty salvo decisión arquitectónica explícita aprobada.
+4. **Catálogos de dependencias:**
+   - Todas las dependencias y plugins de Ktor se resuelven a través de `ktorLibs` (`io.ktor:ktor-version-catalog` en `settings.gradle.kts`).
+   - El resto de dependencias del proyecto se declaran exclusivamente en `gradle/libs.versions.toml` utilizando BOMs cuando existan.
+
+---
+
+## 2. Frontera Zero-Knowledge E2EE
+
+1. **El backend es un relé/almacén Zero-Knowledge:**
+   - Todo payload cifrado de usuario viaja encapsulado en `EncryptedEnvelope` (proveniente de `:shared-models`).
+   - **Prohibido** intentar descifrar, inspeccionar, transformar, indexar o inferir el contenido en texto plano de `EncryptedEnvelope`.
+2. **Cero fugas en logs, métricas y errores:**
+   - Nunca loguear el cuerpo de `EncryptedEnvelope`, tokens JWT (`Authorization`), cookies, `X-Client-Attestation`, secretos de entorno ni payloads completos de requests sensibles.
+   - `CallLogging` debe filtrar headers sensibles y rutas ruidosas de healthcheck.
+   - `StatusPages` nunca debe filtrar stack traces ni mensajes internos de base de datos/Redis al cliente en `ApiErrorResponse`.
+
+---
+
+## 3. Integración con `miscompras-shared-core`
+
+El backend consume los artefactos de `com.miscompras.core` publicados en GitHub Packages (o mediante composite build local `-PuseLocalCore=true`):
+
+| Módulo | Dónde se puede importar | Regla |
+| :--- | :--- | :--- |
+| `:shared-models` | Cualquier capa (rutas, DTOs, plugins, servicios) | DTOs, `ApiErrorResponse`, `DomainException`, `EncryptedEnvelope`, `RoomEvent`, `RoomEventEnvelope`, `createCoreJson()`. |
+| `:shared-contracts` | Servicios, casos de uso, rutas y tests | Interfaces y contratos de dominio puro. |
+| `:shared-domain` | **ÚNICAMENTE** en `di/SharedCoreModule.kt` (Composition Root de Koin) | Las implementaciones `Default*` de `:shared-domain` se enlazan contra sus interfaces de `:shared-contracts` solo en Koin. Ninguna ruta ni servicio puede importar `:shared-domain` directamente. |
+
+---
+
+## 4. Versionado Estricto (`MAJOR.MINOR.HOTFIX`) y Changelog
+
+1. **Fuente única de verdad de versión:** `version=<MAJOR>.<MINOR>.<HOTFIX>` en `gradle.properties` (ejemplo: `0.1.0`).
+   - Formato obligatorio: tres enteros no negativos separados por punto (`^\d+\.\d+\.\d+$`), sin sufijos `-SNAPSHOT` en ramas protegidas.
+2. **Sincronización con `CHANGELOG.md`:**
+   - Todo cambio que incremente la versión debe documentarse bajo `[Unreleased]` durante desarrollo y promoverse a su sección `[X.Y.Z] - YYYY-MM-DD` antes de pasar a `staging`/`master`.
+   - En CI (`ci.yml`), los PRs hacia `develop` validan el flujo de ramas y el bump de versión cuando corresponde.
+3. **Flujo de ramas obligatorio:**
+   - `feature/*`, `fix/*`, `chore/*`, `hotfix/*` -> PR hacia `develop`.
+   - `develop` -> PR de promoción hacia `staging`.
+   - `staging` -> PR de promoción hacia `master` (genera tag `vX.Y.Z` y GitHub Release automáticamente; este backend **no** publica artefactos Maven).
+
+---
+
+## 5. Seguridad, Secretos y Configuración Fail-Fast
+
+1. **Cero secretos hardcodeados:**
+   - Prohibido escribir credenciales, contraseñas de DB/Redis, `JWT_SECRET`, `GPR_KEY` o tokens en código fuente, `application.yaml`, `Dockerfile` o workflows.
+   - En `Dockerfile`, `ARG GPR_USER` y `ARG GPR_KEY` solo pueden existir en la etapa `builder` y jamás copiarse ni exponerse en la etapa `runtime`.
+2. **Validación Fail-Fast al arranque:**
+   - Toda configuración proviene de variables de entorno validadas por `EnvConfigLoader` (`DefaultEnvConfigLoader`) antes de iniciar el servidor.
+   - Si falta una variable obligatoria o su formato es inválido (puerto fuera de rango, `JWT_SECRET` demasiado corto, `APP_ENV` desconocido, URLs vacías), la aplicación debe abortar el arranque inmediatamente con un mensaje claro sin exponer valores secretos.
+
+---
+
+## 6. Estándar de Calidad y Testing
+
+- Formateo obligatorio con **ktlint** (`./gradlew ktlintCheck`).
+- Cobertura mínima verificada con **Kover** (`./gradlew koverVerify` >= 80%).
+- Pirámide de tests definida en `TESTING.md` (Kotest + MockK, `testApplication` + `ktor-client-sse`, Koin `verify()`, Testcontainers para PostgreSQL y Redis).
+- Ningún endpoint de negocio debe omitir autenticación JWT ni rate limiting cuando aplique.

@@ -1,0 +1,45 @@
+name: Promote Develop to Staging
+
+on:
+  push:
+    branches:
+      - develop
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  promote-to-staging:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Create or update promotion PR (develop -> staging)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git fetch origin staging develop
+          AHEAD_COUNT="$(git rev-list --count origin/staging..origin/develop)"
+          if [ "${AHEAD_COUNT}" -eq 0 ]; then
+            echo "No new commits on develop to promote to staging."
+            exit 0
+          fi
+
+          VERSION="$(grep -E '^version=' gradle.properties | cut -d'=' -f2 | tr -d '\r')"
+          BODY="$(bash .github/scripts/generate-pr-body.sh staging develop)"
+          EXISTING_PR="$(gh pr list --base staging --head develop --state open --json number --jq '.[0].number // empty')"
+
+          if [ -n "${EXISTING_PR}" ]; then
+            gh pr edit "${EXISTING_PR}" --title "release(staging): promote v${VERSION}" --body "${BODY}"
+          else
+            gh pr create \
+              --base staging \
+              --head develop \
+              --title "release(staging): promote v${VERSION}" \
+              --body "${BODY}"
+          fi

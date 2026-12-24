@@ -1,0 +1,30 @@
+# .gitignore — miscompras-backend-srv
+
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# IDE
+.idea/workspace.xml
+.idea/usage.statistics.xml
+.idea/shelf/
+.idea/tasks.xml
+*.iml
+*.ipr
+*.iws
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs & Temp
+*.log
+tmp/
+out/

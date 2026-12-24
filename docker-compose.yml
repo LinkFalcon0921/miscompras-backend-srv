@@ -1,0 +1,71 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: miscompras-postgres
+    environment:
+      POSTGRES_DB: miscompras
+      POSTGRES_USER: ${DATABASE_USER:-miscompras}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-miscompras_local_pass}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DATABASE_USER:-miscompras} -d miscompras"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: miscompras-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        GPR_OWNER: ${GPR_OWNER:-flintcore}
+        GPR_USER: ${GPR_USER:?GPR_USER is required for GitHub Packages}
+        GPR_KEY: ${GPR_KEY:?GPR_KEY is required for GitHub Packages}
+    container_name: miscompras-backend-srv
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-local}
+      PORT: ${PORT:-8080}
+      LOG_LEVEL: ${LOG_LEVEL:-DEBUG}
+      DATABASE_URL: jdbc:postgresql://postgres:5432/miscompras
+      DATABASE_USER: ${DATABASE_USER:-miscompras}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:-miscompras_local_pass}
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: ${JWT_SECRET:-change-me-local-development-secret-min-32-chars}
+      JWT_ISSUER: ${JWT_ISSUER:-http://localhost:8080}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-miscompras-clients}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      RATE_LIMIT_DEFAULT_RPM: ${RATE_LIMIT_DEFAULT_RPM:-120}
+    ports:
+      - "${PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health/live"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+
+volumes:
+  postgres_data:
+  redis_data:

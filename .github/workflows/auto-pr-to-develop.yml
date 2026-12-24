@@ -1,0 +1,40 @@
+name: Auto PR to Develop
+
+on:
+  push:
+    branches:
+      - "feature/**"
+      - "fix/**"
+      - "chore/**"
+      - "hotfix/**"
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  create-pr:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Create or update PR to develop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_BRANCH: ${{ github.ref_name }}
+        run: |
+          EXISTING_PR="$(gh pr list --base develop --head "${HEAD_BRANCH}" --state open --json number --jq '.[0].number // empty')"
+          if [ -n "${EXISTING_PR}" ]; then
+            echo "PR #${EXISTING_PR} already exists for ${HEAD_BRANCH} -> develop."
+            exit 0
+          fi
+
+          BODY="$(bash .github/scripts/generate-pr-body.sh develop "${HEAD_BRANCH}")"
+          gh pr create \
+            --base develop \
+            --head "${HEAD_BRANCH}" \
+            --title "chore(${HEAD_BRANCH}): merge into develop" \
+            --body "${BODY}"

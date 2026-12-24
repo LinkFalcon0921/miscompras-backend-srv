@@ -1,33 +1,40 @@
 # miscompras-backend-srv
 
-This project was created using the [Ktor Project Generator](https://start.ktor.io).
+Backend oficial de **MisCompras** construido en **Kotlin 2.5.0**, **Java 21** y **Ktor Server 3.x (CIO)** bajo principios SOLID/DIP y frontera Zero-Knowledge E2EE.
 
-Here are some useful links to get you started:
+## Documentación clave
 
-* [Ktor Documentation](https://ktor.io/docs/home.html)
-* [Ktor GitHub page](https://github.com/ktorio/ktor)
-* [Ktor Slack chat](https://app.slack.com/client/T09229ZC6/C0A974TJ9). [Request an invite](https://surveys.jetbrains.com/s3/kotlin-slack-sign-up).
+- [GEMINI.md](GEMINI.md): estatuto normativo obligatorio (SOLID/DIP, Zero-Knowledge E2EE, versionado `MAJOR.MINOR.HOTFIX`, secretos).
+- [ARCHITECTURE.md](ARCHITECTURE.md): capas del servicio, integración con `miscompras-shared-core`, Exposed + Flyway + HikariCP, Lettuce Redis y `StatusPages`.
+- [DEPLOYMENT.md](DEPLOYMENT.md): ejecución local con `docker-compose.yml` y guía paso a paso para Dokploy.
+- [TESTING.md](TESTING.md): estrategia de pruebas (Kotest, MockK, `testApplication`, Koin `verify()`, Testcontainers) y comandos Gradle.
+- [CHANGELOG.md](CHANGELOG.md): historial de versiones.
 
-## Features
+## Inicio rápido (Local)
 
-Here's a list of features included in this project:
-
-| Name | Description |
-|------|-------------|
-
-## Building & Running
-
-To build or run the project, use one of the following tasks:
-
-| Task              | Description       |
-|-------------------|-------------------|
-| `./gradlew test`  | Run the tests     |
-| `./gradlew build` | Build the project |
-| `./gradlew run`   | Run the server    |
-
-If the server starts successfully, you'll see the following output:
-
+```bash
+cp .env.example .env
+docker compose up --build
 ```
-2024-12-04 14:32:45.584 [main] INFO  Application - Application started in 0.303 seconds.
-2024-12-04 14:32:45.682 [main] INFO  Application - Responding at http://0.0.0.0:8080
+
+Endpoints de infraestructura disponibles:
+- `GET /health/live` — liveness probe (`200 OK`)
+- `GET /health/ready` — readiness probe verificando PostgreSQL y Redis (`200 OK` / `503`)
+- `GET /api/v1/system/ping` — ruta de humo protegida (JWT + Rate Limit)
+- `GET /api/v1/system/sse-ping` — ruta SSE de humo (`RoomEvent.Heartbeat`)
+
+## Comandos Gradle principales
+
+```bash
+./gradlew ktlintCheck
+./gradlew test
+./gradlew integrationTest
+./gradlew koverVerify
+./gradlew check
+```
+
+Para desarrollar usando un checkout local de `../miscompras-shared-core`:
+
+```bash
+./gradlew check -PuseLocalCore=true
 ```

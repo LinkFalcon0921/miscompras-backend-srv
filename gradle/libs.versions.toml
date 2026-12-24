@@ -1,10 +1,117 @@
 [versions]
-kotlin = "2.4.20"
-logback = "1.6.3"
+kotlin = "2.5.0"
+coroutines = "1.11.0"
+datetime = "0.9.1"
+miscompras-core = "0.1.1"
+
+# Logging
+logback = "1.6.10"
+kotlin-logging = "8.0.7"
+
+# DI
+koin = "4.2.2"
+
+# Persistence
+exposed = "1.6.2"
+hikaricp = "7.1.0"
+postgresql = "42.7.15"
+flyway = "13.15.0"
+
+# Redis
+lettuce = "7.9.0.RELEASE"
+
+# Quality & Testing
+ktlint-plugin = "12.2.0"
+kover = "0.9.11"
+kotest = "6.3.0"
+mockk = "1.14.13"
+testcontainers = "2.0.5"
 
 [libraries]
+#kotlin bom
+kotlin-bom = { module = "org.jetbrains.kotlin:kotlin-bom", version.ref = "kotlin" }
+
+# Shared Core (com.miscompras.core)
+miscompras-shared-models = { module = "com.miscompras.core:shared-models", version.ref = "miscompras-core" }
+miscompras-shared-contracts = { module = "com.miscompras.core:shared-contracts", version.ref = "miscompras-core" }
+miscompras-shared-domain = { module = "com.miscompras.core:shared-domain", version.ref = "miscompras-core" }
+
+# Kotlinx
+kotlinx-coroutines-reactive = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-reactive", version.ref = "coroutines" }
+kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "datetime" }
+
+# Logging
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
+kotlin-logging = { module = "io.github.oshai:kotlin-logging-jvm", version.ref = "kotlin-logging" }
+kotlinx-coroutines-slf4j = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-slf4j", version.ref = "coroutines" }
+
+# Koin (BOM + modules)
+koin-bom = { module = "io.insert-koin:koin-bom", version.ref = "koin" }
+koin-ktor = { module = "io.insert-koin:koin-ktor" }
+koin-logger-slf4j = { module = "io.insert-koin:koin-logger-slf4j" }
+koin-test = { module = "io.insert-koin:koin-test" }
+
+# Persistence (Exposed BOM + HikariCP + PostgreSQL + Flyway)
+exposed-bom = { module = "org.jetbrains.exposed:exposed-bom", version.ref = "exposed" }
+exposed-core = { module = "org.jetbrains.exposed:exposed-core" }
+exposed-jdbc = { module = "org.jetbrains.exposed:exposed-jdbc" }
+exposed-kotlin-datetime = { module = "org.jetbrains.exposed:exposed-kotlin-datetime" }
+exposed-json = { module = "org.jetbrains.exposed:exposed-json" }
+hikaricp = { module = "com.zaxxer:HikariCP", version.ref = "hikaricp" }
+postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" }
+flyway-core = { module = "org.flywaydb:flyway-core", version.ref = "flyway" }
+flyway-database-postgresql = { module = "org.flywaydb:flyway-database-postgresql", version.ref = "flyway" }
+
+# Redis
+lettuce-core = { module = "io.lettuce:lettuce-core", version.ref = "lettuce" }
+
+# Testing (Kotest BOM + MockK + Testcontainers BOM)
+kotest-bom = { module = "io.kotest:kotest-bom", version.ref = "kotest" }
+kotest-runner-junit5 = { module = "io.kotest:kotest-runner-junit5" }
+kotest-assertions-core = { module = "io.kotest:kotest-assertions-core" }
+kotest-assertions-json = { module = "io.kotest:kotest-assertions-json" }
+kotest-property = { module = "io.kotest:kotest-property" }
+mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
+testcontainers-bom = { module = "org.testcontainers:testcontainers-bom", version.ref = "testcontainers" }
+testcontainers-core = { module = "org.testcontainers:testcontainers" }
+testcontainers-junit-jupiter = { module = "org.testcontainers:junit-jupiter" }
+testcontainers-postgresql = { module = "org.testcontainers:postgresql" }
+
+[bundles]
+miscompras-core = [
+    "miscompras-shared-models",
+    "miscompras-shared-contracts",
+    "miscompras-shared-domain",
+]
+logging = [
+    "logback-classic",
+    "kotlin-logging",
+    "kotlinx-coroutines-slf4j"
+]
+exposed = [
+    "exposed-core",
+    "exposed-jdbc",
+    "exposed-kotlin-datetime",
+    "exposed-json",
+]
+flyway = [
+    "flyway-core",
+    "flyway-database-postgresql",
+]
+kotest = [
+    "kotest-runner-junit5",
+    "kotest-assertions-core",
+    "kotest-assertions-json",
+    "kotest-property",
+]
+testcontainers = [
+    "testcontainers-core",
+    "testcontainers-junit-jupiter",
+    "testcontainers-postgresql",
+]
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
-kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlint-plugin" }
+kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }
