@@ -2,7 +2,6 @@ package com.miscompras.backend.config
 
 import com.miscompras.backend.contracts.config.AppEnvironment
 import com.miscompras.backend.contracts.config.BackendFeatureFlag
-import com.miscompras.backend.contracts.config.CacheEngineConfig
 import com.miscompras.backend.contracts.config.ConfigValidationException
 import com.miscompras.backend.contracts.config.DatabaseEngine
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
@@ -76,7 +75,7 @@ class HierarchicalConfigAndFlagsSpec :
                 turso.maxPoolSize shouldBe 1
                 turso.enableWal.shouldBeTrue()
                 turso.enforceForeignKeys.shouldBeTrue()
-                config.cache.shouldBeInstanceOf<CacheEngineConfig.InMemory>()
+                config.redis.enabled.shouldBeFalse()
 
                 config.envelopePolicy.maxPayloadBytes shouldBe 2048
                 config.envelopePolicy.maxMediaBlobBytes shouldBe 5_242_880L

@@ -6,6 +6,19 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
+### Added
+- **Fase 3.1 — Estado Distribuido con Valkey (Lettuce `7.9.0.RELEASE`), Idempotencia Atómica, Pub/Sub y Rate Limiting Distribuido:**
+  - Actualizado `miscompras-core = "0.4.0"` en `gradle/libs.versions.toml` consumiendo `ApiHeaders.IDEMPOTENCY_KEY`, `ApiHeaders.RETRY_AFTER`, `ApiErrorCode.IDEMPOTENCY_CONFLICT` y `ApiErrorCode.IDEMPOTENCY_IN_PROGRESS`.
+  - `RedisConfig` con validación fail-fast en `:contracts` (`ConfigContracts.kt` + `DefaultEnvConfigLoader.kt`) reemplazando `CacheEngineConfig`.
+  - Puertos puros en `:contracts`: `IdempotencyStore` (`acquire`/`complete`/`release`/`find`), `IdempotencyCoordinator`, `DistributedRateLimitStore` (`RateLimitDecision`) y helpers `AppError.Conflict.idempotencyConflict` / `idempotencyInProgress`.
+  - Coordinación de aplicación (`application/services/`): `CacheKeyBuilder` (`mc:{env}:...`) y `DefaultIdempotencyCoordinator` (`SHA-256`, `ownerToken`, replay `COMPLETED`, `409` en conflicto/`IN_PROGRESS` y liberación en `5xx`).
+  - Adaptadores Valkey/Lettuce (`infrastructure/redis/`): `DefaultValkeyClientProvider` (conexión de comandos y `StatefulRedisPubSubConnection` dedicada), `DefaultValkeyCacheStore`, `DefaultValkeyIdempotencyStore` (scripts Lua `compare-and-set` / `compare-and-delete` por `ownerToken`), `DefaultValkeyRoomEventBroadcaster` (con reconexión y re-suscripción automática de canales activos) y `DefaultValkeyRateLimitStore` (script Lua atómico `INCR` + `PEXPIRE` + `PTTL`).
+  - Adaptadores `InMemory` thread-safe deterministas con `ClockProvider` cuando `REDIS_ENABLED=false` (`InMemoryCacheStore`, `InMemoryIdempotencyStore`, `InMemoryRoomEventBroadcaster`, `InMemoryRateLimitStore`), enlazados en `di/RedisModule.kt`.
+  - `RateLimiting.kt` conectado a `DistributedRateLimitStore` manteniendo perfiles `PUBLIC_BOOTSTRAP`, `AUTH_STRICT` y `API_AUTHENTICATED` (excluyendo `/health/*`) y usando `ApiHeaders.RETRY_AFTER`.
+  - Suites Kotest `IdempotencyCoordinatorSpec`, `InMemoryValkeyAdaptersSpec`, `KoinModulesVerificationSpec` y `BootstrapAndHealthRoutesSpec` (incluyendo `/health/ready` `503` ante fallo de Valkey).
+
 ## [0.3.4] - 2026-12-25
 
 ### Changed

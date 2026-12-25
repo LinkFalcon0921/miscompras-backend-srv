@@ -80,7 +80,7 @@ fun Application.configureHttpSecurity(
         allowHeader(CLIENT_ATTESTATION_HEADER)
 
         exposeHeader(REQUEST_ID_HEADER)
-        exposeHeader(HttpHeaders.RetryAfter)
+        exposeHeader(ApiHeaders.RETRY_AFTER)
         allowCredentials = true
     }
 }

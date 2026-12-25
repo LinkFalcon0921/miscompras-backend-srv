@@ -6,11 +6,11 @@ import com.miscompras.backend.contracts.common.ValidationResult
 import com.miscompras.backend.contracts.common.VersionInfo
 import com.miscompras.backend.contracts.config.AppEnvironment
 import com.miscompras.backend.contracts.config.BackendFeatureFlag
-import com.miscompras.backend.contracts.config.CacheEngineConfig
 import com.miscompras.backend.contracts.config.DatabaseEngine
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
 import com.miscompras.backend.contracts.config.FeatureFlagProvider
 import com.miscompras.backend.contracts.config.PaginationLimitsConfig
+import com.miscompras.backend.contracts.config.RedisConfig
 import com.miscompras.backend.contracts.config.ServerConfig
 import com.miscompras.backend.contracts.validation.StandardZeroKnowledgeGuard
 import com.miscompras.core.contracts.ApiErrorCode
@@ -82,7 +82,8 @@ class Ring0ContractsSpec :
                 shouldThrow<IllegalArgumentException> {
                     DatabaseEngineConfig.Turso(primaryUrl = "jdbc:sqlite:test.db", syncIntervalSeconds = 0L)
                 }
-                shouldThrow<IllegalArgumentException> { CacheEngineConfig.InMemory(maxEntries = 0) }
+                shouldThrow<IllegalArgumentException> { RedisConfig(inMemoryMaxEntries = 0) }
+                shouldThrow<IllegalArgumentException> { RedisConfig(enabled = true, uri = "") }
                 shouldThrow<IllegalArgumentException> { ServerConfig(port = 70_000) }
                 shouldThrow<IllegalArgumentException> { PaginationLimitsConfig(defaultPageSize = 50, maxPageSize = 20) }
             }

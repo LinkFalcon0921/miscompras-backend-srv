@@ -3,6 +3,14 @@ package com.miscompras.backend.contracts.domain
 import com.miscompras.core.contracts.ApiErrorCode
 
 /**
+ * Lifecycle state of a distributed idempotency record.
+ */
+enum class IdempotencyState {
+    IN_PROGRESS,
+    COMPLETED,
+}
+
+/**
  * Stored idempotency receipt preventing duplicate execution of retried mutating requests
  * identified by `Idempotency-Key`.
  */
@@ -11,6 +19,8 @@ data class IdempotencyRecord(
     val actorId: String,
     val routeKey: String,
     val requestHash: String,
+    val state: IdempotencyState = IdempotencyState.COMPLETED,
+    val ownerToken: String = "",
     val responseStatus: Int,
     val responseBodyJson: String,
     val createdAtEpochMs: Long,
@@ -28,31 +38,83 @@ data class IdempotencyRecord(
 }
 
 /**
- * Outcome of attempting to reserve or replay an idempotency key.
+ * Outcome of attempting to atomically acquire or replay an idempotency key.
  */
-sealed interface IdempotencyCheckResult {
-    data object Proceed : IdempotencyCheckResult
+sealed interface IdempotencyAcquireResult {
+    data class Acquired(
+        val ownerToken: String,
+    ) : IdempotencyAcquireResult
 
-    data class Replay(
+    data class Completed(
         val record: IdempotencyRecord,
-    ) : IdempotencyCheckResult
+    ) : IdempotencyAcquireResult
+
+    data class InProgress(
+        val retryAfterSeconds: Long,
+        val errorCode: ApiErrorCode = ApiErrorCode.IDEMPOTENCY_IN_PROGRESS,
+        val message: String = "A request with this Idempotency-Key is currently in progress.",
+    ) : IdempotencyAcquireResult
 
     data class PayloadConflict(
         val errorCode: ApiErrorCode = ApiErrorCode.IDEMPOTENCY_CONFLICT,
         val message: String = "Idempotency-Key was already used with a different request payload.",
-    ) : IdempotencyCheckResult
+    ) : IdempotencyAcquireResult
 }
 
 /**
- * Port for storing and checking `Idempotency-Key` records across retries.
+ * Port for atomic acquisition, completion, and release of `Idempotency-Key` records across retries.
  */
 interface IdempotencyStore {
-    suspend fun check(
+    suspend fun acquire(
         idempotencyKey: String,
         actorId: String,
         routeKey: String,
         requestHash: String,
-    ): IdempotencyCheckResult
+        ownerToken: String,
+        inProgressTtlSeconds: Long,
+    ): IdempotencyAcquireResult
 
-    suspend fun save(record: IdempotencyRecord)
+    suspend fun complete(
+        idempotencyKey: String,
+        actorId: String,
+        routeKey: String,
+        ownerToken: String,
+        record: IdempotencyRecord,
+        completedTtlSeconds: Long,
+    ): Boolean
+
+    suspend fun release(
+        idempotencyKey: String,
+        actorId: String,
+        routeKey: String,
+        ownerToken: String,
+    ): Boolean
+
+    suspend fun find(
+        idempotencyKey: String,
+        actorId: String,
+        routeKey: String,
+    ): IdempotencyRecord?
+}
+
+/**
+ * Response captured or replayed by [IdempotencyCoordinator].
+ */
+data class IdempotentResponse(
+    val status: Int,
+    val bodyJson: String,
+    val replayed: Boolean = false,
+)
+
+/**
+ * Application-layer coordinator enforcing atomic at-most-once execution for mutating requests.
+ */
+interface IdempotencyCoordinator {
+    suspend fun execute(
+        idempotencyKey: String,
+        actorId: String,
+        routeKey: String,
+        rawRequestBody: String,
+        block: suspend () -> IdempotentResponse,
+    ): IdempotentResponse
 }

@@ -3,7 +3,7 @@ kotlin = "2.5.0"
 coroutines = "1.11.0"
 datetime = "0.9.1"
 # Custom OWNED Projects
-miscompras-core = "0.3.0"
+miscompras-core = "0.4.0"
 
 # Logging
 logback = "1.6.10"
