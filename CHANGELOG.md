@@ -6,6 +6,50 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
+### Added
+- **Fase 2.1 (Esquema SQL `V2` Dual Normalizado 3NF/BCNF y Tablas Exposed `1.6.2`):**
+  - Documentación oficial de mapeo Fases ↔ Versiones en `docs/ROADMAP_AND_VERSIONING.md` (enlazada en `README.md`) y ampliación de `docs/adr/ADR-001-dual-database-turso-postgres.md` con reglas anti-inyección SQL (DSL tipado de Exposed `1.6.2`, cero interpolación) y normalización 3NF/BCNF.
+  - Migraciones Flyway duales `V2__init_domain_schema.sql` para `sqlite` (Turso/SQLite) y `postgresql` con 6 tablas Zero-Knowledge (`rooms`, `room_members`, `room_invites`, `cards`, `timeline_events`, `settlements`), `ON DELETE RESTRICT` global, Foreign Keys compuestas anti-IDOR hacia `room_members(room_id, user_id)`, índices de consulta frecuentes e invariantes `CHECK` numéricos/relacionales portables.
+  - Tablas Exposed DSL `1.6.2` (`RoomsTable`, `RoomMembersTable`, `RoomInvitesTable`, `CardsTable`, `TimelineEventsTable`, `SettlementsTable`) en `infrastructure/db/tables/`, manteniendo `:contracts` 100% libre de Exposed.
+  - Suite Kotest real `DomainSchemaMigrationSpec` sobre SQLite/Turso verificando migración `V1 -> V2`, `PRAGMA foreign_keys=1`, FKs simples y compuestas anti-IDOR, borrado lógico con cooldown, `ON DELETE RESTRICT`, unicidad de `token_hash`, persistencia opaca de `encrypted_envelope` e invariantes `CHECK`.
+
+## [0.2.4] - 2026-12-24
+
+### Added
+- **Fase 1.3 (Persistencia Dual Turso/SQLite + PostgreSQL vía Exposed 1.6.2 JDBC y Bootstrap):**
+  - Dependencia `org.xerial:sqlite-jdbc:3.49.1.0` en el módulo principal (manteniendo `:contracts` 100% puro).
+  - `DefaultFlywayMigrationRunner` seleccionando migraciones por motor (`db/migration/sqlite/` y `db/migration/postgresql/`).
+  - `DefaultTursoDatabaseProvider` (`DatabaseProvider` + `TransactionRunner`) con HikariCP acotado y PRAGMAs configurables (`WAL`, `foreign_keys=ON`, `busy_timeout`).
+  - Endpoint `GET /v1/bootstrap/config` (`BootstrapRoutes.kt` / `ApiRoutes.BOOTSTRAP_CONFIG`) sirviendo `BootstrapConfigDto` con `FeatureFlagProvider.toCoreFeatureFlagsConfig()` y cuotas activas.
+  - Suites Kotest reales: `TursoDatabaseProviderSpec` (Flyway SQLite + Exposed 1.6.2 + PRAGMAs + `TransactionRunner`) y `BootstrapAndHealthRoutesSpec` (`testApplication` sobre Turso/SQLite real + `/health/live`, `/health/ready`, `/v1/bootstrap/config`).
+
+## [0.2.3] - 2026-12-24
+
+### Added
+- **Fase 1.2 (Anillo 1 + Anillo 2 en `:contracts` alineado con `com.miscompras.core` `0.2.3`):**
+  - Puertos de Anillo 1: `DatabaseProvider` (`engine: DatabaseEngine`), `MigrationRunner` y `HealthCheckPort` (`AggregatedHealthReport`).
+  - Contratos de repositorio Zero-Knowledge de Anillo 2: `RoomRepository`, `CardRepository`, `MemberRepository`, `InviteRepository`, `TimelineRepository` (consumiendo `SequencePageRequest` y `SequencePageResult<T>` de `core 0.2.3` + `requireWithin(PaginationLimitsConfig)`), `SettlementRepository` e `IdempotencyStore` (`IdempotencyRecord`, `IdempotencyCheckResult`).
+  - Adaptadores seguros controlados por Feature Flags en el módulo principal: `DefaultNoOpCacheStore` (`CACHE_ENABLED`), `DefaultNoOpRoomEventBroadcaster` (`SSE_REALTIME_ENABLED`) y `DefaultHealthCheckPort`.
+  - Suites Kotest TCK (`Ring1AndRing2ContractsSpec`) y verificación del grafo Koin (`KoinModulesVerificationSpec`).
+
+## [0.2.2] - 2026-12-24
+
+### Added
+- **Fase 1.1 (Anillo 0 en `:contracts`):**
+  - `ConfigSource` y `DefaultHierarchicalConfigSource` con precedencia estricta `.properties` → `.env`/OS env → defaults (cero hardcoding rígido).
+  - `BackendFeatureFlag`, `FeatureFlagProvider` y `DefaultFeatureFlagProvider` para comportamientos estándar (`RATE_LIMITING_ENABLED`, `CACHE_ENABLED`, `SSE_REALTIME_ENABLED`, `READ_REPLICA_ROUTING_ENABLED`, `TURSO_EMBEDDED_REPLICA_ENABLED`, `E2EE_STRICT_AAD_REQUIRED`, `CLIENT_ATTESTATION_ENFORCED`, `CLOUD_MEDIA_BACKUP_ENABLED`, `KEY_ROTATION_ON_EPHEMERAL_EXPIRY`) con puente hacia `FeatureFlagsConfig` del core.
+  - `DatabaseEngine` (`TURSO_LIBSQL`, `POSTGRESQL`), parámetros configurables de pool/PRAGMA en `DatabaseEngineConfig.Turso`, `ServerConfig`, `PaginationLimitsConfig` y `VersionInfo`.
+  - Taxonomía sellada `AppError`, `ValidationResult` / `ValidationViolation`, `ZeroKnowledgeGuard` (`StandardZeroKnowledgeGuard`) y `LifecyclePolicyValidator` (`StandardLifecyclePolicyValidator`).
+  - `DefaultClockProvider` y `DefaultIdGenerator` en el módulo principal.
+- Enlace completo en `di/SharedCoreModule.kt` de `EnvelopeValidator` (`DefaultEnvelopeValidator` con `EnvelopePolicyConfig` inyectado) y las 13 políticas `Default*` de `com.miscompras.core:shared-domain`.
+- Suites Kotest exigentes para Anillo 0 (`Ring0ContractsSpec`) y configuración jerárquica / feature flags (`HierarchicalConfigAndFlagsSpec`).
+
+### Changed
+- `StatusPages.kt` migrado a los nuevos códigos canónicos de `ApiErrorCode` (`INVALID_PAYLOAD`, `FORBIDDEN`, `RATE_LIMIT_EXCEEDED`, `INTERNAL_ERROR`) vía `AppError`.
+- `DefaultEnvConfigLoader` soporta carga jerárquica completa de `EnvelopePolicyConfig`, `PaginationLimitsConfig`, `BackendFeatureFlag` (y flags custom `feature.custom.*` / `FEATURE_CUSTOM_*`), `DatabaseEngine` y `CacheEngineConfig`.
+
 ## [0.2.1] - 2026-12-23
 
 ### Added

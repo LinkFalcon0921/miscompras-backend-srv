@@ -1,0 +1,239 @@
+package com.miscompras.backend.contracts
+
+import com.miscompras.backend.contracts.common.AppError
+import com.miscompras.backend.contracts.common.ClockProvider
+import com.miscompras.backend.contracts.common.InfrastructureError
+import com.miscompras.backend.contracts.common.ValidationResult
+import com.miscompras.backend.contracts.common.ValidationViolation
+import com.miscompras.backend.contracts.common.VersionInfo
+import com.miscompras.backend.contracts.config.AppEnvironment
+import com.miscompras.backend.contracts.config.BackendFeatureFlag
+import com.miscompras.backend.contracts.config.CacheEngineConfig
+import com.miscompras.backend.contracts.config.DatabaseEngine
+import com.miscompras.backend.contracts.config.DatabaseEngineConfig
+import com.miscompras.backend.contracts.config.FeatureFlagProvider
+import com.miscompras.backend.contracts.config.PaginationLimitsConfig
+import com.miscompras.backend.contracts.config.ServerConfig
+import com.miscompras.backend.contracts.validation.LifecyclePolicyConfig
+import com.miscompras.backend.contracts.validation.StandardLifecyclePolicyValidator
+import com.miscompras.backend.contracts.validation.StandardZeroKnowledgeGuard
+import com.miscompras.core.contracts.ApiErrorCode
+import com.miscompras.core.contracts.domain.EnvelopeValidator
+import com.miscompras.core.contracts.domain.PolicyDecision
+import com.miscompras.core.models.DefaultEncryptionAlgorithms
+import com.miscompras.core.models.EncryptedEnvelope
+import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.core.spec.style.DescribeSpec
+import io.kotest.matchers.booleans.shouldBeFalse
+import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.maps.shouldContainKey
+import io.kotest.matchers.maps.shouldNotContainKey
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
+
+class Ring0ContractsSpec :
+    DescribeSpec({
+        fun fakeFlags(overrides: Map<String, Boolean> = emptyMap()): FeatureFlagProvider =
+            object : FeatureFlagProvider {
+                override fun isEnabled(flag: BackendFeatureFlag): Boolean = overrides[flag.wireKey] ?: flag.defaultEnabled
+
+                override fun isEnabled(
+                    flagKey: String,
+                    default: Boolean,
+                ): Boolean = overrides[flagKey] ?: default
+
+                override fun snapshot(): Map<String, Boolean> = overrides
+            }
+
+        fun fakeClock(epochMs: Long): ClockProvider =
+            object : ClockProvider {
+                override fun nowEpochMillis(): Long = epochMs
+
+                override fun nowIsoUtc(): String = "2026-12-24T00:00:00Z"
+            }
+
+        describe("VersionInfo and config invariants") {
+            it("enforces strict MAJOR.MINOR.HOTFIX format on VersionInfo") {
+                val info =
+                    VersionInfo(
+                        serviceVersion = "0.2.2",
+                        coreVersion = "0.2.2",
+                        environment = AppEnvironment.STAGING,
+                        commitSha = "abc1234",
+                    )
+                info.serviceName shouldBe VersionInfo.DEFAULT_SERVICE_NAME
+                info.commitSha shouldBe "abc1234"
+
+                shouldThrow<IllegalArgumentException> {
+                    VersionInfo(serviceVersion = "0.2.2-SNAPSHOT", coreVersion = "0.2.2", environment = AppEnvironment.LOCAL)
+                }
+                shouldThrow<IllegalArgumentException> {
+                    VersionInfo(serviceVersion = "0.2.2", coreVersion = "2.1", environment = AppEnvironment.LOCAL)
+                }
+                shouldThrow<IllegalArgumentException> {
+                    VersionInfo(serviceName = " ", serviceVersion = "0.2.2", coreVersion = "0.2.2", environment = AppEnvironment.LOCAL)
+                }
+            }
+
+            it("validates DatabaseEngine, Turso pool/PRAGMA guards, ServerConfig and PaginationLimitsConfig") {
+                DatabaseEngine.fromString("turso") shouldBe DatabaseEngine.TURSO_LIBSQL
+                DatabaseEngine.fromString("POSTGRESQL") shouldBe DatabaseEngine.POSTGRESQL
+                DatabaseEngine.TURSO_LIBSQL.migrationFolder shouldBe "sqlite"
+                DatabaseEngine.POSTGRESQL.migrationFolder shouldBe "postgresql"
+                shouldThrow<IllegalArgumentException> { DatabaseEngine.fromString("mysql") }
+
+                shouldThrow<IllegalArgumentException> {
+                    DatabaseEngineConfig.Turso(primaryUrl = "jdbc:sqlite:test.db", maxPoolSize = 0)
+                }
+                shouldThrow<IllegalArgumentException> {
+                    DatabaseEngineConfig.Turso(primaryUrl = "jdbc:sqlite:test.db", busyTimeoutMs = -1L)
+                }
+                shouldThrow<IllegalArgumentException> {
+                    DatabaseEngineConfig.Turso(primaryUrl = "jdbc:sqlite:test.db", syncIntervalSeconds = 0L)
+                }
+                shouldThrow<IllegalArgumentException> { CacheEngineConfig.InMemory(maxEntries = 0) }
+                shouldThrow<IllegalArgumentException> { ServerConfig(port = 70_000) }
+                shouldThrow<IllegalArgumentException> { PaginationLimitsConfig(defaultPageSize = 50, maxPageSize = 20) }
+            }
+        }
+
+        describe("AppError and ValidationResult") {
+            it("maps every AppError subtype deterministically to ApiErrorCode and HTTP status") {
+                AppError.InvalidPayload().let {
+                    it.errorCode shouldBe ApiErrorCode.INVALID_PAYLOAD
+                    it.httpStatus shouldBe 400
+                }
+                AppError.Unauthorized().httpStatus shouldBe 401
+                AppError.Forbidden().let {
+                    it.errorCode shouldBe ApiErrorCode.FORBIDDEN
+                    it.httpStatus shouldBe 403
+                }
+                AppError.NotFound("missing").httpStatus shouldBe 404
+                AppError.Conflict(ApiErrorCode.CONFLICT_DELETE_WINS, "deleted").httpStatus shouldBe 409
+                AppError.RateLimited().let {
+                    it.errorCode shouldBe ApiErrorCode.RATE_LIMIT_EXCEEDED
+                    it.httpStatus shouldBe 429
+                    it.retryable.shouldBeTrue()
+                }
+                AppError.InvalidEnvelope(ApiErrorCode.PAYLOAD_BYTE_LIMIT_EXCEEDED, "too big").httpStatus shouldBe 413
+                AppError.InvalidEnvelope(ApiErrorCode.INVALID_ENCRYPTED_ENVELOPE, "bad").httpStatus shouldBe 400
+
+                val infraErr = AppError.Infrastructure(InfrastructureError.Timeout("turso", "exec", "timeout"))
+                infraErr.errorCode shouldBe ApiErrorCode.SERVICE_UNAVAILABLE
+                infraErr.httpStatus shouldBe 503
+                val wire = infraErr.toApiErrorResponse(requestId = "req-123")
+                wire.details["requestId"] shouldBe "req-123"
+            }
+
+            it("combines ValidationResult instances accumulating all violations") {
+                val r1 = ValidationResult.Valid
+                val r2 = ValidationResult.Invalid(listOf(ValidationViolation("a", "REQUIRED", "Missing a")))
+                val r3 = ValidationResult.Invalid(listOf(ValidationViolation("b", "OUT_OF_RANGE", "Invalid b")))
+
+                ValidationResult.combine(r1, r1).isValid.shouldBeTrue()
+                val combined = ValidationResult.combine(r1, r2, r3).shouldBeInstanceOf<ValidationResult.Invalid>()
+                combined.violations shouldHaveSize 2
+                combined.toAppError().errorCode shouldBe ApiErrorCode.VALIDATION_ERROR
+            }
+        }
+
+        describe("FeatureFlagProvider bootstrap bridge") {
+            it("exposes only client-safe flags in FeatureFlagsConfig") {
+                val flags =
+                    fakeFlags(
+                        mapOf(
+                            BackendFeatureFlag.E2EE_STRICT_AAD_REQUIRED.wireKey to true,
+                            BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey to false,
+                            BackendFeatureFlag.KEY_ROTATION_ON_EPHEMERAL_EXPIRY.wireKey to true,
+                        ),
+                    )
+                val coreFlags = flags.toCoreFeatureFlagsConfig()
+                coreFlags.flagsMap shouldContainKey BackendFeatureFlag.E2EE_STRICT_AAD_REQUIRED.wireKey
+                coreFlags.flagsMap[BackendFeatureFlag.E2EE_STRICT_AAD_REQUIRED.wireKey] shouldBe true
+                coreFlags.flagsMap shouldNotContainKey BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey
+                coreFlags.keyRotationOnEphemeralExpiry.shouldBeTrue()
+            }
+        }
+
+        describe("StandardZeroKnowledgeGuard and StandardLifecyclePolicyValidator") {
+            val permissiveCoreValidator =
+                object : EnvelopeValidator {
+                    override fun validate(envelope: EncryptedEnvelope): PolicyDecision = PolicyDecision.Allowed
+
+                    override fun validateMediaBlobSize(byteLength: Long): PolicyDecision =
+                        if (byteLength in 1L..10_485_760L) {
+                            PolicyDecision.Allowed
+                        } else {
+                            PolicyDecision.Denied(ApiErrorCode.PAYLOAD_BYTE_LIMIT_EXCEEDED, "Too large")
+                        }
+                }
+
+            it("enforces E2EE_STRICT_AAD_REQUIRED and CLOUD_MEDIA_BACKUP_ENABLED dynamically") {
+                val envelopeWithoutAad =
+                    EncryptedEnvelope(
+                        keyVersion = 1,
+                        algorithm = DefaultEncryptionAlgorithms.AES_256_GCM,
+                        nonce = "nonce",
+                        ciphertext = "cipher",
+                        byteLength = 128,
+                        schemaVersion = 1,
+                        aad = null,
+                    )
+
+                val relaxedGuard = StandardZeroKnowledgeGuard(permissiveCoreValidator, fakeFlags())
+                relaxedGuard.validateEnvelope(envelopeWithoutAad).isAllowed.shouldBeTrue()
+                val backupDenied =
+                    relaxedGuard.validateMediaUpload(1024L).shouldBeInstanceOf<PolicyDecision.Denied>()
+                backupDenied.errorCode shouldBe ApiErrorCode.CLOUD_BACKUP_DISABLED
+
+                val strictGuard =
+                    StandardZeroKnowledgeGuard(
+                        permissiveCoreValidator,
+                        fakeFlags(
+                            mapOf(
+                                BackendFeatureFlag.E2EE_STRICT_AAD_REQUIRED.wireKey to true,
+                                BackendFeatureFlag.CLOUD_MEDIA_BACKUP_ENABLED.wireKey to true,
+                            ),
+                        ),
+                    )
+                val aadDenied =
+                    strictGuard.validateEnvelope(envelopeWithoutAad).shouldBeInstanceOf<PolicyDecision.Denied>()
+                aadDenied.errorCode shouldBe ApiErrorCode.INVALID_ENCRYPTED_ENVELOPE
+
+                strictGuard.validateEnvelope(envelopeWithoutAad.copy(aad = "room-1:card-1")).isAllowed.shouldBeTrue()
+                strictGuard.validateMediaUpload(1_073_741_824L).isAllowed.shouldBeFalse()
+                strictGuard.validateMediaUpload(Long.MAX_VALUE).isAllowed.shouldBeFalse()
+            }
+
+            it("rejects forbidden plaintext metadata keys") {
+                val guard = StandardZeroKnowledgeGuard(permissiveCoreValidator, fakeFlags())
+                guard.validateMetadataKeys(mapOf("room_id" to "r1", "version" to "1")).isValid.shouldBeTrue()
+                val invalid =
+                    guard
+                        .validateMetadataKeys(mapOf("room_id" to "r1", "Room_Key" to "leak", "plaintext" to "x"))
+                        .shouldBeInstanceOf<ValidationResult.Invalid>()
+                invalid.violations shouldHaveSize 2
+            }
+
+            it("enforces deterministic restore cooldown and room immutability") {
+                val validator = StandardLifecyclePolicyValidator(fakeClock(epochMs = 5_000L), LifecyclePolicyConfig())
+
+                validator.canRestore(isDeleted = false, restoreCooldownUntilEpochMs = null).isAllowed.shouldBeFalse()
+                val cooldown =
+                    validator
+                        .canRestore(isDeleted = true, restoreCooldownUntilEpochMs = 5_001L)
+                        .shouldBeInstanceOf<PolicyDecision.Denied>()
+                cooldown.errorCode shouldBe ApiErrorCode.RESTORE_COOLDOWN_ACTIVE
+                validator.canRestore(isDeleted = true, restoreCooldownUntilEpochMs = 5_000L).isAllowed.shouldBeTrue()
+
+                val immutable =
+                    validator.canMutateRoom(isImmutableRecord = true, isDeleted = false).shouldBeInstanceOf<PolicyDecision.Denied>()
+                immutable.errorCode shouldBe ApiErrorCode.ROOM_IMMUTABLE_RECORD
+                val deleted =
+                    validator.canMutateRoom(isImmutableRecord = false, isDeleted = true).shouldBeInstanceOf<PolicyDecision.Denied>()
+                deleted.errorCode shouldBe ApiErrorCode.ROOM_DELETED_READ_ONLY
+                validator.canMutateRoom(isImmutableRecord = false, isDeleted = false).isAllowed.shouldBeTrue()
+            }
+        }
+    })
