@@ -7,6 +7,7 @@ import com.miscompras.backend.contracts.domain.MemberService
 import com.miscompras.backend.contracts.domain.RoomMemberRecord
 import com.miscompras.backend.contracts.persistence.TransactionMode
 import com.miscompras.backend.contracts.persistence.TransactionRunner
+import com.miscompras.backend.contracts.realtime.RealtimePublisherPort
 import com.miscompras.core.contracts.ApiErrorCode
 import com.miscompras.core.models.LiveOperationalRole
 import com.miscompras.core.models.MemberPaymentStatus
@@ -16,6 +17,7 @@ class DefaultMemberService(
     private val transactionRunner: TransactionRunner,
     private val memberRepository: MemberRepository,
     private val clockProvider: ClockProvider,
+    private val realtimePublisher: RealtimePublisherPort? = null,
 ) : MemberService {
     override suspend fun listActiveMembers(
         roomId: String,
@@ -182,5 +184,10 @@ class DefaultMemberService(
                 )
             }
         }
+        realtimePublisher?.publishMemberRevoked(
+            roomId = roomId,
+            revokedUserId = targetUserId,
+            occurredAtEpochMs = now,
+        )
     }
 }

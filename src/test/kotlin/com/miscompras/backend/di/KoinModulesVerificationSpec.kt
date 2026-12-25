@@ -10,6 +10,7 @@ import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
 import com.miscompras.backend.contracts.config.FeatureFlagProvider
 import com.miscompras.backend.contracts.config.JwtConfig
+import com.miscompras.backend.contracts.config.JwtMode
 import com.miscompras.backend.contracts.config.RateLimitConfig
 import com.miscompras.backend.contracts.config.RedisConfig
 import com.miscompras.backend.contracts.domain.CardRepository
@@ -30,7 +31,9 @@ import com.miscompras.backend.contracts.health.HealthCheckPort
 import com.miscompras.backend.contracts.persistence.DatabaseLifecycle
 import com.miscompras.backend.contracts.persistence.DatabaseProvider
 import com.miscompras.backend.contracts.persistence.TransactionRunner
+import com.miscompras.backend.contracts.realtime.RealtimePublisherPort
 import com.miscompras.backend.contracts.realtime.RoomEventBroadcaster
+import com.miscompras.backend.contracts.realtime.RoomRealtimeService
 import com.miscompras.backend.contracts.security.DistributedRateLimitStore
 import com.miscompras.backend.contracts.security.TokenService
 import com.miscompras.backend.contracts.validation.ZeroKnowledgeGuard
@@ -38,6 +41,10 @@ import com.miscompras.backend.infrastructure.redis.InMemoryCacheStore
 import com.miscompras.backend.infrastructure.redis.InMemoryIdempotencyStore
 import com.miscompras.backend.infrastructure.redis.InMemoryRateLimitStore
 import com.miscompras.backend.infrastructure.redis.InMemoryRoomEventBroadcaster
+import com.miscompras.backend.infrastructure.security.DefaultJwksJwtVerifierProvider
+import com.miscompras.backend.infrastructure.security.DefaultJwtTokenService
+import com.miscompras.backend.infrastructure.security.JwtVerifierProvider
+import com.miscompras.backend.infrastructure.security.UnsupportedJwksTokenService
 import com.miscompras.core.contracts.domain.AccessPolicy
 import com.miscompras.core.contracts.domain.EnvelopeValidator
 import com.miscompras.core.contracts.domain.LifecyclePolicyValidator
@@ -54,6 +61,7 @@ class KoinModulesVerificationSpec :
         fun testAppConfig(
             cacheEnabled: Boolean = false,
             sseEnabled: Boolean = false,
+            jwtConfig: JwtConfig = JwtConfig("a".repeat(32), "issuer", "audience"),
         ) = AppConfig(
             environment = AppEnvironment.LOCAL,
             port = 8080,
@@ -65,7 +73,7 @@ class KoinModulesVerificationSpec :
                     password = "secret",
                 ),
             redis = RedisConfig(enabled = false),
-            jwt = JwtConfig("a".repeat(32), "issuer", "audience"),
+            jwt = jwtConfig,
             cors = CorsConfig(listOf("http://localhost:3000")),
             rateLimit = RateLimitConfig(120),
             featureFlags =
@@ -92,7 +100,10 @@ class KoinModulesVerificationSpec :
                 koin.get<AccessPolicy>()
                 koin.get<OfflineReconciler>()
                 koin.get<RoomStateMachine>()
-                koin.get<TokenService>()
+                koin.get<TokenService>().shouldBeInstanceOf<DefaultJwtTokenService>()
+                koin.get<JwtVerifierProvider>().shouldBeInstanceOf<DefaultJwtTokenService>()
+                koin.get<RealtimePublisherPort>()
+                koin.get<RoomRealtimeService>()
                 koin.get<RoomRepository>()
                 koin.get<MemberRepository>()
                 koin.get<InviteRepository>()
@@ -119,6 +130,26 @@ class KoinModulesVerificationSpec :
                 val health = koin.get<HealthCheckPort>().checkReadiness()
                 health.isReady.shouldBeFalse() // DB not initialized yet, Cache NoOp is Healthy
                 health.components.size shouldBe 2
+
+                app.close()
+            }
+
+            it("registers DefaultJwksJwtVerifierProvider and UnsupportedJwksTokenService when JWT_MODE=jwks") {
+                val jwksConfig =
+                    JwtConfig(
+                        mode = JwtMode.JWKS,
+                        jwksUrl = "https://auth.miscompras.example.com/auth/v1/oidc/certs",
+                        issuer = "https://auth.miscompras.example.com/auth/v1",
+                        audience = "miscompras-api",
+                    )
+                val app =
+                    koinApplication {
+                        modules(allAppModules(testAppConfig(jwtConfig = jwksConfig)))
+                    }
+                val koin = app.koin
+
+                koin.get<JwtVerifierProvider>().shouldBeInstanceOf<DefaultJwksJwtVerifierProvider>()
+                koin.get<TokenService>().shouldBeInstanceOf<UnsupportedJwksTokenService>()
 
                 app.close()
             }

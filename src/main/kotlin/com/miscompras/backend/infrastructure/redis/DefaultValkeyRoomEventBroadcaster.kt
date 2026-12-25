@@ -6,8 +6,8 @@ import com.miscompras.backend.contracts.common.BackendDomainException
 import com.miscompras.backend.contracts.common.InfrastructureError
 import com.miscompras.backend.contracts.health.ComponentHealth
 import com.miscompras.backend.contracts.health.HealthStatus
+import com.miscompras.backend.contracts.realtime.RoomBroadcastMessage
 import com.miscompras.backend.contracts.realtime.RoomEventBroadcaster
-import com.miscompras.core.contracts.RoomEventEnvelope
 import com.miscompras.core.models.createCoreJson
 import io.lettuce.core.RedisChannelHandler
 import io.lettuce.core.RedisConnectionStateListener
@@ -26,7 +26,8 @@ import kotlin.time.measureTimedValue
 
 /**
  * Valkey-backed [RoomEventBroadcaster] using separated command (`PUBLISH`) and dedicated
- * Pub/Sub (`SUBSCRIBE`) connections with automatic channel re-subscription on reconnect.
+ * Pub/Sub (`SUBSCRIBE`) connections with per-channel synchronized registration and automatic
+ * re-subscription on reconnect.
  */
 class DefaultValkeyRoomEventBroadcaster(
     private val clientProvider: ValkeyClientProvider,
@@ -34,7 +35,8 @@ class DefaultValkeyRoomEventBroadcaster(
     private val json: Json = createCoreJson(),
 ) : RoomEventBroadcaster {
     private val logger = LoggerFactory.getLogger(DefaultValkeyRoomEventBroadcaster::class.java)
-    private val subscribers = ConcurrentHashMap<String, CopyOnWriteArrayList<ProducerScope<RoomEventEnvelope>>>()
+    private val subscribers = ConcurrentHashMap<String, CopyOnWriteArrayList<ProducerScope<RoomBroadcastMessage>>>()
+    private val channelLocks = ConcurrentHashMap<String, Any>()
 
     @Volatile
     private var initialized: Boolean = false
@@ -54,9 +56,9 @@ class DefaultValkeyRoomEventBroadcaster(
                     ) {
                         if (channel == null || message == null) return
                         val scopes = subscribers[channel] ?: return
-                        runCatching { json.decodeFromString<RoomEventEnvelope>(message) }
-                            .onSuccess { envelope ->
-                                scopes.forEach { scope -> scope.trySend(envelope) }
+                        runCatching { json.decodeFromString<RoomBroadcastMessage>(message) }
+                            .onSuccess { broadcastMessage ->
+                                scopes.forEach { scope -> scope.trySend(broadcastMessage) }
                             }.onFailure { ex ->
                                 logger.warn("Failed to deserialize Valkey Pub/Sub message: {}", ex.javaClass.simpleName)
                             }
@@ -87,10 +89,10 @@ class DefaultValkeyRoomEventBroadcaster(
 
     override suspend fun publish(
         roomId: String,
-        envelope: RoomEventEnvelope,
+        message: RoomBroadcastMessage,
     ) {
         val channel = keyBuilder.roomEventsChannel(roomId)
-        val payload = json.encodeToString(envelope)
+        val payload = json.encodeToString(message)
         try {
             clientProvider.commandConnection
                 .async()
@@ -110,13 +112,19 @@ class DefaultValkeyRoomEventBroadcaster(
         }
     }
 
-    override fun subscribe(roomId: String): Flow<RoomEventEnvelope> =
+    override fun subscribe(roomId: String): Flow<RoomBroadcastMessage> =
         callbackFlow {
             ensureListenersRegistered()
             val channel = keyBuilder.roomEventsChannel(roomId)
-            val channelScopes = subscribers.computeIfAbsent(channel) { CopyOnWriteArrayList() }
-            val firstSubscriberForChannel = channelScopes.isEmpty()
-            channelScopes.add(this)
+            val lock = channelLocks.computeIfAbsent(channel) { Any() }
+
+            val firstSubscriberForChannel =
+                synchronized(lock) {
+                    val channelScopes = subscribers.computeIfAbsent(channel) { CopyOnWriteArrayList() }
+                    val wasEmpty = channelScopes.isEmpty()
+                    channelScopes.add(this)
+                    wasEmpty
+                }
 
             if (firstSubscriberForChannel) {
                 runCatching {
@@ -127,9 +135,23 @@ class DefaultValkeyRoomEventBroadcaster(
             }
 
             awaitClose {
-                channelScopes.remove(this)
-                if (channelScopes.isEmpty()) {
-                    subscribers.remove(channel, channelScopes)
+                val shouldUnsubscribe =
+                    synchronized(lock) {
+                        val channelScopes = subscribers[channel]
+                        if (channelScopes != null) {
+                            channelScopes.remove(this)
+                            if (channelScopes.isEmpty()) {
+                                subscribers.remove(channel, channelScopes)
+                                channelLocks.remove(channel, lock)
+                                true
+                            } else {
+                                false
+                            }
+                        } else {
+                            false
+                        }
+                    }
+                if (shouldUnsubscribe) {
                     runCatching {
                         clientProvider.pubSubConnection.async().unsubscribe(channel)
                     }.onFailure { ex ->
@@ -156,5 +178,6 @@ class DefaultValkeyRoomEventBroadcaster(
 
     override fun close() {
         subscribers.clear()
+        channelLocks.clear()
     }
 }

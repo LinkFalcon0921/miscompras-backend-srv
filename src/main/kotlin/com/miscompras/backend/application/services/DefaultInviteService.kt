@@ -17,8 +17,10 @@ import com.miscompras.backend.contracts.domain.TimelineEventRecord
 import com.miscompras.backend.contracts.domain.TimelineRepository
 import com.miscompras.backend.contracts.persistence.TransactionMode
 import com.miscompras.backend.contracts.persistence.TransactionRunner
+import com.miscompras.backend.contracts.realtime.RealtimePublisherPort
 import com.miscompras.backend.contracts.validation.ZeroKnowledgeGuard
 import com.miscompras.core.contracts.ApiErrorCode
+import com.miscompras.core.contracts.RealtimeEventEnvelope
 import com.miscompras.core.models.LiveOperationalRole
 import com.miscompras.core.models.MemberPaymentStatus
 import com.miscompras.core.models.MemberStatus
@@ -37,6 +39,7 @@ class DefaultInviteService(
     private val clockProvider: ClockProvider,
     private val idGenerator: IdGenerator,
     private val secureRandom: SecureRandom = SecureRandom(),
+    private val realtimePublisher: RealtimePublisherPort? = null,
 ) : InviteService {
     override suspend fun createInvite(command: CreateInviteCommand): CreatedInviteResult {
         if (command.maxUses <= 0 || command.ttlSeconds <= 0L) {
@@ -150,63 +153,74 @@ class DefaultInviteService(
         val tokenHash = sha256Hex(command.rawToken)
         val eventId = idGenerator.nextId()
 
-        return transactionRunner.execute(mode = TransactionMode.ReadWrite) {
-            val invite =
-                inviteRepository.findByTokenHash(tokenHash)
-                    ?: throw BackendDomainException(
-                        errorCode = ApiErrorCode.INVITE_EXPIRED_OR_REVOKED,
+        val (redeemedResult, envelope) =
+            transactionRunner.execute(mode = TransactionMode.ReadWrite) {
+                val invite =
+                    inviteRepository.findByTokenHash(tokenHash)
+                        ?: throw BackendDomainException(
+                            errorCode = ApiErrorCode.INVITE_EXPIRED_OR_REVOKED,
+                            httpStatus = 409,
+                            message = "Invite token is invalid, expired, or revoked.",
+                        )
+
+                val updatedInvite =
+                    inviteRepository.incrementUsageIfAvailable(invite.id, now)
+                        ?: throw BackendDomainException(
+                            errorCode = ApiErrorCode.INVITE_EXPIRED_OR_REVOKED,
+                            httpStatus = 409,
+                            message = "Invite token has expired, been revoked, or reached max uses.",
+                        )
+
+                val existingMember = memberRepository.findMember(invite.roomId, command.actorUserId, includeDeleted = false)
+                if (existingMember != null) {
+                    throw BackendDomainException(
+                        errorCode = ApiErrorCode.ALREADY_ROOM_MEMBER,
                         httpStatus = 409,
-                        message = "Invite token is invalid, expired, or revoked.",
+                        message = "User is already an active member of this room.",
+                    )
+                }
+
+                val member =
+                    memberRepository.addMember(
+                        RoomMemberRecord(
+                            roomId = invite.roomId,
+                            userId = command.actorUserId,
+                            permissionRole = RoomPermissionRole.MEMBER,
+                            operationalRole = LiveOperationalRole.CONSULTANT,
+                            paymentStatus = MemberPaymentStatus.PENDING,
+                            status = MemberStatus.ACTIVE,
+                            encryptedMemberKey = command.encryptedMemberKey,
+                            joinedAtEpochMs = now,
+                            updatedAtEpochMs = now,
+                        ),
                     )
 
-            val updatedInvite =
-                inviteRepository.incrementUsageIfAvailable(invite.id, now)
-                    ?: throw BackendDomainException(
-                        errorCode = ApiErrorCode.INVITE_EXPIRED_OR_REVOKED,
-                        httpStatus = 409,
-                        message = "Invite token has expired, been revoked, or reached max uses.",
-                    )
-
-            val existingMember = memberRepository.findMember(invite.roomId, command.actorUserId, includeDeleted = false)
-            if (existingMember != null) {
-                throw BackendDomainException(
-                    errorCode = ApiErrorCode.ALREADY_ROOM_MEMBER,
-                    httpStatus = 409,
-                    message = "User is already an active member of this room.",
-                )
-            }
-
-            val member =
-                memberRepository.addMember(
-                    RoomMemberRecord(
+                val seq = roomRepository.incrementAndGetSequence(invite.roomId)
+                timelineRepository.append(
+                    TimelineEventRecord(
+                        id = eventId,
                         roomId = invite.roomId,
-                        userId = command.actorUserId,
-                        permissionRole = RoomPermissionRole.MEMBER,
-                        operationalRole = LiveOperationalRole.CONSULTANT,
-                        paymentStatus = MemberPaymentStatus.PENDING,
-                        status = MemberStatus.ACTIVE,
-                        encryptedMemberKey = command.encryptedMemberKey,
-                        joinedAtEpochMs = now,
-                        updatedAtEpochMs = now,
+                        actorUserId = command.actorUserId,
+                        sequenceNumber = seq,
+                        eventType = EVENT_MEMBER_JOINED,
+                        targetEntityId = command.actorUserId,
+                        encryptedPayload = command.timelineEventPayload,
+                        occurredAtEpochMs = now,
                     ),
                 )
 
-            val seq = roomRepository.incrementAndGetSequence(invite.roomId)
-            timelineRepository.append(
-                TimelineEventRecord(
-                    id = eventId,
-                    roomId = invite.roomId,
-                    actorUserId = command.actorUserId,
-                    sequenceNumber = seq,
-                    eventType = EVENT_MEMBER_JOINED,
-                    targetEntityId = command.actorUserId,
-                    encryptedPayload = command.timelineEventPayload,
-                    occurredAtEpochMs = now,
-                ),
-            )
-
-            RedeemedInviteResult(invite = updatedInvite, member = member)
-        }
+                RedeemedInviteResult(invite = updatedInvite, member = member) to
+                    RealtimeEventEnvelope(
+                        eventId = eventId,
+                        roomId = invite.roomId,
+                        sequenceNumber = seq,
+                        action = EVENT_MEMBER_JOINED,
+                        encryptedPayload = command.timelineEventPayload,
+                        occurredAtEpochMs = now,
+                    )
+            }
+        realtimePublisher?.publishTimelineEvent(envelope)
+        return redeemedResult
     }
 
     private fun generateRawToken(): String {

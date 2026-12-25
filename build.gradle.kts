@@ -66,6 +66,7 @@ dependencies {
     implementation(ktorLibs.server.rateLimit)
     implementation(ktorLibs.server.auth)
     implementation(ktorLibs.server.auth.jwt)
+    implementation(libs.jwks.rsa)
     implementation(ktorLibs.server.sse)
     implementation(ktorLibs.server.forwardedHeader)
     implementation(ktorLibs.server.defaultHeaders)
