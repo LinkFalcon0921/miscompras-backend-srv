@@ -17,6 +17,8 @@ Backend oficial de **MisCompras** construido en **Kotlin 2.5.0**, **Java 21** y 
 - [docs/adr/ADR-001-dual-database-turso-postgres.md](docs/adr/ADR-001-dual-database-turso-postgres.md): ADR formal de persistencia dual Turso (libSQL vía Exposed JDBC) y PostgreSQL.
 - [docs/adr/ADR-002-valkey-stateless-state.md](docs/adr/ADR-002-valkey-stateless-state.md): ADR formal de estado distribuido, idempotencia y Pub/Sub con Valkey.
 - [docs/adr/ADR-003-rauthy-oidc-jwks-and-traefik-edge.md](docs/adr/ADR-003-rauthy-oidc-jwks-and-traefik-edge.md): ADR formal de delegación de identidad a Rauthy (OIDC/JWKS) y seguridad en borde Traefik.
+- [docs/how-to/VALKEY_STATELESS_SETUP.md](docs/how-to/VALKEY_STATELESS_SETUP.md): guía práctica para configurar Valkey o modo `InMemory` en local, Docker y Dokploy.
+- [docs/how-to/TRAEFIK_EDGE_RATELIMIT_DOKPLOY.md](docs/how-to/TRAEFIK_EDGE_RATELIMIT_DOKPLOY.md): guía práctica para configurar rate limiting Capa 1 en Traefik/Dokploy (`dynamic/miscompras-middlewares.yml`).
 - [CONTRIBUTING.md](CONTRIBUTING.md): guía de contribución, convención de ramas y Conventional Commits.
 - [CHANGELOG.md](CHANGELOG.md): historial de versiones.
 

@@ -1,0 +1,25 @@
+services:
+  valkey:
+    image: valkey/valkey:8-alpine
+    container_name: miscompras-valkey-local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6379:6379"
+    command:
+      - valkey-server
+      - --requirepass
+      - ${VALKEY_PASSWORD:-local-valkey-dev}
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 128mb
+      - --maxmemory-policy
+      - volatile-lru
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli -a ${VALKEY_PASSWORD:-local-valkey-dev} ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 3s
