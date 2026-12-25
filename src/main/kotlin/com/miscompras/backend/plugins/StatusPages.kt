@@ -4,6 +4,7 @@ import com.miscompras.backend.contracts.common.AppError
 import com.miscompras.backend.contracts.common.BackendDomainException
 import com.miscompras.core.contracts.ApiErrorCode
 import com.miscompras.core.contracts.ApiErrorResponse
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
@@ -12,9 +13,14 @@ import io.ktor.server.plugins.BadRequestException
 import io.ktor.server.plugins.ContentTransformationException
 import io.ktor.server.plugins.callid.callId
 import io.ktor.server.plugins.statuspages.StatusPages
+import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import kotlinx.serialization.SerializationException
+import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
 import org.slf4j.LoggerFactory
+import java.sql.SQLException
+
+private const val DEFAULT_RETRY_AFTER_SECONDS = 60L
 
 fun Application.configureStatusPages() {
     val logger = LoggerFactory.getLogger("StatusPages")
@@ -43,6 +49,36 @@ fun Application.configureStatusPages() {
             call.respondAppError(AppError.InvalidPayload("Unable to deserialize request body."))
         }
 
+        exception<ExposedSQLException> { call, cause ->
+            logger.error(
+                "Database exception handled [requestId={}, sqlState={}, errorCode={}]",
+                call.callId,
+                cause.sqlState,
+                cause.errorCode,
+            )
+            call.respondError(
+                status = HttpStatusCode.InternalServerError,
+                code = ApiErrorCode.INTERNAL_ERROR,
+                message = "An unexpected internal error occurred.",
+                retryable = false,
+            )
+        }
+
+        exception<SQLException> { call, cause ->
+            logger.error(
+                "SQL exception handled [requestId={}, sqlState={}, errorCode={}]",
+                call.callId,
+                cause.sqlState,
+                cause.errorCode,
+            )
+            call.respondError(
+                status = HttpStatusCode.InternalServerError,
+                code = ApiErrorCode.INTERNAL_ERROR,
+                message = "An unexpected internal error occurred.",
+                retryable = false,
+            )
+        }
+
         exception<Throwable> { call, cause ->
             logger.error("Unhandled server error [requestId={}]: {}", call.callId, cause.message, cause)
             call.respondError(
@@ -61,8 +97,33 @@ fun Application.configureStatusPages() {
             call.respondAppError(AppError.Forbidden())
         }
 
+        status(HttpStatusCode.NotFound) { call, _ ->
+            call.respondAppError(AppError.NotFound("The requested resource was not found."))
+        }
+
+        status(HttpStatusCode.MethodNotAllowed) { call, _ ->
+            call.respondAppError(AppError.MethodNotAllowed())
+        }
+
         status(HttpStatusCode.TooManyRequests) { call, _ ->
-            call.respondAppError(AppError.RateLimited())
+            val existingRetryAfter = call.response.headers[HttpHeaders.RetryAfter]
+            val retryAfterSeconds =
+                if (existingRetryAfter.isNullOrBlank()) {
+                    val computed =
+                        call.response.headers["X-RateLimit-Reset"]
+                            ?.toLongOrNull()
+                            ?.let { resetEpoch -> (resetEpoch - (System.currentTimeMillis() / 1_000L)).coerceAtLeast(1L) }
+                            ?: DEFAULT_RETRY_AFTER_SECONDS
+                    call.response.header(HttpHeaders.RetryAfter, computed.toString())
+                    computed.toString()
+                } else {
+                    existingRetryAfter
+                }
+            call.respondAppError(
+                AppError.RateLimited(
+                    details = mapOf("retryAfterSeconds" to retryAfterSeconds),
+                ),
+            )
         }
 
         status(HttpStatusCode.InternalServerError) { call, status ->

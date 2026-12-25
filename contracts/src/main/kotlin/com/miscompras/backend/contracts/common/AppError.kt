@@ -84,6 +84,16 @@ sealed interface AppError {
         override val retryable: Boolean = false
     }
 
+    /** HTTP method is not allowed on the target endpoint (`405 Method Not Allowed`). */
+    data class MethodNotAllowed(
+        override val message: String = "HTTP method is not allowed for this endpoint.",
+        override val details: Map<String, String> = emptyMap(),
+    ) : AppError {
+        override val errorCode: ApiErrorCode = ApiErrorCode.INVALID_PAYLOAD
+        override val httpStatus: Int = 405
+        override val retryable: Boolean = false
+    }
+
     /** Business state, lifecycle, or idempotency conflict (`409 Conflict`). */
     data class Conflict(
         override val errorCode: ApiErrorCode,

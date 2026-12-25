@@ -1,4 +1,4 @@
-package com.miscompras.backend.security
+package com.miscompras.backend.infrastructure.security
 
 import com.auth0.jwt.interfaces.JWTVerifier
 
@@ -8,6 +8,7 @@ import com.auth0.jwt.interfaces.JWTVerifier
  */
 interface JwtVerifierProvider {
     val realm: String
+    val audience: String
 
     fun verifier(): JWTVerifier
 }

@@ -10,6 +10,8 @@ import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.config.PaginationLimitsConfig
 import com.miscompras.backend.contracts.config.RateLimitConfig
 import com.miscompras.backend.module
+import com.miscompras.core.contracts.ApiErrorCode
+import com.miscompras.core.contracts.ApiErrorResponse
 import com.miscompras.core.contracts.ApiRoutes
 import com.miscompras.core.contracts.domain.EnvelopePolicyConfig
 import com.miscompras.core.models.BootstrapConfigDto
@@ -17,9 +19,11 @@ import com.miscompras.core.models.createCoreJson
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.maps.shouldContainKey
 import io.kotest.matchers.maps.shouldNotContainKey
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
 import java.nio.file.Files
@@ -29,7 +33,7 @@ class BootstrapAndHealthRoutesSpec :
         val json = createCoreJson()
 
         describe("Ktor health and /v1/bootstrap/config endpoints on real Turso/SQLite") {
-            it("serves 200 OK for /health/live, /health/ready and /v1/bootstrap/config with active flags and quotas") {
+            it("serves 200 OK with security headers and enforces PUBLIC_BOOTSTRAP rate limit without throttling health") {
                 val tempDir = Files.createTempDirectory("miscompras-ktor-bootstrap")
                 val dbFile = tempDir.resolve("bootstrap_test.db").toAbsolutePath().toString()
                 val config =
@@ -41,7 +45,11 @@ class BootstrapAndHealthRoutesSpec :
                         cache = CacheEngineConfig.InMemory(),
                         jwt = JwtConfig("a".repeat(32), "issuer", "audience"),
                         cors = CorsConfig(listOf("http://localhost:3000")),
-                        rateLimit = RateLimitConfig(120),
+                        rateLimit =
+                            RateLimitConfig(
+                                defaultRequestsPerMinute = 120,
+                                publicBootstrapRequestsPerMinute = 2,
+                            ),
                         envelopePolicy = EnvelopePolicyConfig(maxPayloadBytes = 4096, maxMediaBlobBytes = 2_097_152L),
                         pagination = PaginationLimitsConfig(defaultPageSize = 30, maxPageSize = 150, maxOfflineMutationsBatch = 50),
                         featureFlags =
@@ -61,12 +69,17 @@ class BootstrapAndHealthRoutesSpec :
 
                         val liveRes = client.get("/health/live")
                         liveRes.status shouldBe HttpStatusCode.OK
+                        liveRes.headers["X-Content-Type-Options"] shouldBe "nosniff"
+                        liveRes.headers["X-Frame-Options"] shouldBe "DENY"
+                        liveRes.headers["Referrer-Policy"] shouldBe "no-referrer"
 
                         val readyRes = client.get("/health/ready")
                         readyRes.status shouldBe HttpStatusCode.OK
 
                         val bootstrapRes = client.get(ApiRoutes.BOOTSTRAP_CONFIG)
                         bootstrapRes.status shouldBe HttpStatusCode.OK
+                        bootstrapRes.headers["X-Content-Type-Options"] shouldBe "nosniff"
+                        bootstrapRes.headers[HttpHeaders.CacheControl] shouldBe "no-store"
 
                         val dto = json.decodeFromString<BootstrapConfigDto>(bootstrapRes.bodyAsText())
                         dto.featureFlags.flagsMap shouldContainKey BackendFeatureFlag.E2EE_STRICT_AAD_REQUIRED.wireKey
@@ -75,6 +88,18 @@ class BootstrapAndHealthRoutesSpec :
                         dto.quotas["e2ee_max_payload_bytes"] shouldBe 4096L
                         dto.quotas["media_max_blob_bytes"] shouldBe 2_097_152L
                         dto.quotas["pagination_max_page_size"] shouldBe 150L
+
+                        // Second call succeeds; third call hits PUBLIC_BOOTSTRAP rate limit
+                        client.get(ApiRoutes.BOOTSTRAP_CONFIG).status shouldBe HttpStatusCode.OK
+                        val limitedRes = client.get(ApiRoutes.BOOTSTRAP_CONFIG)
+                        limitedRes.status shouldBe HttpStatusCode.TooManyRequests
+                        limitedRes.headers[HttpHeaders.RetryAfter].shouldNotBeNull()
+                        json.decodeFromString<ApiErrorResponse>(limitedRes.bodyAsText()).errorCode shouldBe
+                            ApiErrorCode.RATE_LIMIT_EXCEEDED
+
+                        // Health probes remain unaffected
+                        client.get("/health/live").status shouldBe HttpStatusCode.OK
+                        client.get("/health/ready").status shouldBe HttpStatusCode.OK
                     }
                 } finally {
                     tempDir.toFile().deleteRecursively()
