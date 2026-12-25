@@ -186,18 +186,88 @@ data class JwtConfig(
     val secret: String,
     val issuer: String,
     val audience: String,
-    val realm: String = "miscompras-api",
-    val expirationSeconds: Long = 3600L,
-)
+    val realm: String = DEFAULT_REALM,
+    val expirationSeconds: Long = DEFAULT_EXPIRATION_SECONDS,
+    val leewaySeconds: Long = DEFAULT_LEEWAY_SECONDS,
+) {
+    init {
+        require(secret.encodeToByteArray().size >= MIN_SECRET_BYTES) {
+            "JwtConfig.secret must be at least $MIN_SECRET_BYTES bytes."
+        }
+        require(issuer.isNotBlank()) { "JwtConfig.issuer must not be blank." }
+        require(audience.isNotBlank()) { "JwtConfig.audience must not be blank." }
+        require(realm.isNotBlank()) { "JwtConfig.realm must not be blank." }
+        require(expirationSeconds > 0L) {
+            "JwtConfig.expirationSeconds must be > 0, got $expirationSeconds."
+        }
+        require(leewaySeconds in 0L..MAX_LEEWAY_SECONDS) {
+            "JwtConfig.leewaySeconds must be in 0..$MAX_LEEWAY_SECONDS, got $leewaySeconds."
+        }
+    }
+
+    companion object {
+        const val MIN_SECRET_BYTES: Int = 32
+        const val DEFAULT_REALM: String = "miscompras-api"
+        const val DEFAULT_EXPIRATION_SECONDS: Long = 3600L
+        const val DEFAULT_LEEWAY_SECONDS: Long = 0L
+        const val MAX_LEEWAY_SECONDS: Long = 5L
+    }
+}
 
 data class CorsConfig(
     val allowedOrigins: List<String>,
-)
+    val trustForwardedHeaders: Boolean = true,
+) {
+    init {
+        require(allowedOrigins.isNotEmpty()) { "CorsConfig.allowedOrigins must not be empty." }
+        require(allowedOrigins.all { it.isNotBlank() }) {
+            "CorsConfig.allowedOrigins must not contain blank origins."
+        }
+    }
+}
 
 data class RateLimitConfig(
-    val defaultRequestsPerMinute: Int,
-    val authRequestsPerMinute: Int = 20,
-    val mutationsRequestsPerMinute: Int = 60,
+    val defaultRequestsPerMinute: Int = DEFAULT_API_RPM,
+    val authRequestsPerMinute: Int = DEFAULT_AUTH_RPM,
+    val mutationsRequestsPerMinute: Int = DEFAULT_MUTATIONS_RPM,
+    val publicBootstrapRequestsPerMinute: Int = DEFAULT_PUBLIC_BOOTSTRAP_RPM,
+    val refillPeriodSeconds: Long = DEFAULT_REFILL_PERIOD_SECONDS,
+) {
+    init {
+        require(defaultRequestsPerMinute > 0) {
+            "RateLimitConfig.defaultRequestsPerMinute must be > 0, got $defaultRequestsPerMinute."
+        }
+        require(authRequestsPerMinute > 0) {
+            "RateLimitConfig.authRequestsPerMinute must be > 0, got $authRequestsPerMinute."
+        }
+        require(mutationsRequestsPerMinute > 0) {
+            "RateLimitConfig.mutationsRequestsPerMinute must be > 0, got $mutationsRequestsPerMinute."
+        }
+        require(publicBootstrapRequestsPerMinute > 0) {
+            "RateLimitConfig.publicBootstrapRequestsPerMinute must be > 0, got $publicBootstrapRequestsPerMinute."
+        }
+        require(refillPeriodSeconds > 0L) {
+            "RateLimitConfig.refillPeriodSeconds must be > 0, got $refillPeriodSeconds."
+        }
+    }
+
+    companion object {
+        const val DEFAULT_API_RPM: Int = 120
+        const val DEFAULT_AUTH_RPM: Int = 20
+        const val DEFAULT_MUTATIONS_RPM: Int = 60
+        const val DEFAULT_PUBLIC_BOOTSTRAP_RPM: Int = 60
+        const val DEFAULT_REFILL_PERIOD_SECONDS: Long = 60L
+    }
+}
+
+/**
+ * Aggregated fail-fast HTTP and JWT security configuration.
+ */
+data class SecurityConfig(
+    val jwt: JwtConfig,
+    val cors: CorsConfig,
+    val rateLimit: RateLimitConfig = RateLimitConfig(),
+    val trustForwardedHeaders: Boolean = cors.trustForwardedHeaders,
 )
 
 /**
@@ -218,11 +288,28 @@ data class AppConfig(
     val featureFlags: Map<String, Boolean> = emptyMap(),
     val versionInfo: VersionInfo =
         VersionInfo(
-            serviceVersion = "0.2.2",
-            coreVersion = "0.2.2",
+            serviceVersion = "0.3.1",
+            coreVersion = "0.2.4",
             environment = environment,
         ),
-)
+) {
+    init {
+        require(port in 1..65535) { "AppConfig.port must be in 1..65535, got $port." }
+        require(logLevel.isNotBlank()) { "AppConfig.logLevel must not be blank." }
+        require(!(environment == AppEnvironment.PRODUCTION && cors.allowedOrigins.any { it.trim() == "*" })) {
+            "CORS_ALLOWED_ORIGINS cannot contain wildcard '*' in production."
+        }
+    }
+
+    val security: SecurityConfig
+        get() =
+            SecurityConfig(
+                jwt = jwt,
+                cors = cors,
+                rateLimit = rateLimit,
+                trustForwardedHeaders = cors.trustForwardedHeaders,
+            )
+}
 
 /**
  * Fail-fast validation exception thrown before server startup when required runtime

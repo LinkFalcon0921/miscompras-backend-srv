@@ -8,7 +8,8 @@ import com.miscompras.backend.contracts.config.FeatureFlagProvider
 import com.miscompras.backend.contracts.persistence.DatabaseLifecycle
 import com.miscompras.backend.contracts.realtime.RoomEventBroadcaster
 import com.miscompras.backend.di.configureKoin
-import com.miscompras.backend.plugins.configureCors
+import com.miscompras.backend.infrastructure.security.JwtVerifierProvider
+import com.miscompras.backend.plugins.configureHttpSecurity
 import com.miscompras.backend.plugins.configureLogging
 import com.miscompras.backend.plugins.configureRateLimiting
 import com.miscompras.backend.plugins.configureSecurity
@@ -18,7 +19,6 @@ import com.miscompras.backend.plugins.configureStatusPages
 import com.miscompras.backend.routes.bootstrapRoutes
 import com.miscompras.backend.routes.healthRoutes
 import com.miscompras.backend.routes.systemRoutes
-import com.miscompras.backend.security.JwtVerifierProvider
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationStopping
 import io.ktor.server.cio.CIO
@@ -91,10 +91,17 @@ fun Application.module(
     }
 
     configureLogging()
+    configureHttpSecurity(
+        environment = config.environment,
+        corsConfig = config.cors,
+        trustForwardedHeaders = config.security.trustForwardedHeaders,
+    )
     configureSerialization()
-    configureCors(config.cors)
-    configureRateLimiting(config.rateLimit)
     configureStatusPages()
+    configureRateLimiting(
+        rateLimitConfig = config.rateLimit,
+        enabled = featureFlagProvider.isEnabled(BackendFeatureFlag.RATE_LIMITING_ENABLED),
+    )
     configureSecurity(jwtVerifierProvider)
     configureSse()
 
