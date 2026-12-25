@@ -75,23 +75,30 @@ En este modo, Docker corre la base de datos y Valkey, y el servidor Ktor corre d
 
 ### Modo B — Stack completo en Docker Desktop (Ktor + PostgreSQL 16 + Valkey 8 juntos)
 
-En este modo no necesitas ejecutar Gradle manualmente: Docker construye y levanta los 3 contenedores conectados entre sí usando sus nombres internos (`postgres` y `redis`).
+En este modo no necesitas ejecutar Gradle manualmente: Docker construye y levanta los 3 contenedores conectados entre sí en la red auto-creable `miscompras-net` usando sus nombres internos (`postgres` y `redis`), con volúmenes de nombre fijo (`miscompras-postgres-data` y `miscompras-valkey-data`).
 
-1. **Construye y levanta todo el stack:**
-   ```bash
-   docker compose up --build -d
-   ```
+1. **Construye y levanta todo el stack usando BuildKit** (empaquetado rápido multi-stage con `installDist` y capas separadas `libs-deps` / `libs-app`):
+   - En macOS / Linux / Git Bash:
+     ```bash
+     DOCKER_BUILDKIT=1 docker compose up --build -d
+     ```
+   - En Windows PowerShell:
+     ```powershell
+     $env:DOCKER_BUILDKIT=1; docker compose up --build -d
+     ```
 2. **Verifica que los 3 servicios estén encendidos y saludables (`healthy`):**
    ```bash
    docker compose ps
    ```
-   *(Nota: dentro de `docker-compose.yml`, el contenedor `app` ya apunta automáticamente a `jdbc:postgresql://postgres:5432/miscompras` y `redis://redis:6379/0` usando la red interna de Docker).*
+   *(Nota: dentro de `compose.yml`, el contenedor `miscompras-bff-app` apunta automáticamente a `jdbc:postgresql://postgres:5432/miscompras` y `redis://redis:6379/0` usando la red `miscompras-net`).*
 3. **Si quieres ver los logs del servidor en vivo:**
    ```bash
-   docker compose logs -f app
+   docker compose logs -f miscompras-bff-app
    ```
 
-> Para detener los contenedores al terminar tus pruebas: `docker compose down` (o `docker compose down -v` si además quieres borrar los datos locales).
+> **Ajuste de memoria (`JAVA_OPTS`) en Dokploy o local:** la imagen trae por defecto `JAVA_OPTS="-XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0 -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError"` (optimizado para `< 150 MB RAM`). Si necesitas ajustarlo en Dokploy o en tu `.env`, basta con sobreescribir la variable de entorno `JAVA_OPTS` sin reconstruir la imagen.
+
+> Para detener los contenedores al terminar tus pruebas: `docker compose down` (o `docker compose down -v` si además quieres borrar los volúmenes locales).
 
 ---
 
