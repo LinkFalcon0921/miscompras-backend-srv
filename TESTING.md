@@ -8,7 +8,7 @@ Este documento define la estrategia de pruebas de `miscompras-backend-srv`. Las 
 
 ```mermaid
 flowchart TB
-    IT["3. Pruebas de Integración (Testcontainers 2.0.5)<br/>PostgreSQL 16 (Flyway + Exposed) y Valkey 8 (Lettuce)<br/>src/integrationTest/kotlin"]
+    IT["3. Pruebas de Integración (Testcontainers 2.0.5)<br/>PostgreSQL 17 (Flyway + Exposed) y Valkey 9.2.2 (Lettuce)<br/>src/integrationTest/kotlin"]
     HTTP["2. Pruebas de Endpoints Locales (Ktor testApplication)<br/>HTTP/JSON, Auth JWT, RateLimit, CORS, StatusPages, SSE<br/>src/test/kotlin"]
     UNIT["1. Pruebas Unitarias y Grafo DI (Kotest + MockK + Koin verify)<br/>EnvConfigLoader, DefaultJwtTokenService, lógica de dominio<br/>src/test/kotlin"]
 
@@ -33,10 +33,10 @@ flowchart TB
   - `GET /api/v1/system/sse-ping` consumido con `ktor-client-sse` validando la recepción de `RoomEvent.Heartbeat` en `RoomEventEnvelope`.
 
 ### Nivel 3 — Integración con Docker (`src/integrationTest/kotlin`)
-- **Framework:** **Testcontainers `2.0.5`** (`org.testcontainers:testcontainers`, `org.testcontainers:testcontainers-postgresql`, `GenericContainer("valkey/valkey:8-alpine")`).
+- **Framework:** **Testcontainers `2.0.5`** (`org.testcontainers:testcontainers`, `org.testcontainers:testcontainers-postgresql`, `GenericContainer("valkey/valkey:9.2.2-alpine")`).
 - **Alcance:**
-  - Valkey 8 real (`ValkeyAdaptersIntegrationSpec`): scripts Lua CAS/CAD de `DefaultValkeyIdempotencyStore`, ventana atómica `INCR` + `PEXPIRE` en `DefaultValkeyRateLimitStore`, `DefaultValkeyCacheStore` y Pub/Sub fan-out en `DefaultValkeyRoomEventBroadcaster`.
-  - PostgreSQL 16 + Valkey 8 E2E (`PostgresAndE2eRestSseIntegrationSpec`): `/health/ready`, flujo completo REST → Valkey Pub/Sub → SSE, replay por `GET /v1/rooms/{roomId}/timeline` y concurrencia real sobre `rooms.current_sequence`.
+  - Valkey 9.2.2 real (`ValkeyAdaptersIntegrationSpec`): scripts Lua CAS/CAD de `DefaultValkeyIdempotencyStore`, ventana atómica `INCR` + `PEXPIRE` en `DefaultValkeyRateLimitStore`, `DefaultValkeyCacheStore` y Pub/Sub fan-out en `DefaultValkeyRoomEventBroadcaster`.
+  - PostgreSQL 17 + Valkey 9.2.2 E2E (`PostgresAndE2eRestSseIntegrationSpec`): `/health/ready`, flujo completo REST → Valkey Pub/Sub → SSE, replay por `GET /v1/rooms/{roomId}/timeline` y concurrencia real sobre `rooms.current_sequence`.
 
 ---
 
@@ -56,7 +56,7 @@ flowchart TB
    ```bash
    cp .env.example .env
    ```
-2. Ejecuta las pruebas de integración reales contra **PostgreSQL 16 + Valkey 8** con Docker Desktop abierto:
+2. Ejecuta las pruebas de integración reales contra **PostgreSQL 17 + Valkey 9.2.2** con Docker Desktop abierto:
    ```bash
    ./gradlew integrationTest
    ```

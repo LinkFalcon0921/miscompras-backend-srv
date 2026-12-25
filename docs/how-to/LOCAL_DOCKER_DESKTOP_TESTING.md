@@ -45,13 +45,13 @@ Antes de empezar, confirma que tienes estas 4 cosas listas:
 
 Elige **solo uno** de los dos modos según lo que quieras hacer:
 
-### Modo A — Recomendado para desarrollo (Solo PostgreSQL 16 + Valkey 8 en Docker, Ktor en tu IDE/Gradle)
+### Modo A — Recomendado para desarrollo (Solo PostgreSQL 17 + Valkey 9.2.2 en Docker, Ktor en tu IDE/Gradle)
 
 En este modo, Docker corre la base de datos y Valkey, y el servidor Ktor corre directamente en tu PC (más rápido para depurar y ver logs al instante).
 
 1. **Levanta solo PostgreSQL y Valkey en Docker Desktop:**
    ```bash
-   docker compose up -d postgres redis
+   docker compose up -d postgres valkey
    ```
 2. **Verifica que ambos contenedores aparezcan `healthy`:**
    ```bash
@@ -73,9 +73,9 @@ En este modo, Docker corre la base de datos y Valkey, y el servidor Ktor corre d
      .\gradlew.bat run
      ```
 
-### Modo B — Stack completo en Docker Desktop (Ktor + PostgreSQL 16 + Valkey 8 juntos)
+### Modo B — Stack completo en Docker Desktop (Ktor + PostgreSQL 17 + Valkey 9.2.2 juntos)
 
-En este modo no necesitas ejecutar Gradle manualmente: Docker construye y levanta los 3 contenedores conectados entre sí en la red auto-creable `miscompras-net` usando sus nombres internos (`postgres` y `redis`), con volúmenes de nombre fijo (`miscompras-postgres-data` y `miscompras-valkey-data`).
+En este modo no necesitas ejecutar Gradle manualmente: Docker construye y levanta los 3 contenedores conectados entre sí en la red auto-creable `${COMPOSE_PROJECT_NAME:-miscompras}-net` usando sus nombres internos (`postgres` y `valkey`), con volumen de nombre fijo solo para PostgreSQL (`${COMPOSE_PROJECT_NAME:-miscompras}-postgres-data`; Valkey es efímero según ADR-002).
 
 1. **Construye y levanta todo el stack usando BuildKit** (empaquetado rápido multi-stage con `installDist` y capas separadas `libs-deps` / `libs-app`):
    - En macOS / Linux / Git Bash:
@@ -90,11 +90,13 @@ En este modo no necesitas ejecutar Gradle manualmente: Docker construye y levant
    ```bash
    docker compose ps
    ```
-   *(Nota: dentro de `compose.yml`, el contenedor `miscompras-bff-app` apunta automáticamente a `jdbc:postgresql://postgres:5432/miscompras` y `redis://redis:6379/0` usando la red `miscompras-net`).*
+   *(Nota: dentro de `compose.yml`, el contenedor `app` (`miscompras-bff-app`) apunta automáticamente a `jdbc:postgresql://postgres:5432/miscompras` y `REDIS_URI=redis://valkey:6379/0` usando la red `${COMPOSE_PROJECT_NAME:-miscompras}-net`).*
 3. **Si quieres ver los logs del servidor en vivo:**
    ```bash
-   docker compose logs -f miscompras-bff-app
+   docker compose logs -f app
    ```
+
+> **Nota para producción con Supabase Transaction Pooler:** cuando conectes `DATABASE_URL` al Transaction Pooler de Supabase (PgBouncer en modo transaction), añade `?prepareThreshold=0` al final de la URL JDBC (ej. `jdbc:postgresql://<pooler-host>:6543/postgres?prepareThreshold=0`) para evitar colisiones de prepared statements entre conexiones multiplexadas.
 
 > **Ajuste de memoria (`JAVA_OPTS`) en Dokploy o local:** la imagen trae por defecto `JAVA_OPTS="-XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0 -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError"` (optimizado para `< 150 MB RAM`). Si necesitas ajustarlo en Dokploy o en tu `.env`, basta con sobreescribir la variable de entorno `JAVA_OPTS` sin reconstruir la imagen.
 
@@ -110,9 +112,9 @@ El proyecto separa las pruebas **offline** (rápidas, sin Docker) de las pruebas
 | :--- | :--- | :--- | :---: |
 | **Verificación offline completa** (estilo `ktlint`, 49 tests unitarios/rutas y cobertura de `:contracts`) | `./gradlew ktlintCheck test :contracts:koverVerify compileKotlin` | `.\gradlew.bat ktlintCheck test :contracts:koverVerify compileKotlin` | **No** |
 | **Check estándar offline** (desacoplado de Docker) | `./gradlew check` | `.\gradlew.bat check` | **No** |
-| **Integración real con Testcontainers** (levanta contenedores efímeros `postgres:16-alpine` y `valkey/valkey:8-alpine`, prueba scripts Lua, concurrencia y flujo REST → Pub/Sub → SSE) | `./gradlew integrationTest` | `.\gradlew.bat integrationTest` | **Sí** |
+| **Integración real con Testcontainers** (levanta contenedores efímeros `postgres:17-alpine` y `valkey/valkey:9.2.2-alpine`, prueba scripts Lua, concurrencia y flujo REST → Pub/Sub → SSE) | `./gradlew integrationTest` | `.\gradlew.bat integrationTest` | **Sí** |
 
-> **Qué esperar:** Cuando veas `BUILD SUCCESSFUL`, todas las pruebas pasaron. En `./gradlew integrationTest`, la primera ejecución puede tardar 1–2 minutos mientras Docker descarga las imágenes `postgres:16-alpine` y `valkey/valkey:8-alpine`.
+> **Qué esperar:** Cuando veas `BUILD SUCCESSFUL`, todas las pruebas pasaron. En `./gradlew integrationTest`, la primera ejecución puede tardar 1–2 minutos mientras Docker descarga las imágenes `postgres:17-alpine` y `valkey/valkey:9.2.2-alpine`.
 
 ---
 
@@ -127,7 +129,7 @@ curl -i http://localhost:8080/health/ready
 
 **Resultado esperado:**
 - Ambos comandos devuelven **`HTTP/1.1 200 OK`**.
-- `/health/ready` confirma que tanto **PostgreSQL 16** como **Valkey 8** están conectados y respondiendo.
+- `/health/ready` confirma que tanto **PostgreSQL 17** como **Valkey 9.2.2** están conectados y respondiendo.
 
 ---
 
@@ -355,7 +357,7 @@ Todas las rutas requieren `Authorization: Bearer <JWT>`. Las mutaciones (`POST`,
 | Problema | Por qué ocurre | Cómo resolverlo |
 | :--- | :--- | :--- |
 | **Puerto `5432`, `6379` o `8080` ya ocupado** (`port is already allocated`) | Otro PostgreSQL, Redis/Valkey o servidor web está usando ese puerto en tu PC. | Detén el servicio local conflictivo o cambia `PORT=8081` en `.env`. En Windows puedes ver quién ocupa un puerto con `netstat -ano \| findstr :8080`. |
-| **Error de conexión a DB/Valkey (`Connection refused`)** | Mezclaste direcciones de **Modo A** y **Modo B**. | Si Ktor corre en tu PC/IDE (Modo A), usa `localhost` (`jdbc:postgresql://localhost:5432/miscompras` y `redis://localhost:6379/0`). Si Ktor corre dentro de Docker (Modo B), usa los nombres de servicio (`postgres` y `redis`). |
+| **Error de conexión a DB/Valkey (`Connection refused`)** | Mezclaste direcciones de **Modo A** y **Modo B**. | Si Ktor corre en tu PC/IDE (Modo A), usa `localhost` (`jdbc:postgresql://localhost:5432/miscompras` y `redis://localhost:6379/0`). Si Ktor corre dentro de Docker (Modo B), usa los nombres de servicio (`postgres` y `valkey`). |
 | **Fallo al descargar `com.miscompras.core:0.6.0` (`401 Unauthorized`)** | Falta `GPR_USER` o `GPR_KEY`, o el token no tiene el permiso `read:packages`. | Revisa `.env` (o `~/.gradle/gradle.properties`) y confirma que `GPR_OWNER=linkfalcon0921`, `GPR_USER` es tu usuario de GitHub y `GPR_KEY` tiene `read:packages`. |
 | **`401 Unauthorized` al probar con `curl`** | El JWT expiró, tiene un `iss`/`aud` distinto al `.env` o le falta `typ: "access"`. | Regenera el token con el script del Paso 5 verificando que `JWT_SECRET`, `JWT_ISSUER` y `JWT_AUDIENCE` coincidan exactamente con tu `.env`. |
 | **Inspeccionar llaves en Valkey (confirmar Zero-Knowledge)** | Quieres comprobar qué se guarda en Valkey durante tus pruebas. | Ejecuta: `docker exec -it miscompras-valkey valkey-cli --scan --pattern "mc:*"`. Solo verás llaves con prefijo `mc:local:idem:...` y `mc:local:rl:...` (nunca contraseñas, `tokenHash` ni payloads descifrados). |

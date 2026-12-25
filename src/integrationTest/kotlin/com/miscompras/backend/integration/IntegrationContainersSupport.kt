@@ -6,12 +6,12 @@ import org.testcontainers.postgresql.PostgreSQLContainer
 import org.testcontainers.utility.DockerImageName
 
 /**
- * Shared Testcontainers 2.0.5 lifecycle helper providing `postgres:16-alpine` and
- * `valkey/valkey:8-alpine` containers for Docker-backed integration tests.
+ * Shared Testcontainers 2.0.5 lifecycle helper providing `postgres:17-alpine` and
+ * `valkey/valkey:9.2.2-alpine` containers for Docker-backed integration tests.
  */
 object IntegrationContainersSupport {
-    private val postgresImage = DockerImageName.parse("postgres:16-alpine")
-    private val valkeyImage = DockerImageName.parse("valkey/valkey:8-alpine")
+    private val postgresImage = DockerImageName.parse("postgres:17-alpine")
+    private val valkeyImage = DockerImageName.parse("valkey/valkey:9.2.2-alpine")
 
     fun createPostgresContainer(): PostgreSQLContainer =
         PostgreSQLContainer(postgresImage)

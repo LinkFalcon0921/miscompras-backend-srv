@@ -2,8 +2,9 @@ name: miscompras
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:17-alpine
     container_name: miscompras-postgres
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=100"]
     environment:
       POSTGRES_DB: miscompras
       POSTGRES_USER: ${DATABASE_USER:-miscompras}
@@ -20,14 +21,12 @@ services:
       timeout: 5s
       retries: 10
 
-  redis:
-    image: valkey/valkey:8-alpine
+  valkey:
+    image: valkey/valkey:9.2.2-alpine
     container_name: miscompras-valkey
-    command: ["valkey-server", "--appendonly", "yes"]
+    command: ["valkey-server", "--save", "", "--appendonly", "no"]
     ports:
       - "6379:6379"
-    volumes:
-      - valkey_data:/data
     networks:
       - miscompras_net
     healthcheck:
@@ -36,7 +35,7 @@ services:
       timeout: 3s
       retries: 10
 
-  miscompras-bff-app:
+  app:
     build:
       context: .
       dockerfile: Dockerfile
@@ -44,11 +43,11 @@ services:
         GPR_OWNER: ${GPR_OWNER:-linkfalcon0921}
         GPR_USER: ${GPR_USER:?GPR_USER is required for GitHub Packages}
         GPR_KEY: ${GPR_KEY:?GPR_KEY is required for GitHub Packages}
-    container_name: miscompras-backend-srv
+    container_name: miscompras-bff-app
     depends_on:
       postgres:
         condition: service_healthy
-      redis:
+      valkey:
         condition: service_healthy
     environment:
       APP_ENV: ${APP_ENV:-local}
@@ -58,7 +57,7 @@ services:
       DATABASE_USER: ${DATABASE_USER:-miscompras}
       DATABASE_PASSWORD: ${DATABASE_PASSWORD:-miscompras_local_pass}
       REDIS_ENABLED: ${REDIS_ENABLED:-true}
-      REDIS_URI: redis://redis:6379/0
+      REDIS_URI: redis://valkey:6379/0
       JWT_SECRET: ${JWT_SECRET:-change-me-local-development-secret-min-32-chars}
       JWT_ISSUER: ${JWT_ISSUER:-http://localhost:8080}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-miscompras-clients}
@@ -78,11 +77,9 @@ services:
 
 networks:
   miscompras_net:
-    name: miscompras-net
+    name: ${COMPOSE_PROJECT_NAME:-miscompras}-net
     driver: bridge
 
 volumes:
   postgres_data:
-    name: miscompras-postgres-data
-  valkey_data:
-    name: miscompras-valkey-data
+    name: ${COMPOSE_PROJECT_NAME:-miscompras}-postgres-data

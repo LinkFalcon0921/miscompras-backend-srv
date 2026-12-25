@@ -12,8 +12,9 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - **Empaquetado Docker Multi-Stage con BuildKit y `installDist` en capas (`Dockerfile`, `.dockerignore`):**
   - Reemplazado el empaquetado monolítico por un `Dockerfile` (`# syntax=docker/dockerfile:1.7`) de 2 etapas con BuildKit cache mounts (`/root/.gradle/caches` y `/root/.gradle/wrapper`) y separación de capas `/dist/libs-deps/` (dependencias estables) y `/dist/libs-app/` (`contracts` + `miscompras-backend-srv`, ~1.07 MB), ejecutando `java` como PID 1 con usuario no-root `appuser` (UID `10001`) y `JAVA_OPTS` optimizado para `< 150 MB RAM`.
   - `.dockerignore` ampliado excluyendo tests, docs, `proposals/`, `compose.yml` y `deploy/` para no invalidar la caché de imagen.
-- **Estándar moderno `compose.yml` (Compose Specification sin `version:`):**
-  - Renombrado `docker-compose.yml` → `compose.yml` con `name: miscompras`, red bridge auto-creable fija `miscompras-net`, volúmenes con nombre fijo (`miscompras-postgres-data` y `miscompras-valkey-data`), `postgres:16-alpine`, `valkey/valkey:8-alpine`, `REDIS_URI` y `JAVA_OPTS` configurables.
+- **Estándar moderno `compose.yml` (Compose Specification sin `version:`) y paridad Testcontainers `2.0.5`:**
+  - Renombrado `docker-compose.yml` → `compose.yml` y `deploy/docker-compose.valkey.local.yml` → `deploy/compose.valkey.local.yml` con `name: miscompras`, red bridge auto-creable `${COMPOSE_PROJECT_NAME:-miscompras}-net`, volumen único `${COMPOSE_PROJECT_NAME:-miscompras}-postgres-data`, `postgres:17-alpine` (arranque ligero `shared_buffers=128MB`, `max_connections=100`), `valkey/valkey:9.2.2-alpine` efímero (`--save "" --appendonly no`, servicio `valkey:`), servicio `app:` (`container_name: miscompras-bff-app`) con `REDIS_URI=redis://valkey:6379/0` y `JAVA_OPTS` configurables.
+  - `IntegrationContainersSupport.kt` alineado 1:1 a `postgres:17-alpine` y `valkey/valkey:9.2.2-alpine`.
 
 ### Added
 - Plantilla completa [`.env.example`](.env.example) sincronizada 1:1 con `DefaultEnvConfigLoader.kt`, `FeatureFlagContracts.kt` y `compose.yml`.
