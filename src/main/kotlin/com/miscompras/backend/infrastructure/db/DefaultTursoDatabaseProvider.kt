@@ -120,10 +120,12 @@ class DefaultTursoDatabaseProvider(
             }
 
         return withContext(Dispatchers.IO) {
+            // SQLite JDBC throws SQLiteException if connection.isReadOnly is toggled on an established
+            // connection; keep readOnly = false here while PostgreSQL retains readOnly = true.
             transaction(
                 db = db,
                 transactionIsolation = jdbcIsolation,
-                readOnly = mode is TransactionMode.ReadOnlyReplica,
+                readOnly = false,
             ) {
                 runBlocking { scope.block() }
             }

@@ -56,6 +56,16 @@ class TursoDatabaseProviderSpec :
                     verification.first shouldBe 1
                     verification.second shouldBe "wal"
                     verification.third shouldBe "phase-1-sqlite"
+
+                    // Regression: TransactionMode.ReadOnlyReplica must read cleanly on SQLite JDBC without SQLiteException
+                    val readOnlyValue =
+                        provider.execute(mode = TransactionMode.ReadOnlyReplica()) {
+                            val tx = TransactionManager.current()
+                            tx.exec("SELECT value FROM system_metadata WHERE key = 'schema_foundation';") { rs ->
+                                if (rs.next()) rs.getString(1) else null
+                            }
+                        }
+                    readOnlyValue shouldBe "phase-1-sqlite"
                 } finally {
                     provider.close()
                     provider.isInitialized().shouldBeFalse()

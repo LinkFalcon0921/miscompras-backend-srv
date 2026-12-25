@@ -6,6 +6,34 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-25
+
+### Changed
+- Actualizado `actions/checkout` de `v4` a `v7.0.1` en todos los workflows de GitHub Actions (`.github/workflows/`).
+
+## [0.3.3] - 2026-12-25
+
+### Changed
+- **Alineación de contratos compartidos con `miscompras-shared-core` `0.3.0`:**
+  - Actualizado `miscompras-core = "0.3.0"` en `gradle/libs.versions.toml`.
+  - Eliminados de `:contracts` los tipos duplicados migrados a Core (`ValidationViolation`, `LifecyclePolicyConfig`, `LifecyclePolicyValidator`, `StandardLifecyclePolicyValidator`, y strings de estado de miembro), adoptando `com.miscompras.core.models.ValidationViolation`, `com.miscompras.core.models.MemberStatus`, `com.miscompras.core.contracts.ApiHeaders.REQUEST_ID` y `com.miscompras.core.contracts.domain.LifecyclePolicyValidator`.
+  - Enlazado `DefaultLifecyclePolicyValidator` contra `LifecyclePolicyValidator` exclusivamente en `di/SharedCoreModule.kt` (único punto con imports de `:shared-domain`).
+  - Servicios de dominio (`DefaultRoomService`, `DefaultInviteService`, `DefaultCardService`, `DefaultSettlementService`) actualizados a los nuevos códigos granulares de `ApiErrorCode` (`OPTIMISTIC_LOCK_CONFLICT`, `ALREADY_ROOM_MEMBER`, `SELF_SETTLEMENT_NOT_ALLOWED`, `CARD_IMMUTABLE_RECORD`, `SETTLEMENT_IMMUTABLE_RECORD`).
+
+## [0.3.2] - 2026-12-24
+
+### Added
+- **Fase 2.3 — Repositorios Exposed `1.6.2` y Servicios de Dominio (Anillo 2):**
+  - Contratos puros alineados 1:1 con el esquema `V2` en `contracts/.../DomainRepositories.kt` (`RoomRecord`, `RoomMemberRecord`, `RoomInviteRecord`, `CardRecord`, `TimelineEventRecord`, `SettlementRecord`, `incrementAndGetSequence`, optimistic locking `expectedVersion`, `findByTokenHash`, `restore` con cooldown, `settlementId`/`isImmutable`/`version`) y nuevos contratos de servicios/comandos en `contracts/.../DomainServices.kt`.
+  - `SqlExceptionMapper.kt` traduciendo códigos SQLite (`2067`, `1555`, `787`, `275`, `1299`, fallback `19`) y SQLStates de PostgreSQL (`23505`, `23503`, `23514`, `23502`) a `BackendDomainException` (`Conflict`, `Validation`, `Unexpected`) con log interno estructurado y cero fuga de tablas, columnas, constraints o SQL.
+  - 6 repositorios concretos Exposed `1.6.2` DSL tipado (cero SQL interpolado) en `infrastructure/db/repositories/`: `DefaultRoomRepository`, `DefaultMemberRepository`, `DefaultInviteRepository`, `DefaultCardRepository`, `DefaultTimelineRepository` y `DefaultSettlementRepository`.
+  - 6 servicios de dominio `Default*` en `application/services/`: `DefaultRoomService`, `DefaultMemberService`, `DefaultInviteService` (generación de token con `SecureRandom` + almacenamiento exclusivo de `SHA-256` hex `token_hash`), `DefaultCardService` (`ZeroKnowledgeGuard`, `CONFLICT_DELETE_WINS`, cooldown de restauración), `DefaultTimelineService` (`ReadOnlyReplica` + paginación por cursor) y `DefaultSettlementService` (validación `payer != payee` e inmutabilidad).
+  - Módulos Koin dedicados `di/RepositoryModule.kt` y `di/DomainModule.kt` integrados en `KoinConfiguration.kt` y validados en `KoinModulesVerificationSpec`.
+  - Suite Kotest real `DomainRepositoriesAndServicesSpec` sobre SQLite/Turso `V2` + test de regresión `TransactionMode.ReadOnlyReplica` en `TursoDatabaseProviderSpec`.
+
+### Fixed
+- `DefaultTursoDatabaseProvider.kt` mantiene `readOnly = false` en `org.sqlite.JDBC` al ejecutar `TransactionMode.ReadOnlyReplica`, evitando `SQLiteException` al intentar alterar `connection.isReadOnly` sobre una conexión abierta (manteniendo `readOnly = true` intacto en PostgreSQL).
+
 ## [0.3.1] - 2026-12-24
 
 ### Added

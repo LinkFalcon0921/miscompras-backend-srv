@@ -1,10 +1,8 @@
 package com.miscompras.backend.contracts
 
 import com.miscompras.backend.contracts.common.AppError
-import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.common.InfrastructureError
 import com.miscompras.backend.contracts.common.ValidationResult
-import com.miscompras.backend.contracts.common.ValidationViolation
 import com.miscompras.backend.contracts.common.VersionInfo
 import com.miscompras.backend.contracts.config.AppEnvironment
 import com.miscompras.backend.contracts.config.BackendFeatureFlag
@@ -14,14 +12,13 @@ import com.miscompras.backend.contracts.config.DatabaseEngineConfig
 import com.miscompras.backend.contracts.config.FeatureFlagProvider
 import com.miscompras.backend.contracts.config.PaginationLimitsConfig
 import com.miscompras.backend.contracts.config.ServerConfig
-import com.miscompras.backend.contracts.validation.LifecyclePolicyConfig
-import com.miscompras.backend.contracts.validation.StandardLifecyclePolicyValidator
 import com.miscompras.backend.contracts.validation.StandardZeroKnowledgeGuard
 import com.miscompras.core.contracts.ApiErrorCode
 import com.miscompras.core.contracts.domain.EnvelopeValidator
 import com.miscompras.core.contracts.domain.PolicyDecision
 import com.miscompras.core.models.DefaultEncryptionAlgorithms
 import com.miscompras.core.models.EncryptedEnvelope
+import com.miscompras.core.models.ValidationViolation
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.booleans.shouldBeFalse
@@ -44,13 +41,6 @@ class Ring0ContractsSpec :
                 ): Boolean = overrides[flagKey] ?: default
 
                 override fun snapshot(): Map<String, Boolean> = overrides
-            }
-
-        fun fakeClock(epochMs: Long): ClockProvider =
-            object : ClockProvider {
-                override fun nowEpochMillis(): Long = epochMs
-
-                override fun nowIsoUtc(): String = "2026-12-24T00:00:00Z"
             }
 
         describe("VersionInfo and config invariants") {
@@ -219,26 +209,6 @@ class Ring0ContractsSpec :
                         .validateMetadataKeys(mapOf("room_id" to "r1", "Room_Key" to "leak", "plaintext" to "x"))
                         .shouldBeInstanceOf<ValidationResult.Invalid>()
                 invalid.violations shouldHaveSize 2
-            }
-
-            it("enforces deterministic restore cooldown and room immutability") {
-                val validator = StandardLifecyclePolicyValidator(fakeClock(epochMs = 5_000L), LifecyclePolicyConfig())
-
-                validator.canRestore(isDeleted = false, restoreCooldownUntilEpochMs = null).isAllowed.shouldBeFalse()
-                val cooldown =
-                    validator
-                        .canRestore(isDeleted = true, restoreCooldownUntilEpochMs = 5_001L)
-                        .shouldBeInstanceOf<PolicyDecision.Denied>()
-                cooldown.errorCode shouldBe ApiErrorCode.RESTORE_COOLDOWN_ACTIVE
-                validator.canRestore(isDeleted = true, restoreCooldownUntilEpochMs = 5_000L).isAllowed.shouldBeTrue()
-
-                val immutable =
-                    validator.canMutateRoom(isImmutableRecord = true, isDeleted = false).shouldBeInstanceOf<PolicyDecision.Denied>()
-                immutable.errorCode shouldBe ApiErrorCode.ROOM_IMMUTABLE_RECORD
-                val deleted =
-                    validator.canMutateRoom(isImmutableRecord = false, isDeleted = true).shouldBeInstanceOf<PolicyDecision.Denied>()
-                deleted.errorCode shouldBe ApiErrorCode.ROOM_DELETED_READ_ONLY
-                validator.canMutateRoom(isImmutableRecord = false, isDeleted = false).isAllowed.shouldBeTrue()
             }
         }
     })

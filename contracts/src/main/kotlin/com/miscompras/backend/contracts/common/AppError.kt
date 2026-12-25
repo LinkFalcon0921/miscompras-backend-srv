@@ -2,6 +2,7 @@ package com.miscompras.backend.contracts.common
 
 import com.miscompras.core.contracts.ApiErrorCode
 import com.miscompras.core.contracts.ApiErrorResponse
+import com.miscompras.core.models.ValidationViolation
 
 /**
  * Canonical sealed error taxonomy for all backend boundaries (Ring 0).
