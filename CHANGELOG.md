@@ -6,6 +6,22 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
+### Added
+- **Fase 3.2 — Rauthy OIDC JWKS (`RS256`) Dual-Mode JWT y Streaming SSE Zero-Knowledge (`ApiRoutes.ROOM_STREAM`):**
+  - Actualizado `miscompras-core = "0.5.0"` en `gradle/libs.versions.toml` consumiendo `RealtimeEventEnvelope`, `RealtimeHeartbeatPayload`, `RealtimeResyncRequiredPayload`, `SseEventNames`, `ApiHeaders.LAST_EVENT_ID`, `ApiQueryParams.AFTER_SEQUENCE` y `ApiRoutes.ROOM_STREAM`; declarados `com.auth0:jwks-rsa:0.24.2` y `ktorLibs.client.sse`.
+  - `JwtMode` (`HMAC` / `JWKS`), `JwtConfig` dual fail-fast (exigiendo `JWT_MODE=jwks` y `https://` en `AppEnvironment.PRODUCTION`) y `SseConfig` (`heartbeatIntervalSeconds = 25`, `replayPageLimit`) en `:contracts` (`ConfigContracts.kt`) y `DefaultEnvConfigLoader.kt`.
+  - Desacoplamiento de verificación y emisión JWT: `DefaultJwksJwtVerifierProvider` (`Algorithm.RSA256(RSAKeyProvider)` con `JwkProviderBuilder`, caché, rate limit, timeouts HTTP 2–3 s y `ClockProvider`), `UnsupportedJwksTokenService` en modo `JWKS` y validación dual en `Security.kt` (claims Rauthy con `typ` en payload, rechazo explícito de `Refresh`/`ID` y `tokenId` determinista Zero-Knowledge cuando falta `jti`).
+  - Contratos internos de streaming en `:contracts` (`RealtimeContracts.kt`): `RoomBroadcastMessage` (`TimelineEvent`, `MemberRevoked`, `RoomDeleted`), `RealtimePublisherPort`, `AuthorizedSseSession`, `SseStreamFrame` y `RoomRealtimeService`.
+  - `DefaultRoomRealtimeService` (admisión pre-SSE anti-IDOR `403`/`404`/`422`, cursor por defecto solo en vivo, replay sin huecos, continuidad estricta ante reordenamiento Pub/Sub, cierre activo ante `MemberRevoked`/`RoomDeleted` y heartbeats periódicos) y `DefaultRealtimePublisher` (publicación post-commit best-effort en `Room`, `Member`, `Invite.redeemInvite`, `Card` y `Settlement`).
+  - Ruta Ktor SSE `GET /v1/rooms/{roomId}/stream` (`RoomSseRoutes.kt`) con plugin pre-SSE `on(AuthenticationChecked)`, headers `Cache-Control: no-cache` y `X-Accel-Buffering: no`, autenticación JWT y rate limit distribuido `API_AUTHENTICATED`.
+  - Guía operativa [`docs/how-to/RAUTHY_OIDC_JWKS_DOKPLOY.md`](docs/how-to/RAUTHY_OIDC_JWKS_DOKPLOY.md) enlazada desde `README.md`, y actualización de `docs/PHASE_3_STATELESS_BFF_PLAN.md` y `docs/ROADMAP_AND_VERSIONING.md`.
+  - Suites Kotest `JwksVerifierSpec` (par RSA + servidor HTTP mock de `/.well-known/jwks.json`, rotación de `kid` y rechazo de claims/firmas) y `RoomSseRoutesSpec` (`testApplication` + `ktorLibs.client.sse`), además de actualización de `KoinModulesVerificationSpec` y `ConfigContractsSpec`.
+
+### Fixed
+- Sincronización por canal en suscripción/desuscripción de `DefaultValkeyRoomEventBroadcaster`, limpieza de canales vacíos en `InMemoryRoomEventBroadcaster` y alineación de `DEFAULT_SERVICE_VERSION` / `DEFAULT_CORE_VERSION` a `"0.5.0"` en `DefaultEnvConfigLoader.kt`.
+
 ## [0.4.0] - 2026-12-25
 
 ### Added

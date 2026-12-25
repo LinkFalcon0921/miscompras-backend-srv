@@ -3,7 +3,10 @@ kotlin = "2.5.0"
 coroutines = "1.11.0"
 datetime = "0.9.1"
 # Custom OWNED Projects
-miscompras-core = "0.4.0"
+miscompras-core = "0.5.0"
+
+# Security / JWKS
+jwks-rsa = "0.24.2"
 
 # Logging
 logback = "1.6.10"
@@ -43,6 +46,9 @@ miscompras-shared-domain = { module = "com.miscompras.core:shared-domain", versi
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-coroutines-reactive = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-reactive", version.ref = "coroutines" }
 kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "datetime" }
+
+# Security / JWKS
+jwks-rsa = { module = "com.auth0:jwks-rsa", version.ref = "jwks-rsa" }
 
 # Logging
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }

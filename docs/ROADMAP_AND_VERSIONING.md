@@ -23,10 +23,10 @@ Este documento establece el mapeo oficial entre las **Fases de Desarrollo** del 
 | **Fase 2** | `2.1` | `0.3.0` | Esquema SQL `V2` dual (SQLite/Turso + PostgreSQL) normalizado en 3NF/BCNF con FKs compuestas anti-IDOR y tablas Exposed `1.6.2`. |
 | **Fase 2** | `2.2` | `0.3.1` | Seguridad Ktor: JWT, `TokenService`, CORS, Rate Limiting y `StatusPages`. |
 | **Fase 2** | `2.3` | `0.3.2`–`0.3.4` | Repositorios Exposed y servicios de dominio (Anillo 2). |
-| **Fase 3** | `3.0` | `0.4.0` | Estado distribuido con Valkey (caché, idempotencia atómica `SET NX EX`, Pub/Sub dedicado y rate limit por `userId`) + fallback `InMemory`. |
-| **Fase 3** | `3.1` | `0.4.1` | Delegación de identidad a Rauthy (OIDC/JWKS dual `HMAC256`/`RS256`) y streaming Ktor SSE en tiempo real. |
-| **Fase 3** | `3.2` | `0.4.2` | API REST completa Zero-Knowledge y pruebas de integración E2E con Testcontainers (PostgreSQL + Valkey). |
-| **Fase 4** | `4.x` | `0.5.x` → `1.0.0` | Hardening de seguridad y observabilidad, CI/CD de Docker/Dokploy y release `v1.0.0`. |
+| **Fase 3** | `3.1` | `0.4.0` | Estado distribuido con Valkey (caché, idempotencia atómica `SET NX EX`, Pub/Sub dedicado y rate limit por `userId`) + fallback `InMemory`. |
+| **Fase 3** | `3.2` | `0.5.0` | Delegación de identidad a Rauthy (OIDC/JWKS dual `HMAC256`/`RS256`) y streaming Ktor SSE Zero-Knowledge (`ApiRoutes.ROOM_STREAM`). |
+| **Fase 3** | `3.3` | `0.6.0` | API REST completa Zero-Knowledge y pruebas de integración E2E con Testcontainers (PostgreSQL + Valkey). |
+| **Fase 4** | `4.x` | `0.7.x` → `1.0.0` | Hardening de seguridad y observabilidad, CI/CD de Docker/Dokploy y release `v1.0.0`. |
 
 ---
 
@@ -35,7 +35,7 @@ Este documento establece el mapeo oficial entre las **Fases de Desarrollo** del 
 - [`GEMINI.md`](../GEMINI.md) — Estatuto normativo de agentes y arquitectura.
 - [`CHANGELOG.md`](../CHANGELOG.md) — Historial detallado de cambios por versión.
 - [`docs/BRANCHING_AND_RELEASES.md`](BRANCHING_AND_RELEASES.md) — Flujo de ramas y etiquetado automático.
-- [`docs/PHASE_3_STATELESS_BFF_PLAN.md`](PHASE_3_STATELESS_BFF_PLAN.md) — Plan técnico y auditoría *Shared-Core First* de Fase 3 (`0.4.0`–`0.4.2`).
+- [`docs/PHASE_3_STATELESS_BFF_PLAN.md`](PHASE_3_STATELESS_BFF_PLAN.md) — Plan técnico y auditoría *Shared-Core First* de Fase 3 (`0.4.0`–`0.6.0`).
 - [`docs/adr/ADR-001-dual-database-turso-postgres.md`](adr/ADR-001-dual-database-turso-postgres.md) — Estrategia de base de datos dual Turso/PostgreSQL.
 - [`docs/adr/ADR-002-valkey-stateless-state.md`](adr/ADR-002-valkey-stateless-state.md) — Estado distribuido y Pub/Sub con Valkey para BFF stateless.
 - [`docs/adr/ADR-003-rauthy-oidc-jwks-and-traefik-edge.md`](adr/ADR-003-rauthy-oidc-jwks-and-traefik-edge.md) — Delegación de identidad a Rauthy (OIDC/JWKS) y borde en Traefik.
