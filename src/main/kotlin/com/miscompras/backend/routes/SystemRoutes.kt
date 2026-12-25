@@ -1,13 +1,13 @@
 package com.miscompras.backend.routes
 
 import com.miscompras.backend.plugins.AUTH_JWT
-import com.miscompras.backend.plugins.RateLimitBuckets
+import com.miscompras.backend.plugins.AuthenticatedUserPrincipal
+import com.miscompras.backend.plugins.RateLimitNames
 import com.miscompras.core.contracts.RoomEvent
 import com.miscompras.core.contracts.RoomEventEnvelope
 import com.miscompras.core.models.createCoreJson
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.auth.authenticate
-import io.ktor.server.auth.jwt.JWTPrincipal
 import io.ktor.server.auth.principal
 import io.ktor.server.plugins.ratelimit.rateLimit
 import io.ktor.server.response.respond
@@ -32,14 +32,13 @@ fun Route.systemRoutes() {
     val json = createCoreJson()
 
     route("/api/v1/system") {
-        rateLimit(RateLimitBuckets.DEFAULT) {
-            authenticate(AUTH_JWT) {
+        authenticate(AUTH_JWT) {
+            rateLimit(RateLimitNames.API_AUTHENTICATED) {
                 get("/ping") {
                     val subject =
                         call
-                            .principal<JWTPrincipal>()
-                            ?.payload
-                            ?.subject
+                            .principal<AuthenticatedUserPrincipal>()
+                            ?.userId
                             .orEmpty()
                     call.respond(
                         status = HttpStatusCode.OK,
@@ -52,7 +51,9 @@ fun Route.systemRoutes() {
                     )
                 }
             }
+        }
 
+        rateLimit(RateLimitNames.API_AUTHENTICATED) {
             sse("/sse-ping") {
                 val nowIso = Instant.now().toString()
                 val envelope =

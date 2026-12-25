@@ -230,13 +230,30 @@ class DefaultEnvConfigLoader(
             }
 
         val jwtSecret = requireNonBlank("jwt.secret", "JWT_SECRET")
-        if (jwtSecret.isNotEmpty() && jwtSecret.length < MIN_JWT_SECRET_LENGTH) {
-            errors += "JWT_SECRET must be at least $MIN_JWT_SECRET_LENGTH characters long."
+        if (jwtSecret.isNotEmpty() && jwtSecret.encodeToByteArray().size < JwtConfig.MIN_SECRET_BYTES) {
+            errors += "JWT_SECRET must be at least ${JwtConfig.MIN_SECRET_BYTES} bytes long."
         }
         val jwtIssuer = requireNonBlank("jwt.issuer", "JWT_ISSUER")
         val jwtAudience = requireNonBlank("jwt.audience", "JWT_AUDIENCE")
-        val jwtRealm = configSource.get("jwt.realm", "JWT_REALM") ?: "miscompras-api"
-        val jwtExpirationSeconds = parseLong("jwt.expirationSeconds", "JWT_EXPIRATION_SECONDS", default = 3600L)
+        val jwtRealm = configSource.get("jwt.realm", "JWT_REALM") ?: JwtConfig.DEFAULT_REALM
+        val jwtExpirationSeconds =
+            parseLong(
+                "jwt.expirationSeconds",
+                "JWT_EXPIRATION_SECONDS",
+                default = JwtConfig.DEFAULT_EXPIRATION_SECONDS,
+            )
+        val jwtLeewaySeconds =
+            parseLong(
+                "jwt.leewaySeconds",
+                "JWT_LEEWAY_SECONDS",
+                default = JwtConfig.DEFAULT_LEEWAY_SECONDS,
+                min = 0L,
+            )
+        if (jwtLeewaySeconds > JwtConfig.MAX_LEEWAY_SECONDS) {
+            errors +=
+                "Invalid jwt.leewaySeconds/JWT_LEEWAY_SECONDS='$jwtLeewaySeconds'. " +
+                "Expected value in 0..${JwtConfig.MAX_LEEWAY_SECONDS}."
+        }
 
         val corsRaw = requireNonBlank("cors.allowedOrigins", "CORS_ALLOWED_ORIGINS")
         val allowedOrigins =
@@ -250,10 +267,43 @@ class DefaultEnvConfigLoader(
         if (environment == AppEnvironment.PRODUCTION && allowedOrigins.any { it == "*" }) {
             errors += "CORS_ALLOWED_ORIGINS cannot contain wildcard '*' in production."
         }
+        val trustForwardedHeaders =
+            parseBoolean(
+                "http.trustForwardedHeaders",
+                "HTTP_TRUST_FORWARDED_HEADERS",
+                default = environment != AppEnvironment.LOCAL,
+            )
 
-        val defaultRpm = parseInt("rateLimit.defaultRpm", "RATE_LIMIT_DEFAULT_RPM", default = 120)
-        val authRpm = parseInt("rateLimit.authRpm", "RATE_LIMIT_AUTH_RPM", default = 20)
-        val mutationsRpm = parseInt("rateLimit.mutationsRpm", "RATE_LIMIT_MUTATIONS_RPM", default = 60)
+        val defaultRpm =
+            parseInt(
+                "rateLimit.defaultRpm",
+                "RATE_LIMIT_DEFAULT_RPM",
+                default = RateLimitConfig.DEFAULT_API_RPM,
+            )
+        val authRpm =
+            parseInt(
+                "rateLimit.authRpm",
+                "RATE_LIMIT_AUTH_RPM",
+                default = RateLimitConfig.DEFAULT_AUTH_RPM,
+            )
+        val mutationsRpm =
+            parseInt(
+                "rateLimit.mutationsRpm",
+                "RATE_LIMIT_MUTATIONS_RPM",
+                default = RateLimitConfig.DEFAULT_MUTATIONS_RPM,
+            )
+        val publicBootstrapRpm =
+            parseInt(
+                "rateLimit.publicBootstrapRpm",
+                "RATE_LIMIT_PUBLIC_BOOTSTRAP_RPM",
+                default = RateLimitConfig.DEFAULT_PUBLIC_BOOTSTRAP_RPM,
+            )
+        val refillPeriodSeconds =
+            parseLong(
+                "rateLimit.refillPeriodSeconds",
+                "RATE_LIMIT_REFILL_PERIOD_SECONDS",
+                default = RateLimitConfig.DEFAULT_REFILL_PERIOD_SECONDS,
+            )
 
         // Configurable E2EE EnvelopePolicyConfig (.properties -> env -> ApiLimits/DefaultEncryptionAlgorithms fallback)
         val minKeyVersion = parseInt("e2ee.minKeyVersion", "E2EE_MIN_KEY_VERSION", default = ApiLimits.MIN_KEY_VERSION)
@@ -330,13 +380,20 @@ class DefaultEnvConfigLoader(
                     audience = jwtAudience,
                     realm = jwtRealm,
                     expirationSeconds = jwtExpirationSeconds,
+                    leewaySeconds = jwtLeewaySeconds,
                 ),
-            cors = CorsConfig(allowedOrigins = allowedOrigins),
+            cors =
+                CorsConfig(
+                    allowedOrigins = allowedOrigins,
+                    trustForwardedHeaders = trustForwardedHeaders,
+                ),
             rateLimit =
                 RateLimitConfig(
                     defaultRequestsPerMinute = defaultRpm,
                     authRequestsPerMinute = authRpm,
                     mutationsRequestsPerMinute = mutationsRpm,
+                    publicBootstrapRequestsPerMinute = publicBootstrapRpm,
+                    refillPeriodSeconds = refillPeriodSeconds,
                 ),
             server = ServerConfig(host = host, port = port, logLevel = logLevel),
             envelopePolicy =
@@ -365,9 +422,8 @@ class DefaultEnvConfigLoader(
     }
 
     private companion object {
-        const val MIN_JWT_SECRET_LENGTH = 32
-        const val DEFAULT_SERVICE_VERSION = "0.2.2"
-        const val DEFAULT_CORE_VERSION = "0.2.2"
+        const val DEFAULT_SERVICE_VERSION = "0.3.1"
+        const val DEFAULT_CORE_VERSION = "0.2.4"
         val VALID_LOG_LEVELS = setOf("TRACE", "DEBUG", "INFO", "WARN", "ERROR")
     }
 }
