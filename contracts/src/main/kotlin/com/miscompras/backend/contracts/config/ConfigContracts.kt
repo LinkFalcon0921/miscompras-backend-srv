@@ -47,10 +47,10 @@ enum class DatabaseEngine(
         fun fromString(raw: String): DatabaseEngine =
             when (raw.trim().lowercase()) {
                 "postgres", "postgresql" -> POSTGRESQL
-                "turso", "turso_libsql", "sqlite" -> TURSO_LIBSQL
+                "turso", "tursosql", "turso_libsql", "sqlite" -> TURSO_LIBSQL
                 else ->
                     throw IllegalArgumentException(
-                        "Invalid DATABASE_ENGINE='$raw'. Expected one of: POSTGRESQL (postgres), TURSO_LIBSQL (turso, sqlite).",
+                        "Invalid DATABASE_ENGINE='$raw'. Expected one of: POSTGRESQL, TURSO (TURSOSQL), SQLITE.",
                     )
             }
 
@@ -412,7 +412,7 @@ data class AppConfig(
     val featureFlags: Map<String, Boolean> = emptyMap(),
     val versionInfo: VersionInfo =
         VersionInfo(
-            serviceVersion = "0.6.1",
+            serviceVersion = "0.6.2",
             coreVersion = "0.6.0",
             environment = environment,
         ),

@@ -13,11 +13,14 @@ class DatabaseEngineSpec :
                 DatabaseEngine.fromEnv("   ") shouldBe DatabaseEngine.POSTGRESQL
             }
 
-            it("parses POSTGRESQL and TURSO_LIBSQL aliases case-insensitively") {
+            it("parses POSTGRESQL, TURSO, TURSOSQL, TURSO_LIBSQL, and SQLITE aliases case-insensitively") {
                 DatabaseEngine.fromEnv("POSTGRESQL") shouldBe DatabaseEngine.POSTGRESQL
                 DatabaseEngine.fromEnv("postgres") shouldBe DatabaseEngine.POSTGRESQL
+                DatabaseEngine.fromEnv("TURSO") shouldBe DatabaseEngine.TURSO_LIBSQL
+                DatabaseEngine.fromEnv("TURSOSQL") shouldBe DatabaseEngine.TURSO_LIBSQL
                 DatabaseEngine.fromEnv("TURSO_LIBSQL") shouldBe DatabaseEngine.TURSO_LIBSQL
                 DatabaseEngine.fromEnv("turso") shouldBe DatabaseEngine.TURSO_LIBSQL
+                DatabaseEngine.fromEnv("SQLITE") shouldBe DatabaseEngine.TURSO_LIBSQL
                 DatabaseEngine.fromEnv("sqlite") shouldBe DatabaseEngine.TURSO_LIBSQL
             }
 

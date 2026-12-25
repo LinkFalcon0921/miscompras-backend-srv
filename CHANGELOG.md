@@ -6,6 +6,11 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-25
+
+### Changed
+- **`DatabaseEngine.fromEnv` (`:contracts`):** ampliados los alias aceptados y documentados en `.env.example` a `POSTGRESQL | TURSO (TURSOSQL) | SQLITE`, manteniendo compatibilidad con `TURSO_LIBSQL` y actualización de versión de servicio a `0.6.2` (consumiendo `com.miscompras.core:0.6.0`).
+
 ## [0.6.1] - 2026-12-25
 
 ### Changed
