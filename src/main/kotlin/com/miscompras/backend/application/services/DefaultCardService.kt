@@ -14,10 +14,10 @@ import com.miscompras.backend.contracts.domain.TimelineRepository
 import com.miscompras.backend.contracts.domain.UpdateCardCommand
 import com.miscompras.backend.contracts.persistence.TransactionMode
 import com.miscompras.backend.contracts.persistence.TransactionRunner
-import com.miscompras.backend.contracts.validation.LifecyclePolicyValidator
 import com.miscompras.backend.contracts.validation.ZeroKnowledgeGuard
 import com.miscompras.core.contracts.ApiErrorCode
 import com.miscompras.core.contracts.ApiLimits
+import com.miscompras.core.contracts.domain.LifecyclePolicyValidator
 
 class DefaultCardService(
     private val transactionRunner: TransactionRunner,
@@ -122,7 +122,7 @@ class DefaultCardService(
             }
             if (existing.isImmutable) {
                 throw BackendDomainException(
-                    errorCode = ApiErrorCode.ROOM_IMMUTABLE_RECORD,
+                    errorCode = ApiErrorCode.CARD_IMMUTABLE_RECORD,
                     httpStatus = 409,
                     message = "Card is immutable and cannot be modified.",
                 )
@@ -136,7 +136,7 @@ class DefaultCardService(
                     encryptedEnvelope = command.encryptedEnvelope,
                     updatedAtEpochMs = now,
                 ) ?: throw BackendDomainException(
-                    errorCode = ApiErrorCode.IDEMPOTENCY_CONFLICT,
+                    errorCode = ApiErrorCode.OPTIMISTIC_LOCK_CONFLICT,
                     httpStatus = 409,
                     message = "Card version conflict; please refresh and retry.",
                 )
@@ -180,7 +180,7 @@ class DefaultCardService(
                     )
             if (existing.isImmutable) {
                 throw BackendDomainException(
-                    errorCode = ApiErrorCode.ROOM_IMMUTABLE_RECORD,
+                    errorCode = ApiErrorCode.CARD_IMMUTABLE_RECORD,
                     httpStatus = 409,
                     message = "Immutable card cannot be deleted.",
                 )
@@ -194,7 +194,7 @@ class DefaultCardService(
                     deletedAtEpochMs = now,
                     restoreCooldownUntilEpochMs = cooldownUntil,
                 ) ?: throw BackendDomainException(
-                    errorCode = ApiErrorCode.IDEMPOTENCY_CONFLICT,
+                    errorCode = ApiErrorCode.OPTIMISTIC_LOCK_CONFLICT,
                     httpStatus = 409,
                     message = "Card version conflict while deleting.",
                 )
@@ -240,6 +240,7 @@ class DefaultCardService(
                 .canRestore(
                     isDeleted = existing.deletedAtEpochMs != null,
                     restoreCooldownUntilEpochMs = existing.restoreCooldownUntilEpochMs,
+                    nowEpochMs = now,
                 ).requireAllowed()
 
             val restored =
@@ -249,7 +250,7 @@ class DefaultCardService(
                     expectedVersion = expectedVersion,
                     updatedAtEpochMs = now,
                 ) ?: throw BackendDomainException(
-                    errorCode = ApiErrorCode.IDEMPOTENCY_CONFLICT,
+                    errorCode = ApiErrorCode.OPTIMISTIC_LOCK_CONFLICT,
                     httpStatus = 409,
                     message = "Card version conflict while restoring.",
                 )

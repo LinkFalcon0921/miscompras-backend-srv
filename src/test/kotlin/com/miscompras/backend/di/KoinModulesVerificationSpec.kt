@@ -30,12 +30,12 @@ import com.miscompras.backend.contracts.persistence.DatabaseProvider
 import com.miscompras.backend.contracts.persistence.TransactionRunner
 import com.miscompras.backend.contracts.realtime.RoomEventBroadcaster
 import com.miscompras.backend.contracts.security.TokenService
-import com.miscompras.backend.contracts.validation.LifecyclePolicyValidator
 import com.miscompras.backend.contracts.validation.ZeroKnowledgeGuard
 import com.miscompras.backend.infrastructure.cache.DefaultNoOpCacheStore
 import com.miscompras.backend.realtime.DefaultNoOpRoomEventBroadcaster
 import com.miscompras.core.contracts.domain.AccessPolicy
 import com.miscompras.core.contracts.domain.EnvelopeValidator
+import com.miscompras.core.contracts.domain.LifecyclePolicyValidator
 import com.miscompras.core.contracts.domain.OfflineReconciler
 import com.miscompras.core.contracts.domain.RoomStateMachine
 import io.kotest.core.spec.style.DescribeSpec

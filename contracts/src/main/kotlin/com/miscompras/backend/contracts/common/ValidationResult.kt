@@ -1,23 +1,6 @@
 package com.miscompras.backend.contracts.common
 
-/**
- * Single field-level or invariant-level validation violation.
- *
- * @property field Logical field, header, or invariant path (e.g. `"envelope.aad"`, `"page.limit"`).
- * @property code Machine-readable violation identifier (e.g. `"REQUIRED"`, `"OUT_OF_RANGE"`).
- * @property message Human-readable safe explanation (never includes secrets or plaintext E2EE data).
- */
-data class ValidationViolation(
-    val field: String,
-    val code: String,
-    val message: String,
-) {
-    init {
-        require(field.isNotBlank()) { "ValidationViolation.field must not be blank." }
-        require(code.isNotBlank()) { "ValidationViolation.code must not be blank." }
-        require(message.isNotBlank()) { "ValidationViolation.message must not be blank." }
-    }
-}
+import com.miscompras.core.models.ValidationViolation
 
 /**
  * Pure, composable outcome of validating inputs or business invariants without throwing exceptions.

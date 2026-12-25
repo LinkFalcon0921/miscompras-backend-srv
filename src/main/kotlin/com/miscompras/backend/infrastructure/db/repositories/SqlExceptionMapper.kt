@@ -3,8 +3,8 @@ package com.miscompras.backend.infrastructure.db.repositories
 import com.miscompras.backend.contracts.common.AppError
 import com.miscompras.backend.contracts.common.BackendDomainException
 import com.miscompras.backend.contracts.common.InfrastructureError
-import com.miscompras.backend.contracts.common.ValidationViolation
 import com.miscompras.core.contracts.ApiErrorCode
+import com.miscompras.core.models.ValidationViolation
 import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
 import org.slf4j.LoggerFactory
 import java.sql.SQLException

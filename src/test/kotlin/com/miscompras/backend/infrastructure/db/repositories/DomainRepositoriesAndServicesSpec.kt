@@ -21,12 +21,12 @@ import com.miscompras.backend.contracts.domain.RedeemInviteCommand
 import com.miscompras.backend.contracts.domain.UpdateCardCommand
 import com.miscompras.backend.contracts.domain.UpdateRoomCommand
 import com.miscompras.backend.contracts.domain.UpdateSettlementCommand
-import com.miscompras.backend.contracts.validation.StandardLifecyclePolicyValidator
 import com.miscompras.backend.contracts.validation.StandardZeroKnowledgeGuard
 import com.miscompras.backend.infrastructure.db.DefaultTursoDatabaseProvider
 import com.miscompras.core.contracts.ApiErrorCode
 import com.miscompras.core.contracts.SequencePageRequest
 import com.miscompras.core.contracts.domain.EnvelopeValidator
+import com.miscompras.core.contracts.domain.LifecyclePolicyValidator
 import com.miscompras.core.contracts.domain.PolicyDecision
 import com.miscompras.core.models.DefaultEncryptionAlgorithms
 import com.miscompras.core.models.EncryptedEnvelope
@@ -143,7 +143,32 @@ class DomainRepositoriesAndServicesSpec :
                     val clock = MutableClock()
                     val ids = CounterIdGenerator()
                     val zkGuard = StandardZeroKnowledgeGuard(permissiveEnvelopeValidator, permissiveFlags)
-                    val lifecycleValidator = StandardLifecyclePolicyValidator(clock)
+                    val lifecycleValidator =
+                        object : LifecyclePolicyValidator {
+                            override fun computeRestoreCooldownUntilEpochMs(deletedAtEpochMs: Long): Long = deletedAtEpochMs + 2_000L
+
+                            override fun canRestore(
+                                isDeleted: Boolean,
+                                restoreCooldownUntilEpochMs: Long?,
+                                nowEpochMs: Long,
+                            ): PolicyDecision =
+                                when {
+                                    !isDeleted -> PolicyDecision.Denied(ApiErrorCode.INVALID_STATE_TRANSITION, "Not deleted")
+                                    restoreCooldownUntilEpochMs != null && nowEpochMs < restoreCooldownUntilEpochMs ->
+                                        PolicyDecision.Denied(ApiErrorCode.RESTORE_COOLDOWN_ACTIVE, "Cooldown active")
+                                    else -> PolicyDecision.Allowed
+                                }
+
+                            override fun canMutateRoom(
+                                isImmutableRecord: Boolean,
+                                isDeleted: Boolean,
+                            ): PolicyDecision =
+                                when {
+                                    isImmutableRecord -> PolicyDecision.Denied(ApiErrorCode.ROOM_IMMUTABLE_RECORD, "Immutable")
+                                    isDeleted -> PolicyDecision.Denied(ApiErrorCode.ROOM_DELETED_READ_ONLY, "Deleted")
+                                    else -> PolicyDecision.Allowed
+                                }
+                        }
 
                     val roomRepo = DefaultRoomRepository()
                     val memberRepo = DefaultMemberRepository()
@@ -332,7 +357,7 @@ class DomainRepositoriesAndServicesSpec :
                                 encryptedSummary = envelope("bad-settlement"),
                             ),
                         )
-                    }.errorCode shouldBe ApiErrorCode.VALIDATION_ERROR
+                    }.errorCode shouldBe ApiErrorCode.SELF_SETTLEMENT_NOT_ALLOWED
 
                     val settlement =
                         settlementService.createSettlement(
@@ -372,7 +397,7 @@ class DomainRepositoriesAndServicesSpec :
                                 paymentStatus = MemberPaymentStatus.PENDING,
                             ),
                         )
-                    }.errorCode shouldBe ApiErrorCode.ROOM_IMMUTABLE_RECORD
+                    }.errorCode shouldBe ApiErrorCode.SETTLEMENT_IMMUTABLE_RECORD
 
                     // 6. Timeline cursor pagination on ReadOnlyReplica
                     val latestSeq = timelineService.getLatestSequence(room.id, "owner-1")

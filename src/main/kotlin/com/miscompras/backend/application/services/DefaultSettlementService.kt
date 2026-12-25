@@ -31,7 +31,7 @@ class DefaultSettlementService(
     override suspend fun createSettlement(command: CreateSettlementCommand): SettlementRecord {
         if (command.payerUserId == command.payeeUserId) {
             throw BackendDomainException(
-                errorCode = ApiErrorCode.VALIDATION_ERROR,
+                errorCode = ApiErrorCode.SELF_SETTLEMENT_NOT_ALLOWED,
                 httpStatus = 422,
                 message = "Payer and payee must be distinct room members.",
             )
@@ -124,7 +124,7 @@ class DefaultSettlementService(
 
             if (existing.isImmutable) {
                 throw BackendDomainException(
-                    errorCode = ApiErrorCode.ROOM_IMMUTABLE_RECORD,
+                    errorCode = ApiErrorCode.SETTLEMENT_IMMUTABLE_RECORD,
                     httpStatus = 409,
                     message = "Settlement is immutable and cannot be modified.",
                 )
@@ -148,7 +148,7 @@ class DefaultSettlementService(
                     settledAtEpochMs = settledAt,
                     updatedAtEpochMs = now,
                 ) ?: throw BackendDomainException(
-                    errorCode = ApiErrorCode.IDEMPOTENCY_CONFLICT,
+                    errorCode = ApiErrorCode.OPTIMISTIC_LOCK_CONFLICT,
                     httpStatus = 409,
                     message = "Settlement version conflict; please refresh and retry.",
                 )

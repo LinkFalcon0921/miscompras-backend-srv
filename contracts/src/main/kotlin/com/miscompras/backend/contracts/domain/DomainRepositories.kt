@@ -6,6 +6,7 @@ import com.miscompras.core.contracts.SequencePageResult
 import com.miscompras.core.models.EncryptedEnvelope
 import com.miscompras.core.models.LiveOperationalRole
 import com.miscompras.core.models.MemberPaymentStatus
+import com.miscompras.core.models.MemberStatus
 import com.miscompras.core.models.RoomLifecycleMode
 import com.miscompras.core.models.RoomPermissionRole
 import com.miscompras.core.models.RoomState
@@ -46,17 +47,12 @@ data class RoomMemberRecord(
     val operationalRole: LiveOperationalRole,
     val paymentStatus: MemberPaymentStatus,
     val paymentProofBlobId: String? = null,
-    val status: String = STATUS_ACTIVE,
+    val status: MemberStatus = MemberStatus.ACTIVE,
     val encryptedMemberKey: String,
     val joinedAtEpochMs: Long,
     val updatedAtEpochMs: Long,
     val deletedAtEpochMs: Long? = null,
-) {
-    companion object {
-        const val STATUS_ACTIVE: String = "ACTIVE"
-        const val STATUS_REMOVED: String = "REMOVED"
-    }
-}
+)
 
 /** Pure persistence record aligned 1:1 with `room_invites` (`V2__init_domain_schema.sql`). */
 data class RoomInviteRecord(
@@ -188,7 +184,7 @@ interface MemberRepository {
     suspend fun updateMemberSecurity(
         roomId: String,
         userId: String,
-        status: String? = null,
+        status: MemberStatus? = null,
         encryptedMemberKey: String? = null,
         updatedAtEpochMs: Long,
     ): RoomMemberRecord?

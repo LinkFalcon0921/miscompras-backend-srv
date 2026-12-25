@@ -14,12 +14,13 @@ import com.miscompras.backend.contracts.domain.TimelineRepository
 import com.miscompras.backend.contracts.domain.UpdateRoomCommand
 import com.miscompras.backend.contracts.persistence.TransactionMode
 import com.miscompras.backend.contracts.persistence.TransactionRunner
-import com.miscompras.backend.contracts.validation.LifecyclePolicyValidator
 import com.miscompras.backend.contracts.validation.ZeroKnowledgeGuard
 import com.miscompras.core.contracts.ApiErrorCode
 import com.miscompras.core.contracts.ApiLimits
+import com.miscompras.core.contracts.domain.LifecyclePolicyValidator
 import com.miscompras.core.models.LiveOperationalRole
 import com.miscompras.core.models.MemberPaymentStatus
+import com.miscompras.core.models.MemberStatus
 import com.miscompras.core.models.RoomPermissionRole
 import com.miscompras.core.models.RoomState
 
@@ -72,7 +73,7 @@ class DefaultRoomService(
                     permissionRole = RoomPermissionRole.OWNER,
                     operationalRole = LiveOperationalRole.BUYER,
                     paymentStatus = MemberPaymentStatus.PENDING,
-                    status = RoomMemberRecord.STATUS_ACTIVE,
+                    status = MemberStatus.ACTIVE,
                     encryptedMemberKey = command.ownerEncryptedMemberKey,
                     joinedAtEpochMs = now,
                     updatedAtEpochMs = now,
@@ -163,7 +164,7 @@ class DefaultRoomService(
                     isImmutable = command.isImmutable,
                     updatedAtEpochMs = now,
                 ) ?: throw BackendDomainException(
-                    errorCode = ApiErrorCode.IDEMPOTENCY_CONFLICT,
+                    errorCode = ApiErrorCode.OPTIMISTIC_LOCK_CONFLICT,
                     httpStatus = 409,
                     message = "Room version conflict; please refresh and retry.",
                 )
@@ -230,7 +231,7 @@ class DefaultRoomService(
                     deletedAtEpochMs = now,
                     restoreCooldownUntilEpochMs = cooldownUntil,
                 ) ?: throw BackendDomainException(
-                    errorCode = ApiErrorCode.IDEMPOTENCY_CONFLICT,
+                    errorCode = ApiErrorCode.OPTIMISTIC_LOCK_CONFLICT,
                     httpStatus = 409,
                     message = "Room version conflict while deleting.",
                 )
@@ -287,6 +288,7 @@ class DefaultRoomService(
                 .canRestore(
                     isDeleted = existing.deletedAtEpochMs != null,
                     restoreCooldownUntilEpochMs = existing.restoreCooldownUntilEpochMs,
+                    nowEpochMs = now,
                 ).requireAllowed()
 
             val restored =
@@ -295,7 +297,7 @@ class DefaultRoomService(
                     expectedVersion = expectedVersion,
                     updatedAtEpochMs = now,
                 ) ?: throw BackendDomainException(
-                    errorCode = ApiErrorCode.IDEMPOTENCY_CONFLICT,
+                    errorCode = ApiErrorCode.OPTIMISTIC_LOCK_CONFLICT,
                     httpStatus = 409,
                     message = "Room version conflict while restoring.",
                 )

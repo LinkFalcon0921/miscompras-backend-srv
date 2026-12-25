@@ -6,6 +6,15 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-25
+
+### Changed
+- **Alineación de contratos compartidos con `miscompras-shared-core` `0.3.0`:**
+  - Actualizado `miscompras-core = "0.3.0"` en `gradle/libs.versions.toml`.
+  - Eliminados de `:contracts` los tipos duplicados migrados a Core (`ValidationViolation`, `LifecyclePolicyConfig`, `LifecyclePolicyValidator`, `StandardLifecyclePolicyValidator`, y strings de estado de miembro), adoptando `com.miscompras.core.models.ValidationViolation`, `com.miscompras.core.models.MemberStatus`, `com.miscompras.core.contracts.ApiHeaders.REQUEST_ID` y `com.miscompras.core.contracts.domain.LifecyclePolicyValidator`.
+  - Enlazado `DefaultLifecyclePolicyValidator` contra `LifecyclePolicyValidator` exclusivamente en `di/SharedCoreModule.kt` (único punto con imports de `:shared-domain`).
+  - Servicios de dominio (`DefaultRoomService`, `DefaultInviteService`, `DefaultCardService`, `DefaultSettlementService`) actualizados a los nuevos códigos granulares de `ApiErrorCode` (`OPTIMISTIC_LOCK_CONFLICT`, `ALREADY_ROOM_MEMBER`, `SELF_SETTLEMENT_NOT_ALLOWED`, `CARD_IMMUTABLE_RECORD`, `SETTLEMENT_IMMUTABLE_RECORD`).
+
 ## [0.3.2] - 2026-12-24
 
 ### Added

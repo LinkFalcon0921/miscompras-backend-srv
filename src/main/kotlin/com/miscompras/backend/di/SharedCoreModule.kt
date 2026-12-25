@@ -9,6 +9,7 @@ import com.miscompras.core.contracts.domain.ConflictResolver
 import com.miscompras.core.contracts.domain.EnvelopeValidator
 import com.miscompras.core.contracts.domain.GalleryClassifier
 import com.miscompras.core.contracts.domain.InvitePolicy
+import com.miscompras.core.contracts.domain.LifecyclePolicyValidator
 import com.miscompras.core.contracts.domain.ModerationPolicy
 import com.miscompras.core.contracts.domain.OfflineReconciler
 import com.miscompras.core.contracts.domain.RoomMetricsCalculator
@@ -23,6 +24,7 @@ import com.miscompras.core.domain.DefaultConflictResolver
 import com.miscompras.core.domain.DefaultEnvelopeValidator
 import com.miscompras.core.domain.DefaultGalleryClassifier
 import com.miscompras.core.domain.DefaultInvitePolicy
+import com.miscompras.core.domain.DefaultLifecyclePolicyValidator
 import com.miscompras.core.domain.DefaultModerationPolicy
 import com.miscompras.core.domain.DefaultOfflineReconciler
 import com.miscompras.core.domain.DefaultRoomMetricsCalculator
@@ -48,6 +50,7 @@ val sharedCoreModule =
         single<EnvelopeValidator> { DefaultEnvelopeValidator(get<AppConfig>().envelopePolicy) }
         single<GalleryClassifier> { DefaultGalleryClassifier() }
         single<InvitePolicy> { DefaultInvitePolicy() }
+        single<LifecyclePolicyValidator> { DefaultLifecyclePolicyValidator() }
         single<ModerationPolicy> { DefaultModerationPolicy(get()) }
         single<OfflineReconciler> { DefaultOfflineReconciler(get(), get()) }
         single<RoomMetricsCalculator> { DefaultRoomMetricsCalculator() }

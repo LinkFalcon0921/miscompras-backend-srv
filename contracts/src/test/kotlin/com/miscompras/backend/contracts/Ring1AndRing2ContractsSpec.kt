@@ -37,6 +37,7 @@ import com.miscompras.core.models.DefaultEncryptionAlgorithms
 import com.miscompras.core.models.EncryptedEnvelope
 import com.miscompras.core.models.LiveOperationalRole
 import com.miscompras.core.models.MemberPaymentStatus
+import com.miscompras.core.models.MemberStatus
 import com.miscompras.core.models.RoomLifecycleMode
 import com.miscompras.core.models.RoomPermissionRole
 import com.miscompras.core.models.RoomState
@@ -300,7 +301,7 @@ class Ring1AndRing2ContractsSpec :
                     )
 
                 room.version shouldBe 1L
-                member.status shouldBe RoomMemberRecord.STATUS_ACTIVE
+                member.status shouldBe MemberStatus.ACTIVE
                 card.envelopeByteSize shouldBe 40
                 settlement.isImmutable.shouldBeFalse()
 

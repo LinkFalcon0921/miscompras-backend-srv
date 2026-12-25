@@ -5,6 +5,7 @@ import com.miscompras.backend.contracts.domain.RoomMemberRecord
 import com.miscompras.backend.infrastructure.db.tables.RoomMembersTable
 import com.miscompras.core.models.LiveOperationalRole
 import com.miscompras.core.models.MemberPaymentStatus
+import com.miscompras.core.models.MemberStatus
 import com.miscompras.core.models.RoomPermissionRole
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
@@ -25,7 +26,7 @@ class DefaultMemberRepository : MemberRepository {
                 it[operationalRole] = member.operationalRole.name
                 it[paymentStatus] = member.paymentStatus.name
                 it[paymentProofBlobId] = member.paymentProofBlobId
-                it[status] = member.status
+                it[status] = member.status.name
                 it[encryptedMemberKey] = member.encryptedMemberKey
                 it[joinedAtEpochMs] = member.joinedAtEpochMs
                 it[updatedAtEpochMs] = member.updatedAtEpochMs
@@ -104,7 +105,7 @@ class DefaultMemberRepository : MemberRepository {
     override suspend fun updateMemberSecurity(
         roomId: String,
         userId: String,
-        status: String?,
+        status: MemberStatus?,
         encryptedMemberKey: String?,
         updatedAtEpochMs: Long,
     ): RoomMemberRecord? =
@@ -115,7 +116,7 @@ class DefaultMemberRepository : MemberRepository {
                         (RoomMembersTable.userId eq userId) and
                         RoomMembersTable.deletedAtEpochMs.isNull()
                 }) { row ->
-                    if (status != null) row[RoomMembersTable.status] = status
+                    if (status != null) row[RoomMembersTable.status] = status.name
                     if (encryptedMemberKey != null) row[RoomMembersTable.encryptedMemberKey] = encryptedMemberKey
                     row[RoomMembersTable.updatedAtEpochMs] = updatedAtEpochMs
                 }
@@ -134,7 +135,7 @@ class DefaultMemberRepository : MemberRepository {
                         (RoomMembersTable.userId eq userId) and
                         RoomMembersTable.deletedAtEpochMs.isNull()
                 }) { row ->
-                    row[RoomMembersTable.status] = RoomMemberRecord.STATUS_REMOVED
+                    row[RoomMembersTable.status] = MemberStatus.REMOVED.name
                     row[RoomMembersTable.deletedAtEpochMs] = deletedAtEpochMs
                     row[RoomMembersTable.updatedAtEpochMs] = deletedAtEpochMs
                 }
@@ -149,7 +150,7 @@ class DefaultMemberRepository : MemberRepository {
             operationalRole = LiveOperationalRole.valueOf(this[RoomMembersTable.operationalRole]),
             paymentStatus = MemberPaymentStatus.valueOf(this[RoomMembersTable.paymentStatus]),
             paymentProofBlobId = this[RoomMembersTable.paymentProofBlobId],
-            status = this[RoomMembersTable.status],
+            status = MemberStatus.valueOf(this[RoomMembersTable.status]),
             encryptedMemberKey = this[RoomMembersTable.encryptedMemberKey],
             joinedAtEpochMs = this[RoomMembersTable.joinedAtEpochMs],
             updatedAtEpochMs = this[RoomMembersTable.updatedAtEpochMs],

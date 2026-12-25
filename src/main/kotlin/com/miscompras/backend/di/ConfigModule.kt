@@ -9,8 +9,6 @@ import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.ConfigSource
 import com.miscompras.backend.contracts.config.EnvConfigLoader
 import com.miscompras.backend.contracts.config.FeatureFlagProvider
-import com.miscompras.backend.contracts.validation.LifecyclePolicyValidator
-import com.miscompras.backend.contracts.validation.StandardLifecyclePolicyValidator
 import com.miscompras.backend.contracts.validation.StandardZeroKnowledgeGuard
 import com.miscompras.backend.contracts.validation.ZeroKnowledgeGuard
 import com.miscompras.backend.infrastructure.common.DefaultClockProvider
@@ -26,5 +24,4 @@ fun configModule(appConfig: AppConfig? = null) =
         single<ClockProvider> { DefaultClockProvider() }
         single<IdGenerator> { DefaultIdGenerator() }
         single<ZeroKnowledgeGuard> { StandardZeroKnowledgeGuard(get(), get()) }
-        single<LifecyclePolicyValidator> { StandardLifecyclePolicyValidator(get()) }
     }

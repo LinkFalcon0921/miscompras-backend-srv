@@ -21,6 +21,7 @@ import com.miscompras.backend.contracts.validation.ZeroKnowledgeGuard
 import com.miscompras.core.contracts.ApiErrorCode
 import com.miscompras.core.models.LiveOperationalRole
 import com.miscompras.core.models.MemberPaymentStatus
+import com.miscompras.core.models.MemberStatus
 import com.miscompras.core.models.RoomPermissionRole
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -169,7 +170,7 @@ class DefaultInviteService(
             val existingMember = memberRepository.findMember(invite.roomId, command.actorUserId, includeDeleted = false)
             if (existingMember != null) {
                 throw BackendDomainException(
-                    errorCode = ApiErrorCode.IDEMPOTENCY_CONFLICT,
+                    errorCode = ApiErrorCode.ALREADY_ROOM_MEMBER,
                     httpStatus = 409,
                     message = "User is already an active member of this room.",
                 )
@@ -183,7 +184,7 @@ class DefaultInviteService(
                         permissionRole = RoomPermissionRole.MEMBER,
                         operationalRole = LiveOperationalRole.CONSULTANT,
                         paymentStatus = MemberPaymentStatus.PENDING,
-                        status = RoomMemberRecord.STATUS_ACTIVE,
+                        status = MemberStatus.ACTIVE,
                         encryptedMemberKey = command.encryptedMemberKey,
                         joinedAtEpochMs = now,
                         updatedAtEpochMs = now,
