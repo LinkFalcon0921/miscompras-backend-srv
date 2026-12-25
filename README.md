@@ -13,12 +13,13 @@ Backend oficial de **MisCompras** construido en **Kotlin 2.5.0**, **Java 21** y 
 - [docs/BRANCHING_AND_RELEASES.md](docs/BRANCHING_AND_RELEASES.md): gobernanza de ramas (`feature/* -> develop -> staging -> main`), versionado `MAJOR.MINOR.HOTFIX`, workflows y etiquetado automático `vX.Y.Z`.
 - [contracts/README.md](contracts/README.md): estatuto normativo, catálogo y reglas estrictas del submódulo puro `:contracts`.
 - [docs/PHASE_1_ARCHITECTURE_AND_CONTRACTS.md](docs/PHASE_1_ARCHITECTURE_AND_CONTRACTS.md): diseño de Fase 1 por anillos (Anillo 0, 1 y 2), alineación con `com.miscompras.core` v2.1, matriz de tests Kotest y plan 1.1–1.3.
-- [docs/PHASE_3_STATELESS_BFF_PLAN.md](docs/PHASE_3_STATELESS_BFF_PLAN.md): plan técnico de Fase 3 (`0.4.0`–`0.4.2`) y auditoría *Shared-Core First* contra `miscompras-shared-core:0.3.1`.
+- [docs/PHASE_3_STATELESS_BFF_PLAN.md](docs/PHASE_3_STATELESS_BFF_PLAN.md): plan técnico de Fase 3 (`0.4.0`–`0.6.0`) y auditoría *Shared-Core First*.
 - [docs/adr/ADR-001-dual-database-turso-postgres.md](docs/adr/ADR-001-dual-database-turso-postgres.md): ADR formal de persistencia dual Turso (libSQL vía Exposed JDBC) y PostgreSQL.
 - [docs/adr/ADR-002-valkey-stateless-state.md](docs/adr/ADR-002-valkey-stateless-state.md): ADR formal de estado distribuido, idempotencia y Pub/Sub con Valkey.
 - [docs/adr/ADR-003-rauthy-oidc-jwks-and-traefik-edge.md](docs/adr/ADR-003-rauthy-oidc-jwks-and-traefik-edge.md): ADR formal de delegación de identidad a Rauthy (OIDC/JWKS) y seguridad en borde Traefik.
 - [docs/how-to/VALKEY_STATELESS_SETUP.md](docs/how-to/VALKEY_STATELESS_SETUP.md): guía práctica para configurar Valkey o modo `InMemory` en local, Docker y Dokploy.
 - [docs/how-to/TRAEFIK_EDGE_RATELIMIT_DOKPLOY.md](docs/how-to/TRAEFIK_EDGE_RATELIMIT_DOKPLOY.md): guía práctica para configurar rate limiting Capa 1 en Traefik/Dokploy (`dynamic/miscompras-middlewares.yml`).
+- [docs/how-to/RAUTHY_OIDC_JWKS_DOKPLOY.md](docs/how-to/RAUTHY_OIDC_JWKS_DOKPLOY.md): guía paso a paso para desplegar Rauthy OIDC (`RS256`/JWKS, Passkeys y upstream OIDC) en Dokploy y verificar `0.5.0` E2E.
 - [CONTRIBUTING.md](CONTRIBUTING.md): guía de contribución, convención de ramas y Conventional Commits.
 - [CHANGELOG.md](CHANGELOG.md): historial de versiones.
 

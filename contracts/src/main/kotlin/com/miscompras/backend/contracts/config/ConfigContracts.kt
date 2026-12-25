@@ -207,17 +207,96 @@ data class PaginationLimitsConfig(
     }
 }
 
+/**
+ * JWT verification mode supporting deterministic local/test HMAC-SHA256 and
+ * asymmetric OIDC JWKS RS256 (Rauthy) in staging/production (ADR-003).
+ */
+enum class JwtMode(
+    val value: String,
+) {
+    HMAC("hmac"),
+    JWKS("jwks"),
+    ;
+
+    companion object {
+        fun fromString(raw: String): JwtMode =
+            entries.firstOrNull {
+                it.value.equals(raw.trim(), ignoreCase = true) ||
+                    it.name.equals(raw.trim(), ignoreCase = true)
+            } ?: throw IllegalArgumentException(
+                "Invalid JWT_MODE='$raw'. Expected one of: ${entries.joinToString { it.value }}",
+            )
+    }
+}
+
+/**
+ * Fail-fast SSE streaming configuration for room real-time subscriptions.
+ */
+data class SseConfig(
+    val heartbeatIntervalSeconds: Long = DEFAULT_HEARTBEAT_INTERVAL_SECONDS,
+    val replayPageLimit: Int = DEFAULT_REPLAY_PAGE_LIMIT,
+) {
+    init {
+        require(heartbeatIntervalSeconds > 0L) {
+            "SseConfig.heartbeatIntervalSeconds must be > 0, got $heartbeatIntervalSeconds."
+        }
+        require(replayPageLimit > 0) {
+            "SseConfig.replayPageLimit must be > 0, got $replayPageLimit."
+        }
+    }
+
+    companion object {
+        const val DEFAULT_HEARTBEAT_INTERVAL_SECONDS: Long = 25L
+        const val DEFAULT_REPLAY_PAGE_LIMIT: Int = ApiLimits.MAX_TIMELINE_PAGE_SIZE
+    }
+}
+
 data class JwtConfig(
-    val secret: String,
+    val secret: String = "",
     val issuer: String,
     val audience: String,
     val realm: String = DEFAULT_REALM,
     val expirationSeconds: Long = DEFAULT_EXPIRATION_SECONDS,
     val leewaySeconds: Long = DEFAULT_LEEWAY_SECONDS,
+    val mode: JwtMode = JwtMode.HMAC,
+    val jwksUrl: String? = null,
+    val jwksCacheSize: Long = DEFAULT_JWKS_CACHE_SIZE,
+    val jwksCacheTtlSeconds: Long = DEFAULT_JWKS_CACHE_TTL_SECONDS,
+    val jwksRateLimitBucketSize: Long = DEFAULT_JWKS_RATE_LIMIT_BUCKET_SIZE,
+    val jwksConnectTimeoutMs: Int = DEFAULT_JWKS_CONNECT_TIMEOUT_MS,
+    val jwksReadTimeoutMs: Int = DEFAULT_JWKS_READ_TIMEOUT_MS,
 ) {
     init {
-        require(secret.encodeToByteArray().size >= MIN_SECRET_BYTES) {
-            "JwtConfig.secret must be at least $MIN_SECRET_BYTES bytes."
+        when (mode) {
+            JwtMode.HMAC -> {
+                require(secret.encodeToByteArray().size >= MIN_SECRET_BYTES) {
+                    "JwtConfig.secret must be at least $MIN_SECRET_BYTES bytes in HMAC mode."
+                }
+            }
+
+            JwtMode.JWKS -> {
+                require(!jwksUrl.isNullOrBlank()) {
+                    "JwtConfig.jwksUrl must not be blank in JWKS mode."
+                }
+                require(jwksUrl.startsWith("https://") || jwksUrl.startsWith("http://")) {
+                    "JwtConfig.jwksUrl must start with 'https://' or 'http://' in JWKS mode."
+                }
+                require(jwksCacheSize > 0L) {
+                    "JwtConfig.jwksCacheSize must be > 0, got $jwksCacheSize."
+                }
+                require(jwksCacheTtlSeconds > 0L) {
+                    "JwtConfig.jwksCacheTtlSeconds must be > 0, got $jwksCacheTtlSeconds."
+                }
+                require(jwksRateLimitBucketSize > 0L) {
+                    "JwtConfig.jwksRateLimitBucketSize must be > 0, got $jwksRateLimitBucketSize."
+                }
+                require(jwksConnectTimeoutMs > 0) {
+                    "JwtConfig.jwksConnectTimeoutMs must be > 0, got $jwksConnectTimeoutMs."
+                }
+                require(jwksReadTimeoutMs > 0) {
+                    "JwtConfig.jwksReadTimeoutMs must be > 0, got $jwksReadTimeoutMs."
+                }
+            }
         }
         require(issuer.isNotBlank()) { "JwtConfig.issuer must not be blank." }
         require(audience.isNotBlank()) { "JwtConfig.audience must not be blank." }
@@ -236,6 +315,11 @@ data class JwtConfig(
         const val DEFAULT_EXPIRATION_SECONDS: Long = 3600L
         const val DEFAULT_LEEWAY_SECONDS: Long = 0L
         const val MAX_LEEWAY_SECONDS: Long = 5L
+        const val DEFAULT_JWKS_CACHE_SIZE: Long = 10L
+        const val DEFAULT_JWKS_CACHE_TTL_SECONDS: Long = 3_600L
+        const val DEFAULT_JWKS_RATE_LIMIT_BUCKET_SIZE: Long = 10L
+        const val DEFAULT_JWKS_CONNECT_TIMEOUT_MS: Int = 2_000
+        const val DEFAULT_JWKS_READ_TIMEOUT_MS: Int = 3_000
     }
 }
 
@@ -310,11 +394,12 @@ data class AppConfig(
     val server: ServerConfig = ServerConfig(port = port, logLevel = logLevel),
     val envelopePolicy: EnvelopePolicyConfig = EnvelopePolicyConfig(),
     val pagination: PaginationLimitsConfig = PaginationLimitsConfig(),
+    val sse: SseConfig = SseConfig(),
     val featureFlags: Map<String, Boolean> = emptyMap(),
     val versionInfo: VersionInfo =
         VersionInfo(
-            serviceVersion = "0.4.0",
-            coreVersion = "0.4.0",
+            serviceVersion = "0.5.0",
+            coreVersion = "0.5.0",
             environment = environment,
         ),
 ) {
@@ -323,6 +408,12 @@ data class AppConfig(
         require(logLevel.isNotBlank()) { "AppConfig.logLevel must not be blank." }
         require(!(environment == AppEnvironment.PRODUCTION && cors.allowedOrigins.any { it.trim() == "*" })) {
             "CORS_ALLOWED_ORIGINS cannot contain wildcard '*' in production."
+        }
+        require(!(environment == AppEnvironment.PRODUCTION && jwt.mode != JwtMode.JWKS)) {
+            "JWT_MODE must be 'jwks' in production."
+        }
+        require(!(environment == AppEnvironment.PRODUCTION && jwt.jwksUrl?.startsWith("https://") != true)) {
+            "JWT_JWKS_URL must start with 'https://' in production."
         }
     }
 

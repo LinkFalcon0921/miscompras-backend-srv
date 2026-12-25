@@ -11,10 +11,12 @@ import com.miscompras.backend.contracts.config.DatabaseEngine
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
 import com.miscompras.backend.contracts.config.EnvConfigLoader
 import com.miscompras.backend.contracts.config.JwtConfig
+import com.miscompras.backend.contracts.config.JwtMode
 import com.miscompras.backend.contracts.config.PaginationLimitsConfig
 import com.miscompras.backend.contracts.config.RateLimitConfig
 import com.miscompras.backend.contracts.config.RedisConfig
 import com.miscompras.backend.contracts.config.ServerConfig
+import com.miscompras.backend.contracts.config.SseConfig
 import com.miscompras.core.contracts.ApiLimits
 import com.miscompras.core.contracts.domain.EnvelopePolicyConfig
 import com.miscompras.core.models.DefaultEncryptionAlgorithms
@@ -285,10 +287,73 @@ class DefaultEnvConfigLoader(
                 null
             }
 
-        val jwtSecret = requireNonBlank("jwt.secret", "JWT_SECRET")
-        if (jwtSecret.isNotEmpty() && jwtSecret.encodeToByteArray().size < JwtConfig.MIN_SECRET_BYTES) {
-            errors += "JWT_SECRET must be at least ${JwtConfig.MIN_SECRET_BYTES} bytes long."
+        val jwtModeRaw = configSource.get("jwt.mode", "JWT_MODE") ?: JwtMode.HMAC.value
+        val jwtMode =
+            runCatching { JwtMode.fromString(jwtModeRaw) }
+                .onFailure { errors += it.message ?: "Invalid JWT_MODE" }
+                .getOrNull()
+
+        if (environment == AppEnvironment.PRODUCTION && jwtMode != null && jwtMode != JwtMode.JWKS) {
+            errors += "JWT_MODE must be 'jwks' in production."
         }
+
+        val jwtSecret =
+            if (jwtMode == JwtMode.HMAC) {
+                requireNonBlank("jwt.secret", "JWT_SECRET").also { secret ->
+                    if (secret.isNotEmpty() && secret.encodeToByteArray().size < JwtConfig.MIN_SECRET_BYTES) {
+                        errors += "JWT_SECRET must be at least ${JwtConfig.MIN_SECRET_BYTES} bytes long."
+                    }
+                }
+            } else {
+                configSource.get("jwt.secret", "JWT_SECRET").orEmpty()
+            }
+
+        val jwtJwksUrl =
+            if (jwtMode == JwtMode.JWKS) {
+                requireNonBlank("jwt.jwksUrl", "JWT_JWKS_URL").also { url ->
+                    if (url.isNotEmpty()) {
+                        if (environment == AppEnvironment.PRODUCTION && !url.startsWith("https://")) {
+                            errors += "JWT_JWKS_URL must start with 'https://' in production."
+                        } else if (!url.startsWith("https://") && !url.startsWith("http://")) {
+                            errors += "Invalid JWT_JWKS_URL. Must start with 'https://' or 'http://'."
+                        }
+                    }
+                }
+            } else {
+                configSource.get("jwt.jwksUrl", "JWT_JWKS_URL")
+            }
+
+        val jwtJwksCacheSize =
+            parseLong(
+                "jwt.jwksCacheSize",
+                "JWT_JWKS_CACHE_SIZE",
+                default = JwtConfig.DEFAULT_JWKS_CACHE_SIZE,
+            )
+        val jwtJwksCacheTtlSeconds =
+            parseLong(
+                "jwt.jwksCacheTtlSeconds",
+                "JWT_JWKS_CACHE_TTL_SECONDS",
+                default = JwtConfig.DEFAULT_JWKS_CACHE_TTL_SECONDS,
+            )
+        val jwtJwksRateLimitBucketSize =
+            parseLong(
+                "jwt.jwksRateLimitBucketSize",
+                "JWT_JWKS_RATE_LIMIT_BUCKET_SIZE",
+                default = JwtConfig.DEFAULT_JWKS_RATE_LIMIT_BUCKET_SIZE,
+            )
+        val jwtJwksConnectTimeoutMs =
+            parseInt(
+                "jwt.jwksConnectTimeoutMs",
+                "JWT_JWKS_CONNECT_TIMEOUT_MS",
+                default = JwtConfig.DEFAULT_JWKS_CONNECT_TIMEOUT_MS,
+            )
+        val jwtJwksReadTimeoutMs =
+            parseInt(
+                "jwt.jwksReadTimeoutMs",
+                "JWT_JWKS_READ_TIMEOUT_MS",
+                default = JwtConfig.DEFAULT_JWKS_READ_TIMEOUT_MS,
+            )
+
         val jwtIssuer = requireNonBlank("jwt.issuer", "JWT_ISSUER")
         val jwtAudience = requireNonBlank("jwt.audience", "JWT_AUDIENCE")
         val jwtRealm = configSource.get("jwt.realm", "JWT_REALM") ?: JwtConfig.DEFAULT_REALM
@@ -310,6 +375,19 @@ class DefaultEnvConfigLoader(
                 "Invalid jwt.leewaySeconds/JWT_LEEWAY_SECONDS='$jwtLeewaySeconds'. " +
                 "Expected value in 0..${JwtConfig.MAX_LEEWAY_SECONDS}."
         }
+
+        val sseHeartbeatIntervalSeconds =
+            parseLong(
+                "sse.heartbeatIntervalSeconds",
+                "SSE_HEARTBEAT_INTERVAL_SECONDS",
+                default = SseConfig.DEFAULT_HEARTBEAT_INTERVAL_SECONDS,
+            )
+        val sseReplayPageLimit =
+            parseInt(
+                "sse.replayPageLimit",
+                "SSE_REPLAY_PAGE_LIMIT",
+                default = SseConfig.DEFAULT_REPLAY_PAGE_LIMIT,
+            )
 
         val corsRaw = requireNonBlank("cors.allowedOrigins", "CORS_ALLOWED_ORIGINS")
         val allowedOrigins =
@@ -437,6 +515,13 @@ class DefaultEnvConfigLoader(
                     realm = jwtRealm,
                     expirationSeconds = jwtExpirationSeconds,
                     leewaySeconds = jwtLeewaySeconds,
+                    mode = requireNotNull(jwtMode),
+                    jwksUrl = jwtJwksUrl?.takeIf { it.isNotBlank() },
+                    jwksCacheSize = jwtJwksCacheSize,
+                    jwksCacheTtlSeconds = jwtJwksCacheTtlSeconds,
+                    jwksRateLimitBucketSize = jwtJwksRateLimitBucketSize,
+                    jwksConnectTimeoutMs = jwtJwksConnectTimeoutMs,
+                    jwksReadTimeoutMs = jwtJwksReadTimeoutMs,
                 ),
             cors =
                 CorsConfig(
@@ -466,6 +551,11 @@ class DefaultEnvConfigLoader(
                     maxPageSize = maxPageSize,
                     maxOfflineMutationsBatch = maxOfflineBatch,
                 ),
+            sse =
+                SseConfig(
+                    heartbeatIntervalSeconds = sseHeartbeatIntervalSeconds,
+                    replayPageLimit = sseReplayPageLimit,
+                ),
             featureFlags = resolvedFlags.toMap(),
             versionInfo =
                 VersionInfo(
@@ -478,8 +568,8 @@ class DefaultEnvConfigLoader(
     }
 
     private companion object {
-        const val DEFAULT_SERVICE_VERSION = "0.4.0"
-        const val DEFAULT_CORE_VERSION = "0.2.4"
+        const val DEFAULT_SERVICE_VERSION = "0.5.0"
+        const val DEFAULT_CORE_VERSION = "0.5.0"
         val VALID_LOG_LEVELS = setOf("TRACE", "DEBUG", "INFO", "WARN", "ERROR")
     }
 }

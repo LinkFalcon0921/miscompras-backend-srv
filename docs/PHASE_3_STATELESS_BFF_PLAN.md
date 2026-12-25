@@ -1,6 +1,6 @@
-# Fase 3 — Plan Técnico de BFF Stateless (`0.4.0` – `0.4.2`)
+# Fase 3 — Plan Técnico de BFF Stateless (`0.4.0` – `0.6.0`)
 
-Este documento define el plan técnico oficial de la **Fase 3 (`0.4.x`)** de `miscompras-backend-srv` para completar la transición a un **BFF 100% stateless** sobre Ktor `3.6.3` CIO, Valkey, Rauthy OIDC/JWKS y Traefik, cumpliendo estrictamente `GEMINI.md` y los ADRs [ADR-001](adr/ADR-001-dual-database-turso-postgres.md), [ADR-002](adr/ADR-002-valkey-stateless-state.md) y [ADR-003](adr/ADR-003-rauthy-oidc-jwks-and-traefik-edge.md).
+Este documento define el plan técnico oficial de la **Fase 3 (`0.4.0` – `0.6.0`)** de `miscompras-backend-srv` para completar la transición a un **BFF 100% stateless** sobre Ktor `3.6.3` CIO, Valkey, Rauthy OIDC/JWKS y Traefik, cumpliendo estrictamente `GEMINI.md` y los ADRs [ADR-001](adr/ADR-001-dual-database-turso-postgres.md), [ADR-002](adr/ADR-002-valkey-stateless-state.md) y [ADR-003](adr/ADR-003-rauthy-oidc-jwks-and-traefik-edge.md).
 
 ---
 
@@ -20,7 +20,7 @@ Inspección realizada en modo solo lectura sobre `../../libs/miscompras-shared-c
 
 ---
 
-## 2. Desglose por Entregas (`0.4.0` – `0.4.2`)
+## 2. Desglose por Entregas (`0.4.0` – `0.6.0`)
 
 ### Entrega `0.4.0` — Valkey + Idempotencia Atómica + Pub/Sub + Rate Limit Distribuido
 *Objetivo:* eliminar el estado en memoria de la JVM para caché, idempotencia, rate limiting y pub/sub ([ADR-002](adr/ADR-002-valkey-stateless-state.md)).
@@ -40,20 +40,21 @@ Inspección realizada en modo solo lectura sobre `../../libs/miscompras-shared-c
   - `DefaultValkeyRateLimiter` integrado en Ktor `RateLimit` por `userId`.
   - `CacheAndRealtimeModule.kt` en Koin conmutando por `REDIS_ENABLED` y registrando los componentes en `HealthCheckPort` para `/health/ready`.
 
-### Entrega `0.4.1` — Rauthy (OIDC/JWKS) + Ktor SSE en Tiempo Real
-*Objetivo:* delegar autenticación a Rauthy (`RS256` + JWKS) y habilitar streaming SSE multi-réplica ([ADR-003](adr/ADR-003-rauthy-oidc-jwks-and-traefik-edge.md)).
+### Entrega `0.5.0` — Rauthy (OIDC/JWKS) + Ktor SSE en Tiempo Real (`com.miscompras.core:0.5.0`)
+*Objetivo:* delegar autenticación a Rauthy (`RS256` + JWKS) y habilitar streaming SSE Zero-Knowledge multi-réplica sobre `ApiRoutes.ROOM_STREAM` ([ADR-003](adr/ADR-003-rauthy-oidc-jwks-and-traefik-edge.md)).
 
 - **Contratos (`:contracts`):**
-  - Extender `JwtConfig` (o sealed `JwtVerificationMode`: `Hmac256` vs `Jwks(jwksUrl, issuer, audience, cacheTtlSeconds)`) en `ConfigContracts.kt`.
-  - Mantener `TokenService` y `AuthenticatedPrincipalPayload` agnósticos de Auth0/JWKS.
+  - Extender `JwtConfig` con `JwtMode` (`HMAC` / `JWKS` + guardrails fail-fast en `PRODUCTION` exigiendo `jwks` + `https://`) y añadir `SseConfig` (`heartbeatIntervalSeconds`, `replayPageLimit`) en `ConfigContracts.kt`.
+  - Reemplazar `RoomEventEnvelope` por `RoomBroadcastMessage` (`TimelineEvent(RealtimeEventEnvelope)`, `MemberRevoked`, `RoomDeleted`), añadir `RealtimePublisherPort` y `RoomRealtimeService` (`authorizeStream` + `streamEvents`) en `RealtimeContracts.kt` sin imports de Ktor ni Lettuce.
 - **Dominio:**
-  - Validación de pertenencia a sala (`MemberRepository`) y control de cursor `sequenceNumber` / `Last-Event-ID` para emitir `RoomEvent.ResyncRequired` cuando el cliente quede desfasado.
+  - `DefaultRoomRealtimeService`: admisión pre-SSE anti-IDOR (`403`/`404`/`422`), cursor por defecto solo en vivo (`latestSequence`), replay sin huecos vía `TimelineService` + `RealtimeResyncRequiredPayload`, continuidad estricta ante reordenamiento Pub/Sub, cierre activo ante `MemberRevoked`/`RoomDeleted` y heartbeats periódicos.
+  - `DefaultRealtimePublisher`: publicación post-commit best-effort tras `TransactionRunner` en `Room`, `Member`, `Invite.redeemInvite`, `Card` y `Settlement`.
 - **Implementaciones (`infrastructure/` + `di/` + `routes/`):**
-  - `JwtVerifierProvider` dual (`HMAC256` para tests/local offline; `JWKS` remoto con caché y rotación sin reinicio para `staging`/`production`).
-  - Ruta SSE `GET /v1/rooms/{roomId}/stream` (`ApiRoutes.ROOM_STREAM`) sobre Ktor `SSE` plugin consumiendo `RoomEventBroadcaster.subscribe(roomId)`, emitiendo `RoomEvent.Heartbeat` periódico y cerrando limpiamente al desconectar.
-  - Documentar/validar archivo aislado `dynamic/miscompras-middlewares.yml` para Traefik en Dokploy (sin tocar `dynamic/dokploy.yml`).
+  - `DefaultJwksJwtVerifierProvider` (`Algorithm.RSA256(RSAKeyProvider)` con `JwkProviderBuilder`, caché, rate limit, timeouts 2–3 s y `ClockProvider`), `UnsupportedJwksTokenService` y validación dual en `Security.kt` (`typ` en payload, `jti` opcional con `tokenId` determinista Zero-Knowledge).
+  - Ruta SSE `GET /v1/rooms/{roomId}/stream` (`ApiRoutes.ROOM_STREAM`) con hook pre-SSE `on(AuthenticationChecked)`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`, `authenticate("auth-jwt")` y `API_AUTHENTICATED`.
+  - Guía operativa [`docs/how-to/RAUTHY_OIDC_JWKS_DOKPLOY.md`](how-to/RAUTHY_OIDC_JWKS_DOKPLOY.md).
 
-### Entrega `0.4.2` — API REST Completa + Suite Testcontainers End-to-End
+### Entrega `0.6.0` — API REST Completa + Suite Testcontainers End-to-End
 *Objetivo:* exponer todos los endpoints REST Zero-Knowledge sobre los servicios de dominio de `0.3.2`–`0.3.4` y validar el sistema completo con contenedores reales.
 
 - **Contratos (`:contracts`):**
@@ -71,5 +72,5 @@ Inspección realizada en modo solo lectura sobre `../../libs/miscompras-shared-c
 | Entrega | Criterios obligatorios de aceptación |
 | :--- | :--- |
 | **`0.4.0`** | 1. `miscompras-shared-core:0.4.0` publicado en GitHub Packages y consumido sin `-PuseLocalCore=true`.<br>2. `./gradlew ktlintCheck test koverVerify` en verde (`>= 80%`) con `REDIS_ENABLED=false` (`InMemory`).<br>3. `./gradlew integrationTest` en verde con Testcontainers **Valkey** verificando `SET NX EX`, `409` conflicto `SHA-256`, `409` `IN_PROGRESS` + `Retry-After`, borrado en `5xx`, Pub/Sub con conexión dedicada y `/health/ready`.<br>4. Koin `verify()` en verde. |
-| **`0.4.1`** | 1. `JwtVerifierProvider` probado en ambos modos (`HMAC256` y `JWKS` simulado con rotación de `kid`).<br>2. Tests `testApplication` + `ktor-client-sse` verificando autenticación JWT, aislamiento por sala (anti-IDOR), `Heartbeat` y fan-out de `RoomEventEnvelope` entre suscriptores.<br>3. `./gradlew ktlintCheck test integrationTest koverVerify` en verde (`>= 80%`). |
-| **`0.4.2`** | 1. 100% de las rutas REST de `ApiRoutes` implementadas con JWT, rate limiting en Capa 2 (`Valkey`) e idempotencia en mutaciones.<br>2. Cero fugas Zero-Knowledge en logs o `ApiErrorResponse`.<br>3. Suite completa `./gradlew check` (unit + `integrationTest` PostgreSQL/Valkey + SQLite + `ktlintCheck` + `koverVerify >= 80%`) en verde. |
+| **`0.5.0`** | 1. `com.miscompras.core:0.5.0` resuelto desde GitHub Packages sin `-PuseLocalCore=true`.<br>2. `JwksVerifierSpec` probado en `RS256` con servidor JWKS mock, rotación de `kid`, claims Rauthy y rechazo de tokens inválidos.<br>3. `RoomSseRoutesSpec` (`testApplication` + `ktorLibs.client.sse`) verificando anti-IDOR `403`/`404` JSON, replay ordenado con deduplicación/huecos, recepción en vivo, revocación activa y heartbeats.<br>4. `./gradlew ktlintCheck test :contracts:koverVerify compileKotlin` en verde. |
+| **`0.6.0`** | 1. 100% de las rutas REST de `ApiRoutes` implementadas con JWT, rate limiting en Capa 2 (`Valkey`) e idempotencia en mutaciones.<br>2. Cero fugas Zero-Knowledge en logs o `ApiErrorResponse`.<br>3. Suite completa `./gradlew check` (unit + `integrationTest` PostgreSQL/Valkey + SQLite + `ktlintCheck` + `koverVerify >= 80%`) en verde. |

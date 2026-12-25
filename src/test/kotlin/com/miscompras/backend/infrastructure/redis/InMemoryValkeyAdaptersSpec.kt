@@ -3,8 +3,10 @@ package com.miscompras.backend.infrastructure.redis
 import com.miscompras.backend.application.services.CacheKeyBuilder
 import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.config.AppEnvironment
-import com.miscompras.core.contracts.RoomEvent
-import com.miscompras.core.contracts.RoomEventEnvelope
+import com.miscompras.backend.contracts.realtime.RoomBroadcastMessage
+import com.miscompras.core.contracts.RealtimeEventEnvelope
+import com.miscompras.core.models.DefaultEncryptionAlgorithms
+import com.miscompras.core.models.EncryptedEnvelope
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -65,27 +67,42 @@ class InMemoryValkeyAdaptersSpec :
         }
 
         describe("InMemoryRoomEventBroadcaster") {
-            it("fans out RoomEventEnvelope to subscribers of the target room only") {
+            it("fans out RoomBroadcastMessage to subscribers of the target room only") {
                 val broadcaster = InMemoryRoomEventBroadcaster(keyBuilder = keyBuilder)
-                val envelope =
-                    RoomEventEnvelope(
-                        eventId = "evt-1",
-                        sequenceNumber = 1L,
-                        roomId = "room-1",
-                        timestampUtc = "2026-12-25T00:00:00Z",
-                        event = RoomEvent.Heartbeat(serverTimeUtc = "2026-12-25T00:00:00Z"),
+                val encrypted =
+                    EncryptedEnvelope(
+                        keyVersion = 1,
+                        algorithm = DefaultEncryptionAlgorithms.AES_256_GCM,
+                        nonce = "nonce-1",
+                        ciphertext = "cipher-1",
+                        byteLength = 32,
+                        schemaVersion = 1,
                     )
-                val otherEnvelope = envelope.copy(eventId = "evt-other", roomId = "room-2")
+                val message =
+                    RoomBroadcastMessage.TimelineEvent(
+                        RealtimeEventEnvelope(
+                            eventId = "evt-1",
+                            roomId = "room-1",
+                            sequenceNumber = 1L,
+                            action = "CARD_CREATED",
+                            encryptedPayload = encrypted,
+                            occurredAtEpochMs = 1_750_000_000_000L,
+                        ),
+                    )
+                val otherMessage =
+                    RoomBroadcastMessage.TimelineEvent(
+                        message.envelope.copy(eventId = "evt-other", roomId = "room-2"),
+                    )
 
                 val sub1 = async { broadcaster.subscribe("room-1").take(1).toList() }
                 val sub2 = async { broadcaster.subscribe("room-1").take(1).toList() }
                 yield()
 
-                broadcaster.publish("room-2", otherEnvelope)
-                broadcaster.publish("room-1", envelope)
+                broadcaster.publish("room-2", otherMessage)
+                broadcaster.publish("room-1", message)
 
-                sub1.await() shouldBe listOf(envelope)
-                sub2.await() shouldBe listOf(envelope)
+                sub1.await() shouldBe listOf(message)
+                sub2.await() shouldBe listOf(message)
             }
         }
     })
