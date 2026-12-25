@@ -4,7 +4,7 @@ import com.miscompras.backend.contracts.common.AppError
 import com.miscompras.backend.contracts.common.BackendDomainException
 import com.miscompras.core.contracts.ApiErrorCode
 import com.miscompras.core.contracts.ApiErrorResponse
-import io.ktor.http.HttpHeaders
+import com.miscompras.core.contracts.ApiHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
@@ -27,6 +27,12 @@ fun Application.configureStatusPages() {
 
     install(StatusPages) {
         exception<BackendDomainException> { call, cause ->
+            if (cause.errorCode == ApiErrorCode.RATE_LIMIT_EXCEEDED || cause.errorCode == ApiErrorCode.IDEMPOTENCY_IN_PROGRESS) {
+                val retryAfter = cause.details["retryAfterSeconds"]
+                if (!retryAfter.isNullOrBlank() && call.response.headers[ApiHeaders.RETRY_AFTER].isNullOrBlank()) {
+                    call.response.header(ApiHeaders.RETRY_AFTER, retryAfter)
+                }
+            }
             val status = HttpStatusCode.fromValue(cause.httpStatus)
             call.respondError(
                 status = status,
@@ -106,7 +112,7 @@ fun Application.configureStatusPages() {
         }
 
         status(HttpStatusCode.TooManyRequests) { call, _ ->
-            val existingRetryAfter = call.response.headers[HttpHeaders.RetryAfter]
+            val existingRetryAfter = call.response.headers[ApiHeaders.RETRY_AFTER]
             val retryAfterSeconds =
                 if (existingRetryAfter.isNullOrBlank()) {
                     val computed =
@@ -114,7 +120,7 @@ fun Application.configureStatusPages() {
                             ?.toLongOrNull()
                             ?.let { resetEpoch -> (resetEpoch - (System.currentTimeMillis() / 1_000L)).coerceAtLeast(1L) }
                             ?: DEFAULT_RETRY_AFTER_SECONDS
-                    call.response.header(HttpHeaders.RetryAfter, computed.toString())
+                    call.response.header(ApiHeaders.RETRY_AFTER, computed.toString())
                     computed.toString()
                 } else {
                     existingRetryAfter

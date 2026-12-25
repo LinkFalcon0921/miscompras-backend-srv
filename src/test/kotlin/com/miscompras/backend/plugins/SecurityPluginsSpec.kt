@@ -2,6 +2,7 @@ package com.miscompras.backend.plugins
 
 import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
+import com.miscompras.backend.application.services.CacheKeyBuilder
 import com.miscompras.backend.contracts.common.BackendDomainException
 import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.common.IdGenerator
@@ -9,10 +10,12 @@ import com.miscompras.backend.contracts.config.AppEnvironment
 import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.config.RateLimitConfig
+import com.miscompras.backend.infrastructure.redis.InMemoryRateLimitStore
 import com.miscompras.backend.infrastructure.security.DefaultJwtTokenService
 import com.miscompras.backend.infrastructure.security.JwtTokenService
 import com.miscompras.core.contracts.ApiErrorCode
 import com.miscompras.core.contracts.ApiErrorResponse
+import com.miscompras.core.contracts.ApiHeaders
 import com.miscompras.core.models.createCoreJson
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.DescribeSpec
@@ -33,7 +36,6 @@ import io.ktor.http.contentType
 import io.ktor.server.application.Application
 import io.ktor.server.auth.authenticate
 import io.ktor.server.auth.principal
-import io.ktor.server.plugins.ratelimit.rateLimit
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.get
@@ -108,7 +110,15 @@ class SecurityPluginsSpec :
             )
             configureSerialization()
             configureStatusPages()
-            configureRateLimiting(rateLimitConfig = rateLimitConfig, enabled = true)
+            configureRateLimiting(
+                rateLimitConfig = rateLimitConfig,
+                rateLimitStore =
+                    InMemoryRateLimitStore(
+                        keyBuilder = CacheKeyBuilder("mc", environment),
+                        clockProvider = MutableClock(),
+                    ),
+                enabled = true,
+            )
             configureSecurity(tokenService)
 
             routing {
@@ -311,7 +321,7 @@ class SecurityPluginsSpec :
 
                     val limited = client.get("/v1/bootstrap/config")
                     limited.status shouldBe HttpStatusCode.TooManyRequests
-                    limited.headers[HttpHeaders.RetryAfter].shouldNotBeNull()
+                    limited.headers[ApiHeaders.RETRY_AFTER].shouldNotBeNull()
                     val error = json.decodeFromString<ApiErrorResponse>(limited.bodyAsText())
                     error.errorCode shouldBe ApiErrorCode.RATE_LIMIT_EXCEEDED
                     error.retryable shouldBe true

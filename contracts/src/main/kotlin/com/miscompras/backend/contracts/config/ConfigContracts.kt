@@ -116,33 +116,58 @@ sealed interface DatabaseEngineConfig {
 }
 
 /**
- * Engine-agnostic cache configuration supporting distributed Redis or local in-memory mode.
+ * Fail-fast configuration for distributed Valkey/Redis state (cache, idempotency,
+ * Pub/Sub, and distributed rate limiting) with safe in-memory fallback when [enabled] is false.
  */
-sealed interface CacheEngineConfig {
-    val engineName: String
-
-    data class Redis(
-        val url: String,
-    ) : CacheEngineConfig {
-        init {
-            require(url.isNotBlank()) { "Redis url must not be blank." }
+data class RedisConfig(
+    val enabled: Boolean = false,
+    val uri: String = "",
+    val connectTimeoutMs: Long = DEFAULT_CONNECT_TIMEOUT_MS,
+    val commandTimeoutMs: Long = DEFAULT_COMMAND_TIMEOUT_MS,
+    val keyPrefix: String = DEFAULT_KEY_PREFIX,
+    val idempotencyInProgressTtlSeconds: Long = DEFAULT_IDEMPOTENCY_IN_PROGRESS_TTL_SECONDS,
+    val idempotencyCompletedTtlSeconds: Long = DEFAULT_IDEMPOTENCY_COMPLETED_TTL_SECONDS,
+    val defaultCacheTtlSeconds: Long = DEFAULT_CACHE_TTL_SECONDS,
+    val inMemoryMaxEntries: Int = DEFAULT_IN_MEMORY_MAX_ENTRIES,
+) {
+    init {
+        if (enabled) {
+            require(uri.isNotBlank()) { "RedisConfig.uri must not be blank when enabled=true." }
+            require(uri.startsWith("redis://") || uri.startsWith("rediss://")) {
+                "RedisConfig.uri must start with 'redis://' or 'rediss://' when enabled=true."
+            }
         }
-
-        override val engineName: String = "redis"
+        require(connectTimeoutMs > 0L) {
+            "RedisConfig.connectTimeoutMs must be > 0, got $connectTimeoutMs."
+        }
+        require(commandTimeoutMs > 0L) {
+            "RedisConfig.commandTimeoutMs must be > 0, got $commandTimeoutMs."
+        }
+        require(keyPrefix.isNotBlank() && !keyPrefix.contains(':')) {
+            "RedisConfig.keyPrefix must not be blank or contain ':'."
+        }
+        require(idempotencyInProgressTtlSeconds > 0L) {
+            "RedisConfig.idempotencyInProgressTtlSeconds must be > 0, got $idempotencyInProgressTtlSeconds."
+        }
+        require(idempotencyCompletedTtlSeconds > 0L) {
+            "RedisConfig.idempotencyCompletedTtlSeconds must be > 0, got $idempotencyCompletedTtlSeconds."
+        }
+        require(defaultCacheTtlSeconds > 0L) {
+            "RedisConfig.defaultCacheTtlSeconds must be > 0, got $defaultCacheTtlSeconds."
+        }
+        require(inMemoryMaxEntries > 0) {
+            "RedisConfig.inMemoryMaxEntries must be > 0, got $inMemoryMaxEntries."
+        }
     }
 
-    data class InMemory(
-        val maxEntries: Int = DEFAULT_MAX_ENTRIES,
-    ) : CacheEngineConfig {
-        init {
-            require(maxEntries > 0) { "InMemory maxEntries must be > 0, got $maxEntries." }
-        }
-
-        override val engineName: String = "in-memory"
-
-        companion object {
-            const val DEFAULT_MAX_ENTRIES: Int = 10_000
-        }
+    companion object {
+        const val DEFAULT_CONNECT_TIMEOUT_MS: Long = 2_000L
+        const val DEFAULT_COMMAND_TIMEOUT_MS: Long = 1_000L
+        const val DEFAULT_KEY_PREFIX: String = "mc"
+        const val DEFAULT_IDEMPOTENCY_IN_PROGRESS_TTL_SECONDS: Long = 60L
+        const val DEFAULT_IDEMPOTENCY_COMPLETED_TTL_SECONDS: Long = 86_400L
+        const val DEFAULT_CACHE_TTL_SECONDS: Long = 300L
+        const val DEFAULT_IN_MEMORY_MAX_ENTRIES: Int = 10_000
     }
 }
 
@@ -278,7 +303,7 @@ data class AppConfig(
     val port: Int,
     val logLevel: String,
     val database: DatabaseEngineConfig,
-    val cache: CacheEngineConfig,
+    val redis: RedisConfig = RedisConfig(),
     val jwt: JwtConfig,
     val cors: CorsConfig,
     val rateLimit: RateLimitConfig,
@@ -288,8 +313,8 @@ data class AppConfig(
     val featureFlags: Map<String, Boolean> = emptyMap(),
     val versionInfo: VersionInfo =
         VersionInfo(
-            serviceVersion = "0.3.1",
-            coreVersion = "0.2.4",
+            serviceVersion = "0.4.0",
+            coreVersion = "0.4.0",
             environment = environment,
         ),
 ) {

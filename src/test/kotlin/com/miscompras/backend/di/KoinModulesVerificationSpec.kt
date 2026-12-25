@@ -6,14 +6,16 @@ import com.miscompras.backend.contracts.common.IdGenerator
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.AppEnvironment
 import com.miscompras.backend.contracts.config.BackendFeatureFlag
-import com.miscompras.backend.contracts.config.CacheEngineConfig
 import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
 import com.miscompras.backend.contracts.config.FeatureFlagProvider
 import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.config.RateLimitConfig
+import com.miscompras.backend.contracts.config.RedisConfig
 import com.miscompras.backend.contracts.domain.CardRepository
 import com.miscompras.backend.contracts.domain.CardService
+import com.miscompras.backend.contracts.domain.IdempotencyCoordinator
+import com.miscompras.backend.contracts.domain.IdempotencyStore
 import com.miscompras.backend.contracts.domain.InviteRepository
 import com.miscompras.backend.contracts.domain.InviteService
 import com.miscompras.backend.contracts.domain.MemberRepository
@@ -29,10 +31,13 @@ import com.miscompras.backend.contracts.persistence.DatabaseLifecycle
 import com.miscompras.backend.contracts.persistence.DatabaseProvider
 import com.miscompras.backend.contracts.persistence.TransactionRunner
 import com.miscompras.backend.contracts.realtime.RoomEventBroadcaster
+import com.miscompras.backend.contracts.security.DistributedRateLimitStore
 import com.miscompras.backend.contracts.security.TokenService
 import com.miscompras.backend.contracts.validation.ZeroKnowledgeGuard
-import com.miscompras.backend.infrastructure.cache.DefaultNoOpCacheStore
-import com.miscompras.backend.realtime.DefaultNoOpRoomEventBroadcaster
+import com.miscompras.backend.infrastructure.redis.InMemoryCacheStore
+import com.miscompras.backend.infrastructure.redis.InMemoryIdempotencyStore
+import com.miscompras.backend.infrastructure.redis.InMemoryRateLimitStore
+import com.miscompras.backend.infrastructure.redis.InMemoryRoomEventBroadcaster
 import com.miscompras.core.contracts.domain.AccessPolicy
 import com.miscompras.core.contracts.domain.EnvelopeValidator
 import com.miscompras.core.contracts.domain.LifecyclePolicyValidator
@@ -59,7 +64,7 @@ class KoinModulesVerificationSpec :
                     user = "postgres",
                     password = "secret",
                 ),
-            cache = CacheEngineConfig.InMemory(),
+            redis = RedisConfig(enabled = false),
             jwt = JwtConfig("a".repeat(32), "issuer", "audience"),
             cors = CorsConfig(listOf("http://localhost:3000")),
             rateLimit = RateLimitConfig(120),
@@ -105,8 +110,11 @@ class KoinModulesVerificationSpec :
                 dbProvider shouldBe koin.get<DatabaseLifecycle>()
                 dbProvider shouldBe koin.get<TransactionRunner>()
 
-                koin.get<CacheStore>().shouldBeInstanceOf<DefaultNoOpCacheStore>()
-                koin.get<RoomEventBroadcaster>().shouldBeInstanceOf<DefaultNoOpRoomEventBroadcaster>()
+                koin.get<CacheStore>().shouldBeInstanceOf<InMemoryCacheStore>()
+                koin.get<IdempotencyStore>().shouldBeInstanceOf<InMemoryIdempotencyStore>()
+                koin.get<RoomEventBroadcaster>().shouldBeInstanceOf<InMemoryRoomEventBroadcaster>()
+                koin.get<DistributedRateLimitStore>().shouldBeInstanceOf<InMemoryRateLimitStore>()
+                koin.get<IdempotencyCoordinator>()
 
                 val health = koin.get<HealthCheckPort>().checkReadiness()
                 health.isReady.shouldBeFalse() // DB not initialized yet, Cache NoOp is Healthy

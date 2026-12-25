@@ -8,8 +8,9 @@ import com.miscompras.backend.contracts.domain.CreateInviteCommand
 import com.miscompras.backend.contracts.domain.CreateRoomCommand
 import com.miscompras.backend.contracts.domain.CreateSettlementCommand
 import com.miscompras.backend.contracts.domain.CreatedInviteResult
-import com.miscompras.backend.contracts.domain.IdempotencyCheckResult
+import com.miscompras.backend.contracts.domain.IdempotencyAcquireResult
 import com.miscompras.backend.contracts.domain.IdempotencyRecord
+import com.miscompras.backend.contracts.domain.IdempotencyState
 import com.miscompras.backend.contracts.domain.IdempotencyStore
 import com.miscompras.backend.contracts.domain.RedeemInviteCommand
 import com.miscompras.backend.contracts.domain.RedeemedInviteResult
@@ -120,36 +121,93 @@ class Ring1AndRing2ContractsSpec :
                     object : IdempotencyStore {
                         private val data = mutableMapOf<String, IdempotencyRecord>()
 
-                        override suspend fun check(
+                        override suspend fun acquire(
                             idempotencyKey: String,
                             actorId: String,
                             routeKey: String,
                             requestHash: String,
-                        ): IdempotencyCheckResult {
-                            val existing = data["$actorId:$routeKey:$idempotencyKey"] ?: return IdempotencyCheckResult.Proceed
-                            return if (existing.requestHash == requestHash) {
-                                IdempotencyCheckResult.Replay(existing)
-                            } else {
-                                IdempotencyCheckResult.PayloadConflict()
+                            ownerToken: String,
+                            inProgressTtlSeconds: Long,
+                        ): IdempotencyAcquireResult {
+                            val key = "$actorId:$idempotencyKey"
+                            val existing = data[key]
+                            if (existing == null) {
+                                data[key] =
+                                    IdempotencyRecord(
+                                        idempotencyKey = idempotencyKey,
+                                        actorId = actorId,
+                                        routeKey = routeKey,
+                                        requestHash = requestHash,
+                                        state = IdempotencyState.IN_PROGRESS,
+                                        ownerToken = ownerToken,
+                                        responseStatus = 0,
+                                        responseBodyJson = "",
+                                        createdAtEpochMs = 1_000L,
+                                        expiresAtEpochMs = 1_000L + inProgressTtlSeconds * 1_000L,
+                                    )
+                                return IdempotencyAcquireResult.Acquired(ownerToken)
+                            }
+                            if (existing.requestHash != requestHash) {
+                                return IdempotencyAcquireResult.PayloadConflict()
+                            }
+                            return when (existing.state) {
+                                IdempotencyState.IN_PROGRESS -> IdempotencyAcquireResult.InProgress(retryAfterSeconds = 5L)
+                                IdempotencyState.COMPLETED -> IdempotencyAcquireResult.Completed(existing)
                             }
                         }
 
-                        override suspend fun save(record: IdempotencyRecord) {
-                            data["${record.actorId}:${record.routeKey}:${record.idempotencyKey}"] = record
+                        override suspend fun complete(
+                            idempotencyKey: String,
+                            actorId: String,
+                            routeKey: String,
+                            ownerToken: String,
+                            record: IdempotencyRecord,
+                            completedTtlSeconds: Long,
+                        ): Boolean {
+                            val key = "$actorId:$idempotencyKey"
+                            val existing = data[key] ?: return false
+                            if (existing.ownerToken != ownerToken) return false
+                            data[key] = record
+                            return true
                         }
+
+                        override suspend fun release(
+                            idempotencyKey: String,
+                            actorId: String,
+                            routeKey: String,
+                            ownerToken: String,
+                        ): Boolean {
+                            val key = "$actorId:$idempotencyKey"
+                            val existing = data[key] ?: return false
+                            if (existing.ownerToken != ownerToken) return false
+                            data.remove(key)
+                            return true
+                        }
+
+                        override suspend fun find(
+                            idempotencyKey: String,
+                            actorId: String,
+                            routeKey: String,
+                        ): IdempotencyRecord? = data["$actorId:$idempotencyKey"]
                     }
 
-                store.check("idem-1", "user-1", "POST:/v1/rooms", "sha256-abc") shouldBe IdempotencyCheckResult.Proceed
-                store.save(record)
+                store
+                    .acquire("idem-1", "user-1", "POST:/v1/rooms", "sha256-abc", "tok-1", 60L)
+                    .shouldBeInstanceOf<IdempotencyAcquireResult.Acquired>()
+                store
+                    .acquire("idem-1", "user-1", "POST:/v1/rooms", "sha256-abc", "tok-2", 60L)
+                    .shouldBeInstanceOf<IdempotencyAcquireResult.InProgress>()
+                    .errorCode shouldBe ApiErrorCode.IDEMPOTENCY_IN_PROGRESS
+                store.complete("idem-1", "user-1", "POST:/v1/rooms", "tok-1", record, 86_400L) shouldBe true
                 val replay =
                     store
-                        .check("idem-1", "user-1", "POST:/v1/rooms", "sha256-abc")
-                        .shouldBeInstanceOf<IdempotencyCheckResult.Replay>()
+                        .acquire("idem-1", "user-1", "POST:/v1/rooms", "sha256-abc", "tok-3", 60L)
+                        .shouldBeInstanceOf<IdempotencyAcquireResult.Completed>()
                 replay.record shouldBe record
                 val conflict =
                     store
-                        .check("idem-1", "user-1", "POST:/v1/rooms", "sha256-different")
-                        .shouldBeInstanceOf<IdempotencyCheckResult.PayloadConflict>()
+                        .acquire("idem-1", "user-1", "POST:/v1/rooms", "sha256-different", "tok-4", 60L)
+                        .shouldBeInstanceOf<IdempotencyAcquireResult.PayloadConflict>()
                 conflict.errorCode shouldBe ApiErrorCode.IDEMPOTENCY_CONFLICT
             }
 
