@@ -6,6 +6,20 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-24
+
+### Added
+- **Fase 2.3 — Repositorios Exposed `1.6.2` y Servicios de Dominio (Anillo 2):**
+  - Contratos puros alineados 1:1 con el esquema `V2` en `contracts/.../DomainRepositories.kt` (`RoomRecord`, `RoomMemberRecord`, `RoomInviteRecord`, `CardRecord`, `TimelineEventRecord`, `SettlementRecord`, `incrementAndGetSequence`, optimistic locking `expectedVersion`, `findByTokenHash`, `restore` con cooldown, `settlementId`/`isImmutable`/`version`) y nuevos contratos de servicios/comandos en `contracts/.../DomainServices.kt`.
+  - `SqlExceptionMapper.kt` traduciendo códigos SQLite (`2067`, `1555`, `787`, `275`, `1299`, fallback `19`) y SQLStates de PostgreSQL (`23505`, `23503`, `23514`, `23502`) a `BackendDomainException` (`Conflict`, `Validation`, `Unexpected`) con log interno estructurado y cero fuga de tablas, columnas, constraints o SQL.
+  - 6 repositorios concretos Exposed `1.6.2` DSL tipado (cero SQL interpolado) en `infrastructure/db/repositories/`: `DefaultRoomRepository`, `DefaultMemberRepository`, `DefaultInviteRepository`, `DefaultCardRepository`, `DefaultTimelineRepository` y `DefaultSettlementRepository`.
+  - 6 servicios de dominio `Default*` en `application/services/`: `DefaultRoomService`, `DefaultMemberService`, `DefaultInviteService` (generación de token con `SecureRandom` + almacenamiento exclusivo de `SHA-256` hex `token_hash`), `DefaultCardService` (`ZeroKnowledgeGuard`, `CONFLICT_DELETE_WINS`, cooldown de restauración), `DefaultTimelineService` (`ReadOnlyReplica` + paginación por cursor) y `DefaultSettlementService` (validación `payer != payee` e inmutabilidad).
+  - Módulos Koin dedicados `di/RepositoryModule.kt` y `di/DomainModule.kt` integrados en `KoinConfiguration.kt` y validados en `KoinModulesVerificationSpec`.
+  - Suite Kotest real `DomainRepositoriesAndServicesSpec` sobre SQLite/Turso `V2` + test de regresión `TransactionMode.ReadOnlyReplica` en `TursoDatabaseProviderSpec`.
+
+### Fixed
+- `DefaultTursoDatabaseProvider.kt` mantiene `readOnly = false` en `org.sqlite.JDBC` al ejecutar `TransactionMode.ReadOnlyReplica`, evitando `SQLiteException` al intentar alterar `connection.isReadOnly` sobre una conexión abierta (manteniendo `readOnly = true` intacto en PostgreSQL).
+
 ## [0.3.1] - 2026-12-24
 
 ### Added

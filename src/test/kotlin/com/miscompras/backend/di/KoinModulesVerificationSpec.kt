@@ -12,6 +12,18 @@ import com.miscompras.backend.contracts.config.DatabaseEngineConfig
 import com.miscompras.backend.contracts.config.FeatureFlagProvider
 import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.config.RateLimitConfig
+import com.miscompras.backend.contracts.domain.CardRepository
+import com.miscompras.backend.contracts.domain.CardService
+import com.miscompras.backend.contracts.domain.InviteRepository
+import com.miscompras.backend.contracts.domain.InviteService
+import com.miscompras.backend.contracts.domain.MemberRepository
+import com.miscompras.backend.contracts.domain.MemberService
+import com.miscompras.backend.contracts.domain.RoomRepository
+import com.miscompras.backend.contracts.domain.RoomService
+import com.miscompras.backend.contracts.domain.SettlementRepository
+import com.miscompras.backend.contracts.domain.SettlementService
+import com.miscompras.backend.contracts.domain.TimelineRepository
+import com.miscompras.backend.contracts.domain.TimelineService
 import com.miscompras.backend.contracts.health.HealthCheckPort
 import com.miscompras.backend.contracts.persistence.DatabaseLifecycle
 import com.miscompras.backend.contracts.persistence.DatabaseProvider
@@ -76,6 +88,18 @@ class KoinModulesVerificationSpec :
                 koin.get<OfflineReconciler>()
                 koin.get<RoomStateMachine>()
                 koin.get<TokenService>()
+                koin.get<RoomRepository>()
+                koin.get<MemberRepository>()
+                koin.get<InviteRepository>()
+                koin.get<CardRepository>()
+                koin.get<TimelineRepository>()
+                koin.get<SettlementRepository>()
+                koin.get<RoomService>()
+                koin.get<MemberService>()
+                koin.get<InviteService>()
+                koin.get<CardService>()
+                koin.get<TimelineService>()
+                koin.get<SettlementService>()
 
                 val dbProvider = koin.get<DatabaseProvider>()
                 dbProvider shouldBe koin.get<DatabaseLifecycle>()
