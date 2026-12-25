@@ -103,6 +103,31 @@ sealed interface AppError {
         override val details: Map<String, String> = emptyMap(),
     ) : AppError {
         override val httpStatus: Int = 409
+
+        companion object {
+            fun idempotencyConflict(
+                message: String = "Idempotency-Key was already used with a different request payload.",
+                details: Map<String, String> = emptyMap(),
+            ): Conflict =
+                Conflict(
+                    errorCode = ApiErrorCode.IDEMPOTENCY_CONFLICT,
+                    message = message,
+                    retryable = false,
+                    details = details,
+                )
+
+            fun idempotencyInProgress(
+                retryAfterSeconds: Long,
+                message: String = "A request with this Idempotency-Key is currently in progress.",
+                details: Map<String, String> = emptyMap(),
+            ): Conflict =
+                Conflict(
+                    errorCode = ApiErrorCode.IDEMPOTENCY_IN_PROGRESS,
+                    message = message,
+                    retryable = true,
+                    details = details + ("retryAfterSeconds" to retryAfterSeconds.coerceAtLeast(1L).toString()),
+                )
+        }
     }
 
     /** Request throttled by rate limiting (`429 Too Many Requests`). */

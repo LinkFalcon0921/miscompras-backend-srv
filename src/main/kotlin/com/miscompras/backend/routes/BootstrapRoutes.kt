@@ -3,10 +3,10 @@ package com.miscompras.backend.routes
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.FeatureFlagProvider
 import com.miscompras.backend.plugins.RateLimitNames
+import com.miscompras.backend.plugins.rateLimit
 import com.miscompras.core.contracts.ApiRoutes
 import com.miscompras.core.models.BootstrapConfigDto
 import io.ktor.http.HttpStatusCode
-import io.ktor.server.plugins.ratelimit.rateLimit
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get

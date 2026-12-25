@@ -1,17 +1,21 @@
 package com.miscompras.backend.routes
 
+import com.miscompras.backend.contracts.cache.CacheStore
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.AppEnvironment
 import com.miscompras.backend.contracts.config.BackendFeatureFlag
-import com.miscompras.backend.contracts.config.CacheEngineConfig
 import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
 import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.config.PaginationLimitsConfig
 import com.miscompras.backend.contracts.config.RateLimitConfig
+import com.miscompras.backend.contracts.config.RedisConfig
+import com.miscompras.backend.contracts.health.ComponentHealth
+import com.miscompras.backend.contracts.health.HealthStatus
 import com.miscompras.backend.module
 import com.miscompras.core.contracts.ApiErrorCode
 import com.miscompras.core.contracts.ApiErrorResponse
+import com.miscompras.core.contracts.ApiHeaders
 import com.miscompras.core.contracts.ApiRoutes
 import com.miscompras.core.contracts.domain.EnvelopePolicyConfig
 import com.miscompras.core.models.BootstrapConfigDto
@@ -26,7 +30,9 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
+import org.koin.dsl.module
 import java.nio.file.Files
+import kotlin.time.Duration
 
 class BootstrapAndHealthRoutesSpec :
     DescribeSpec({
@@ -42,7 +48,7 @@ class BootstrapAndHealthRoutesSpec :
                         port = 8080,
                         logLevel = "INFO",
                         database = DatabaseEngineConfig.Turso(primaryUrl = "jdbc:sqlite:$dbFile"),
-                        cache = CacheEngineConfig.InMemory(),
+                        redis = RedisConfig(enabled = false),
                         jwt = JwtConfig("a".repeat(32), "issuer", "audience"),
                         cors = CorsConfig(listOf("http://localhost:3000")),
                         rateLimit =
@@ -93,13 +99,74 @@ class BootstrapAndHealthRoutesSpec :
                         client.get(ApiRoutes.BOOTSTRAP_CONFIG).status shouldBe HttpStatusCode.OK
                         val limitedRes = client.get(ApiRoutes.BOOTSTRAP_CONFIG)
                         limitedRes.status shouldBe HttpStatusCode.TooManyRequests
-                        limitedRes.headers[HttpHeaders.RetryAfter].shouldNotBeNull()
+                        limitedRes.headers[ApiHeaders.RETRY_AFTER].shouldNotBeNull()
                         json.decodeFromString<ApiErrorResponse>(limitedRes.bodyAsText()).errorCode shouldBe
                             ApiErrorCode.RATE_LIMIT_EXCEEDED
 
                         // Health probes remain unaffected
                         client.get("/health/live").status shouldBe HttpStatusCode.OK
                         client.get("/health/ready").status shouldBe HttpStatusCode.OK
+                    }
+                } finally {
+                    tempDir.toFile().deleteRecursively()
+                }
+            }
+
+            it("returns 503 on /health/ready when Valkey probe fails while keeping /health/live 200") {
+                val tempDir = Files.createTempDirectory("miscompras-ktor-unhealthy-valkey")
+                val dbFile = tempDir.resolve("health_test.db").toAbsolutePath().toString()
+                val config =
+                    AppConfig(
+                        environment = AppEnvironment.DEV,
+                        port = 8080,
+                        logLevel = "INFO",
+                        database = DatabaseEngineConfig.Turso(primaryUrl = "jdbc:sqlite:$dbFile"),
+                        redis = RedisConfig(enabled = true, uri = "redis://localhost:6379"),
+                        jwt = JwtConfig("a".repeat(32), "issuer", "audience"),
+                        cors = CorsConfig(listOf("http://localhost:3000")),
+                        rateLimit = RateLimitConfig(),
+                    )
+                val unhealthyCacheOverride =
+                    module {
+                        single<CacheStore> {
+                            object : CacheStore {
+                                override val componentName: String = "valkey-cache"
+
+                                override suspend fun get(key: String): String? = null
+
+                                override suspend fun set(
+                                    key: String,
+                                    value: String,
+                                    ttl: Duration,
+                                ) = Unit
+
+                                override suspend fun delete(key: String): Boolean = false
+
+                                override suspend fun ping(): Boolean = false
+
+                                override suspend fun checkHealth(): ComponentHealth =
+                                    ComponentHealth(
+                                        component = componentName,
+                                        status = HealthStatus.Unhealthy("Valkey unreachable"),
+                                        latencyMs = 5L,
+                                    )
+
+                                override fun close() = Unit
+                            }
+                        }
+                    }
+
+                try {
+                    testApplication {
+                        application {
+                            module(
+                                appConfig = config,
+                                overrideModules = listOf(unhealthyCacheOverride),
+                                initializeInfrastructure = true,
+                            )
+                        }
+                        client.get("/health/live").status shouldBe HttpStatusCode.OK
+                        client.get("/health/ready").status shouldBe HttpStatusCode.ServiceUnavailable
                     }
                 } finally {
                     tempDir.toFile().deleteRecursively()

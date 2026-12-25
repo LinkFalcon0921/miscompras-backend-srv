@@ -4,7 +4,6 @@ import com.miscompras.backend.contracts.common.VersionInfo
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.AppEnvironment
 import com.miscompras.backend.contracts.config.BackendFeatureFlag
-import com.miscompras.backend.contracts.config.CacheEngineConfig
 import com.miscompras.backend.contracts.config.ConfigSource
 import com.miscompras.backend.contracts.config.ConfigValidationException
 import com.miscompras.backend.contracts.config.CorsConfig
@@ -14,6 +13,7 @@ import com.miscompras.backend.contracts.config.EnvConfigLoader
 import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.config.PaginationLimitsConfig
 import com.miscompras.backend.contracts.config.RateLimitConfig
+import com.miscompras.backend.contracts.config.RedisConfig
 import com.miscompras.backend.contracts.config.ServerConfig
 import com.miscompras.core.contracts.ApiLimits
 import com.miscompras.core.contracts.domain.EnvelopePolicyConfig
@@ -202,31 +202,87 @@ class DefaultEnvConfigLoader(
                 null -> null
             }
 
-        val cacheEngineRaw = (configSource.get("cache.engine", "CACHE_ENGINE")?.lowercase()).orEmpty().ifEmpty { "redis" }
-        val cacheConfig: CacheEngineConfig? =
-            when (cacheEngineRaw) {
-                "redis" -> {
-                    val redisUrl = requireNonBlank("cache.redis.url", "REDIS_URL")
-                    if (redisUrl.isNotEmpty() && !redisUrl.startsWith("redis://") && !redisUrl.startsWith("rediss://")) {
-                        errors += "Invalid REDIS_URL. Must start with 'redis://' or 'rediss://'."
+        val redisEnabled =
+            configSource.get("redis.enabled", "REDIS_ENABLED")?.trim()?.lowercase()?.let { raw ->
+                when (raw) {
+                    "true", "1", "yes" -> true
+                    "false", "0", "no" -> false
+                    else -> {
+                        errors += "Invalid REDIS_ENABLED='$raw'. Expected boolean (true/false)."
+                        false
                     }
-                    if (redisUrl.isNotEmpty()) CacheEngineConfig.Redis(url = redisUrl) else null
                 }
+            } ?: ((configSource.get("cache.engine", "CACHE_ENGINE")?.trim()?.lowercase()) == "redis")
 
-                "in-memory", "inmemory" -> {
-                    val maxEntries =
-                        parseInt(
-                            "cache.inMemory.maxEntries",
-                            "CACHE_IN_MEMORY_MAX_ENTRIES",
-                            default = CacheEngineConfig.InMemory.DEFAULT_MAX_ENTRIES,
-                        )
-                    CacheEngineConfig.InMemory(maxEntries = maxEntries)
-                }
+        val redisUri =
+            configSource.get("redis.uri", "REDIS_URI")?.trim()
+                ?: configSource.get("cache.redis.url", "REDIS_URL")?.trim()
+                ?: ""
 
-                else -> {
-                    errors += "Invalid CACHE_ENGINE='$cacheEngineRaw'. Expected one of: redis, in-memory."
-                    null
-                }
+        if (redisEnabled && redisUri.isEmpty()) {
+            errors += "Missing required configuration property 'redis.uri' or environment variable 'REDIS_URI' when REDIS_ENABLED=true."
+        } else if (redisEnabled && !redisUri.startsWith("redis://") && !redisUri.startsWith("rediss://")) {
+            errors += "Invalid REDIS_URI. Must start with 'redis://' or 'rediss://'."
+        }
+
+        val redisConnectTimeoutMs =
+            parseLong(
+                "redis.connectTimeoutMs",
+                "REDIS_CONNECT_TIMEOUT_MS",
+                default = RedisConfig.DEFAULT_CONNECT_TIMEOUT_MS,
+            )
+        val redisCommandTimeoutMs =
+            parseLong(
+                "redis.commandTimeoutMs",
+                "REDIS_COMMAND_TIMEOUT_MS",
+                default = RedisConfig.DEFAULT_COMMAND_TIMEOUT_MS,
+            )
+        val redisKeyPrefix =
+            (configSource.get("redis.keyPrefix", "REDIS_KEY_PREFIX")?.trim())
+                ?.takeIf { it.isNotEmpty() }
+                ?: RedisConfig.DEFAULT_KEY_PREFIX
+        if (redisKeyPrefix.contains(':')) {
+            errors += "Invalid REDIS_KEY_PREFIX='$redisKeyPrefix'. Must not contain ':'."
+        }
+        val idempotencyInProgressTtlSeconds =
+            parseLong(
+                "redis.idempotencyInProgressTtlSeconds",
+                "REDIS_IDEMPOTENCY_IN_PROGRESS_TTL_SECONDS",
+                default = RedisConfig.DEFAULT_IDEMPOTENCY_IN_PROGRESS_TTL_SECONDS,
+            )
+        val idempotencyCompletedTtlSeconds =
+            parseLong(
+                "redis.idempotencyCompletedTtlSeconds",
+                "REDIS_IDEMPOTENCY_COMPLETED_TTL_SECONDS",
+                default = RedisConfig.DEFAULT_IDEMPOTENCY_COMPLETED_TTL_SECONDS,
+            )
+        val defaultCacheTtlSeconds =
+            parseLong(
+                "redis.defaultCacheTtlSeconds",
+                "REDIS_DEFAULT_CACHE_TTL_SECONDS",
+                default = RedisConfig.DEFAULT_CACHE_TTL_SECONDS,
+            )
+        val inMemoryMaxEntries =
+            parseInt(
+                "cache.inMemory.maxEntries",
+                "CACHE_IN_MEMORY_MAX_ENTRIES",
+                default = RedisConfig.DEFAULT_IN_MEMORY_MAX_ENTRIES,
+            )
+        val redisConfig: RedisConfig? =
+            if (!redisEnabled || (redisUri.isNotEmpty() && (redisUri.startsWith("redis://") || redisUri.startsWith("rediss://")))) {
+                RedisConfig(
+                    enabled = redisEnabled,
+                    uri = redisUri,
+                    connectTimeoutMs = redisConnectTimeoutMs,
+                    commandTimeoutMs = redisCommandTimeoutMs,
+                    keyPrefix = redisKeyPrefix,
+                    idempotencyInProgressTtlSeconds = idempotencyInProgressTtlSeconds,
+                    idempotencyCompletedTtlSeconds = idempotencyCompletedTtlSeconds,
+                    defaultCacheTtlSeconds = defaultCacheTtlSeconds,
+                    inMemoryMaxEntries = inMemoryMaxEntries,
+                )
+            } else {
+                null
             }
 
         val jwtSecret = requireNonBlank("jwt.secret", "JWT_SECRET")
@@ -372,7 +428,7 @@ class DefaultEnvConfigLoader(
             port = port,
             logLevel = logLevel,
             database = requireNotNull(databaseConfig),
-            cache = requireNotNull(cacheConfig),
+            redis = requireNotNull(redisConfig),
             jwt =
                 JwtConfig(
                     secret = jwtSecret,
@@ -422,7 +478,7 @@ class DefaultEnvConfigLoader(
     }
 
     private companion object {
-        const val DEFAULT_SERVICE_VERSION = "0.3.1"
+        const val DEFAULT_SERVICE_VERSION = "0.4.0"
         const val DEFAULT_CORE_VERSION = "0.2.4"
         val VALID_LOG_LEVELS = setOf("TRACE", "DEBUG", "INFO", "WARN", "ERROR")
     }

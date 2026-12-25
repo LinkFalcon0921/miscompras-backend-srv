@@ -2,11 +2,11 @@ package com.miscompras.backend.contracts
 
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.AppEnvironment
-import com.miscompras.backend.contracts.config.CacheEngineConfig
 import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
 import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.config.RateLimitConfig
+import com.miscompras.backend.contracts.config.RedisConfig
 import com.miscompras.backend.contracts.config.SecurityConfig
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.DescribeSpec
@@ -21,7 +21,7 @@ class ConfigContractsSpec :
         val validJwt = JwtConfig(secret = validSecret, issuer = "miscompras-api", audience = "miscompras-clients")
         val validCors = CorsConfig(allowedOrigins = listOf("https://app.miscompras.com"))
         val validDb = DatabaseEngineConfig.Turso(primaryUrl = "jdbc:sqlite:./dev.db")
-        val validCache = CacheEngineConfig.InMemory()
+        val validRedis = RedisConfig(enabled = false)
 
         describe("JwtConfig fail-fast invariants") {
             it("applies secure defaults and validates secret byte length without leaking secrets") {
@@ -72,7 +72,7 @@ class ConfigContractsSpec :
                         port = 8080,
                         logLevel = "INFO",
                         database = validDb,
-                        cache = validCache,
+                        redis = validRedis,
                         jwt = validJwt,
                         cors = CorsConfig(allowedOrigins = listOf("*")),
                         rateLimit = RateLimitConfig(),
@@ -100,7 +100,7 @@ class ConfigContractsSpec :
                         port = 8080,
                         logLevel = "INFO",
                         database = validDb,
-                        cache = validCache,
+                        redis = validRedis,
                         jwt = validJwt,
                         cors = CorsConfig(allowedOrigins = listOf("http://localhost:3000"), trustForwardedHeaders = false),
                         rateLimit = defaults,

@@ -7,12 +7,12 @@ import com.miscompras.backend.contracts.common.ContractResult
 import com.miscompras.backend.contracts.common.InfrastructureError
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.AppEnvironment
-import com.miscompras.backend.contracts.config.CacheEngineConfig
 import com.miscompras.backend.contracts.config.ConfigValidationException
 import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
 import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.config.RateLimitConfig
+import com.miscompras.backend.contracts.config.RedisConfig
 import com.miscompras.backend.contracts.health.ComponentHealth
 import com.miscompras.backend.contracts.health.HealthCheckable
 import com.miscompras.backend.contracts.health.HealthStatus
@@ -147,12 +147,12 @@ class ContractsSpec :
                 postgres.engineName shouldBe "postgres"
                 postgres.maxPoolSize shouldBe 10
 
-                val redis = CacheEngineConfig.Redis("redis://localhost:6379")
-                redis.engineName shouldBe "redis"
+                val redis = RedisConfig(enabled = true, uri = "redis://localhost:6379")
+                redis.enabled shouldBe true
 
-                val inMemory = CacheEngineConfig.InMemory()
-                inMemory.engineName shouldBe "in-memory"
-                inMemory.maxEntries shouldBe 10_000
+                val inMemory = RedisConfig(enabled = false)
+                inMemory.enabled shouldBe false
+                inMemory.inMemoryMaxEntries shouldBe 10_000
 
                 val config =
                     AppConfig(
@@ -160,7 +160,7 @@ class ContractsSpec :
                         port = 8080,
                         logLevel = "INFO",
                         database = turso,
-                        cache = inMemory,
+                        redis = inMemory,
                         jwt = JwtConfig("a".repeat(32), "issuer", "audience"),
                         cors = CorsConfig(listOf("http://localhost:3000")),
                         rateLimit = RateLimitConfig(120),
