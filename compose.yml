@@ -3,7 +3,7 @@ name: miscompras
 services:
   postgres:
     image: postgres:17-alpine
-    container_name: miscompras-postgres
+    container_name: ${COMPOSE_PROJECT_NAME:-miscompras}-postgres
     command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=100"]
     environment:
       POSTGRES_DB: miscompras
@@ -23,7 +23,7 @@ services:
 
   valkey:
     image: valkey/valkey:9.2.2-alpine
-    container_name: miscompras-valkey
+    container_name: ${COMPOSE_PROJECT_NAME:-miscompras}-valkey
     command: ["valkey-server", "--save", "", "--appendonly", "no"]
     ports:
       - "6379:6379"
@@ -43,7 +43,7 @@ services:
         GPR_OWNER: ${GPR_OWNER:-linkfalcon0921}
         GPR_USER: ${GPR_USER:?GPR_USER is required for GitHub Packages}
         GPR_KEY: ${GPR_KEY:?GPR_KEY is required for GitHub Packages}
-    container_name: miscompras-bff-app
+    container_name: ${COMPOSE_PROJECT_NAME:-miscompras}-bff-app
     depends_on:
       postgres:
         condition: service_healthy
@@ -53,6 +53,7 @@ services:
       APP_ENV: ${APP_ENV:-local}
       PORT: ${PORT:-8080}
       LOG_LEVEL: ${LOG_LEVEL:-DEBUG}
+      DATABASE_ENGINE: ${DATABASE_ENGINE:-POSTGRESQL}
       DATABASE_URL: jdbc:postgresql://postgres:5432/miscompras
       DATABASE_USER: ${DATABASE_USER:-miscompras}
       DATABASE_PASSWORD: ${DATABASE_PASSWORD:-miscompras_local_pass}

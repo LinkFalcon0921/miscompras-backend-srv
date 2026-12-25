@@ -45,14 +45,28 @@ enum class DatabaseEngine(
 
     companion object {
         fun fromString(raw: String): DatabaseEngine =
-            entries.firstOrNull {
-                it.value.equals(raw.trim(), ignoreCase = true) ||
-                    it.name.equals(raw.trim(), ignoreCase = true)
-            } ?: throw IllegalArgumentException(
-                "Invalid DB_ENGINE='$raw'. Expected one of: ${entries.joinToString { it.value }}",
-            )
+            when (raw.trim().lowercase()) {
+                "postgres", "postgresql" -> POSTGRESQL
+                "turso", "turso_libsql", "sqlite" -> TURSO_LIBSQL
+                else ->
+                    throw IllegalArgumentException(
+                        "Invalid DATABASE_ENGINE='$raw'. Expected one of: POSTGRESQL (postgres), TURSO_LIBSQL (turso, sqlite).",
+                    )
+            }
+
+        fun fromEnv(
+            value: String?,
+            default: DatabaseEngine = POSTGRESQL,
+        ): DatabaseEngine {
+            val trimmed = value?.trim().orEmpty()
+            if (trimmed.isEmpty()) return default
+            return fromString(trimmed)
+        }
     }
 }
+
+/** Unified alias for the strongly typed database engine configuration aggregate. */
+typealias DatabaseConfig = DatabaseEngineConfig
 
 /**
  * Engine-agnostic database configuration supporting Turso (SQLite/libSQL) and PostgreSQL

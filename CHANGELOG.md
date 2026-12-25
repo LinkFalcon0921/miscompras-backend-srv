@@ -15,6 +15,10 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - **Estándar moderno `compose.yml` (Compose Specification sin `version:`) y paridad Testcontainers `2.0.5`:**
   - Renombrado `docker-compose.yml` → `compose.yml` y `deploy/docker-compose.valkey.local.yml` → `deploy/compose.valkey.local.yml` con `name: miscompras`, red bridge auto-creable `${COMPOSE_PROJECT_NAME:-miscompras}-net`, volumen único `${COMPOSE_PROJECT_NAME:-miscompras}-postgres-data`, `postgres:17-alpine` (arranque ligero `shared_buffers=128MB`, `max_connections=100`), `valkey/valkey:9.2.2-alpine` efímero (`--save "" --appendonly no`, servicio `valkey:`), servicio `app:` (`container_name: miscompras-bff-app`) con `REDIS_URI=redis://valkey:6379/0` y `JAVA_OPTS` configurables.
   - `IntegrationContainersSupport.kt` alineado 1:1 a `postgres:17-alpine` y `valkey/valkey:9.2.2-alpine`.
+- **Unificación de `DatabaseEngine` + fixes de contenedor (`logback.xml`, `compose.yml`):**
+  - Añadido `DatabaseEngine.fromEnv(...)` (fail-fast sobre `POSTGRESQL`/`TURSO_LIBSQL`/`sqlite`) y `typealias DatabaseConfig = DatabaseEngineConfig` en `:contracts`; `DefaultEnvConfigLoader` soporta `DATABASE_ENGINE` (con fallback a `DB_ENGINE`).
+  - Eliminado el bloque `<if>` deprecado de `src/main/resources/logback.xml` para garantizar salida de logs `STDOUT` en Docker Desktop, y parametrizados los `container_name` en `compose.yml` (`${COMPOSE_PROJECT_NAME:-miscompras}-bff-app`, `-postgres`, `-valkey`) con puerto dinámico `${PORT:-8080}:${PORT:-8080}`.
+  - Documentado el plan `0.6.2+` (Runtime Config & Feature Flag Manager preparado para **Unleash** / **GrowthBook**) en `docs/ROADMAP_AND_VERSIONING.md`.
 
 ### Added
 - Plantilla completa [`.env.example`](.env.example) sincronizada 1:1 con `DefaultEnvConfigLoader.kt`, `FeatureFlagContracts.kt` y `compose.yml`.
