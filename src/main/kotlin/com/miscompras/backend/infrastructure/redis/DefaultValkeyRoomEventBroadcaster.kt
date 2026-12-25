@@ -17,7 +17,6 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.future.await
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
 import java.util.concurrent.ConcurrentHashMap
@@ -56,7 +55,7 @@ class DefaultValkeyRoomEventBroadcaster(
                     ) {
                         if (channel == null || message == null) return
                         val scopes = subscribers[channel] ?: return
-                        runCatching { json.decodeFromString<RoomBroadcastMessage>(message) }
+                        runCatching { json.decodeFromString(RoomBroadcastMessage.serializer(), message) }
                             .onSuccess { broadcastMessage ->
                                 scopes.forEach { scope -> scope.trySend(broadcastMessage) }
                             }.onFailure { ex ->
@@ -92,7 +91,7 @@ class DefaultValkeyRoomEventBroadcaster(
         message: RoomBroadcastMessage,
     ) {
         val channel = keyBuilder.roomEventsChannel(roomId)
-        val payload = json.encodeToString(message)
+        val payload = json.encodeToString(RoomBroadcastMessage.serializer(), message)
         try {
             clientProvider.commandConnection
                 .async()
@@ -128,7 +127,10 @@ class DefaultValkeyRoomEventBroadcaster(
 
             if (firstSubscriberForChannel) {
                 runCatching {
-                    clientProvider.pubSubConnection.async().subscribe(channel)
+                    clientProvider.pubSubConnection
+                        .async()
+                        .subscribe(channel)
+                        .await()
                 }.onFailure { ex ->
                     logger.warn("Failed to subscribe to Valkey channel: {}", ex.javaClass.simpleName)
                 }

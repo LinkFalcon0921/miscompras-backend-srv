@@ -184,5 +184,77 @@ class IdempotencyCoordinatorSpec :
                 successRetry.replayed.shouldBeFalse()
                 successRetry.bodyJson shouldBe """{"recovered":true}"""
             }
+
+            it("releases lock on 4xx BackendDomainException (403, 409, 422) so corrected retries are not stuck in IN_PROGRESS") {
+                val (coordinator, _) = createCoordinator()
+
+                val conflictEx =
+                    shouldThrow<BackendDomainException> {
+                        coordinator.execute("idem-4xx", "user-1", "PATCH /v1/rooms/r1", """{"expectedVersion":1}""") {
+                            throw BackendDomainException(
+                                AppError.Conflict(
+                                    errorCode = ApiErrorCode.OPTIMISTIC_LOCK_CONFLICT,
+                                    message = "Version mismatch",
+                                ),
+                            )
+                        }
+                    }
+                conflictEx.httpStatus shouldBe 409
+
+                // Retrying with updated payload after releasing lock must succeed instead of 409 IN_PROGRESS/CONFLICT
+                val recovered =
+                    coordinator.execute("idem-4xx", "user-1", "PATCH /v1/rooms/r1", """{"expectedVersion":2}""") {
+                        IdempotentResponse(status = 200, bodyJson = """{"version":3}""")
+                    }
+                recovered.status shouldBe 200
+                recovered.replayed.shouldBeFalse()
+                recovered.bodyJson shouldBe """{"version":3}"""
+
+                // Also verify 403 and 422 release cleanly
+                shouldThrow<BackendDomainException> {
+                    coordinator.execute("idem-403", "user-1", "POST /v1/rooms", """{}""") {
+                        throw BackendDomainException(AppError.Forbidden())
+                    }
+                }.httpStatus shouldBe 403
+
+                val after403 =
+                    coordinator.execute("idem-403", "user-1", "POST /v1/rooms", """{}""") {
+                        IdempotentResponse(status = 201, bodyJson = """{"ok":true}""")
+                    }
+                after403.status shouldBe 201
+                after403.replayed.shouldBeFalse()
+            }
+
+            it("supports completedTtlSecondsOverride for short-lived responses such as invite creation") {
+                val clock = TestClock(epochMs = 2_000_000L)
+                val (coordinator, store) = createCoordinator(clock)
+
+                val res =
+                    coordinator.execute(
+                        idempotencyKey = "idem-invite",
+                        actorId = "user-1",
+                        routeKey = "POST /v1/rooms/r1/invites",
+                        rawRequestBody = """{"maxUses":1}""",
+                        completedTtlSecondsOverride = 90L,
+                    ) {
+                        IdempotentResponse(status = 201, bodyJson = """{"rawToken":"secret-once"}""")
+                    }
+                res.status shouldBe 201
+
+                val stored = store.find("idem-invite", "user-1", "POST /v1/rooms/r1/invites")
+                stored?.expiresAtEpochMs shouldBe 2_000_000L + 90_000L
+            }
+
+            it("releases lock cleanly under coroutine CancellationException using NonCancellable") {
+                val (coordinator, store) = createCoordinator()
+
+                shouldThrow<kotlinx.coroutines.CancellationException> {
+                    coordinator.execute("idem-cancel", "user-1", "POST /v1/rooms", """{"x":1}""") {
+                        throw kotlinx.coroutines.CancellationException("client disconnected")
+                    }
+                }
+
+                store.find("idem-cancel", "user-1", "POST /v1/rooms") shouldBe null
+            }
         }
     })

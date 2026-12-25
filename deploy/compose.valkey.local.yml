@@ -1,6 +1,8 @@
+name: miscompras-valkey-local
+
 services:
   valkey:
-    image: valkey/valkey:8-alpine
+    image: valkey/valkey:9.2.2-alpine
     container_name: miscompras-valkey-local
     restart: unless-stopped
     ports:

@@ -1,12 +1,35 @@
+# Git & CI
 .git
 .github
+
+# Gradle & Build Outputs
 .gradle
+build/
+contracts/build/
+build-logic/.gradle/
+build-logic/build/
+out/
+
+# IDE
 .idea
-build
-out
+.vscode
 *.iml
+
+# Environment & Secrets
 .env
 .env.*
-!.env.example
+
+# Documentation & Proposals
+docs/
+proposals/
 *.md
+
+# Tests (never invalidate container image cache when editing tests)
+src/test/
+src/integrationTest/
+contracts/src/test/
+
+# Local Compose & Deployment Files
+compose.yml
 docker-compose.yml
+deploy/

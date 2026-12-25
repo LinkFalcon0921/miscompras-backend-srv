@@ -1,7 +1,10 @@
+name: miscompras
+
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:17-alpine
     container_name: miscompras-postgres
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=100"]
     environment:
       POSTGRES_DB: miscompras
       POSTGRES_USER: ${DATABASE_USER:-miscompras}
@@ -10,22 +13,24 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    networks:
+      - miscompras_net
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DATABASE_USER:-miscompras} -d miscompras"]
       interval: 5s
       timeout: 5s
       retries: 10
 
-  redis:
-    image: redis:7-alpine
-    container_name: miscompras-redis
-    command: ["redis-server", "--appendonly", "yes"]
+  valkey:
+    image: valkey/valkey:9.2.2-alpine
+    container_name: miscompras-valkey
+    command: ["valkey-server", "--save", "", "--appendonly", "no"]
     ports:
       - "6379:6379"
-    volumes:
-      - redis_data:/data
+    networks:
+      - miscompras_net
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "valkey-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -35,14 +40,14 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        GPR_OWNER: ${GPR_OWNER:-flintcore}
+        GPR_OWNER: ${GPR_OWNER:-linkfalcon0921}
         GPR_USER: ${GPR_USER:?GPR_USER is required for GitHub Packages}
         GPR_KEY: ${GPR_KEY:?GPR_KEY is required for GitHub Packages}
-    container_name: miscompras-backend-srv
+    container_name: miscompras-bff-app
     depends_on:
       postgres:
         condition: service_healthy
-      redis:
+      valkey:
         condition: service_healthy
     environment:
       APP_ENV: ${APP_ENV:-local}
@@ -51,21 +56,30 @@ services:
       DATABASE_URL: jdbc:postgresql://postgres:5432/miscompras
       DATABASE_USER: ${DATABASE_USER:-miscompras}
       DATABASE_PASSWORD: ${DATABASE_PASSWORD:-miscompras_local_pass}
-      REDIS_URL: redis://redis:6379/0
+      REDIS_ENABLED: ${REDIS_ENABLED:-true}
+      REDIS_URI: redis://valkey:6379/0
       JWT_SECRET: ${JWT_SECRET:-change-me-local-development-secret-min-32-chars}
       JWT_ISSUER: ${JWT_ISSUER:-http://localhost:8080}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-miscompras-clients}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173}
       RATE_LIMIT_DEFAULT_RPM: ${RATE_LIMIT_DEFAULT_RPM:-120}
+      JAVA_OPTS: ${JAVA_OPTS:--XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0 -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError}
     ports:
-      - "${PORT:-8080}:8080"
+      - "${PORT:-8080}:${PORT:-8080}"
+    networks:
+      - miscompras_net
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health/live"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:${PORT:-8080}/health/live"]
       interval: 15s
       timeout: 5s
       start_period: 20s
       retries: 5
 
+networks:
+  miscompras_net:
+    name: ${COMPOSE_PROJECT_NAME:-miscompras}-net
+    driver: bridge
+
 volumes:
   postgres_data:
-  redis_data:
+    name: ${COMPOSE_PROJECT_NAME:-miscompras}-postgres-data

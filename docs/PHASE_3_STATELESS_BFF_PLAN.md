@@ -32,7 +32,7 @@ Inspección realizada en modo solo lectura sobre `../../libs/miscompras-shared-c
 - **Dominio (`Idempotency` / `RateLimit`):**
   - Política de hash `SHA-256` determinista del cuerpo + `routeKey`.
   - Regla de scoping estricto `mc:{env}:idem:{userId}:{idempotencyKey}` (anti-colisión / anti-IDOR).
-  - Orquestación: `SET NX EX` -> `Proceed` -> ejecución -> guardar respuesta (`2xx`/`4xx` deterministas) o `DEL` en `5xx`; si existe y está `IN_PROGRESS` -> `409` + `Retry-After`; si existe con distinto `SHA-256` -> `409` (`IDEMPOTENCY_CONFLICT`).
+  - Orquestación: `SET NX EX` -> `Proceed` -> ejecución -> guardar respuesta (`2xx` en `COMPLETED`) o `release()` en `4xx`/`5xx`/cancelación dentro de `NonCancellable`; si existe y está `IN_PROGRESS` -> `409` + `Retry-After`; si existe con distinto `SHA-256` -> `409` (`IDEMPOTENCY_CONFLICT`).
 - **Implementaciones (`infrastructure/` + `di/` + `plugins/`):**
   - `DefaultValkeyCacheStore` y `DefaultInMemoryCacheStore` (`CacheStore`).
   - `DefaultValkeyIdempotencyStore` y `DefaultInMemoryIdempotencyStore` (`IdempotencyStore`).
@@ -54,16 +54,15 @@ Inspección realizada en modo solo lectura sobre `../../libs/miscompras-shared-c
   - Ruta SSE `GET /v1/rooms/{roomId}/stream` (`ApiRoutes.ROOM_STREAM`) con hook pre-SSE `on(AuthenticationChecked)`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`, `authenticate("auth-jwt")` y `API_AUTHENTICATED`.
   - Guía operativa [`docs/how-to/RAUTHY_OIDC_JWKS_DOKPLOY.md`](how-to/RAUTHY_OIDC_JWKS_DOKPLOY.md).
 
-### Entrega `0.6.0` — API REST Completa + Suite Testcontainers End-to-End
-*Objetivo:* exponer todos los endpoints REST Zero-Knowledge sobre los servicios de dominio de `0.3.2`–`0.3.4` y validar el sistema completo con contenedores reales.
+### Entrega `0.6.0` — API REST Core (25 Endpoints) + Suite Testcontainers PostgreSQL 16 & Valkey 8 (`com.miscompras.core:0.6.0`)
+*Objetivo:* exponer los 25 endpoints REST Zero-Knowledge correspondientes a los 6 servicios de dominio existentes (`Room`, `Member`, `Invite`, `Card`, `Timeline`, `Settlement`) y validar el sistema completo con contenedores reales de PostgreSQL 16 y Valkey 8.
 
-- **Contratos (`:contracts`):**
-  - Verificar cobertura completa de rutas en `ApiRoutes` y contratos de `DomainServices.kt` / `DomainRepositories.kt` tras el bump de Core previo a `0.4.2`.
-- **Dominio:**
-  - Casos de uso completos para salas, miembros, invitaciones (`AUTH_STRICT`), tarjetas, decision pings, timeline/snapshot/reconciliación offline, media upload/download opaco y checkout/liquidaciones.
+- **Alcance cerrado `0.6.0` vs diferido a `0.7.0` (Fase 4 — Dominio Extendido):**
+  - **Incluido en `0.6.0`:** 25 endpoints REST (`6 Rooms`, `4 Members`, `4 Invites`, `6 Cards`, `1 Timeline`, `4 Settlements`), idempotencia HTTP canónica (`método + path concreto + query ordenada + rawRequestBody`, persistiendo solo `2xx`, TTL corto de `90s` en creación de invitaciones y liberación en `4xx`/`5xx`/cancelación), rate limiting de 3 niveles (`API_AUTHENTICATED` 120 rpm, `API_MUTATIONS` 60 rpm, `AUTH_STRICT` 20 rpm por `userId`), aislamiento `READ_COMMITTED` en PostgreSQL + mapeo `503` retryable en `SqlExceptionMapper`, y suites Testcontainers `2.0.5` contra PostgreSQL 16 + Valkey 8.
+  - **Diferido a `0.7.0`:** endpoints y servicios de `Snapshot`, `Reconcile` offline, `Decision Pings`, `Media`, `Checkout` adicional, `Account` y paridad de integración Turso/SQLite.
 - **Implementaciones (`routes/` + `plugins/` + `integrationTest/`):**
-  - Rutas REST Ktor en `/v1/...` con `authenticate`, `RateLimit` por `userId`, middleware de idempotencia (`Idempotency-Key`), validación `EnvelopePolicyValidator` y `StatusPages`.
-  - Suite `integrationTest` con **Testcontainers** (**PostgreSQL + Valkey**) y **Turso/SQLite**, verificando flujos E2E HTTP + SSE + idempotencia concurrente + rate limit distribuido.
+  - `IdempotencyRouteSupport.kt`, `DomainDtoMappers.kt` y los 6 módulos `RoomRoutes`, `MemberRoutes`, `InviteRoutes`, `CardRoutes`, `TimelineRoutes` y `SettlementRoutes`.
+  - `./gradlew check` desacoplado de `integrationTest` (100% offline sin Docker); `./gradlew integrationTest` independiente en local con Docker y en `.github/workflows/ci.yml`.
 
 ---
 
@@ -73,4 +72,4 @@ Inspección realizada en modo solo lectura sobre `../../libs/miscompras-shared-c
 | :--- | :--- |
 | **`0.4.0`** | 1. `miscompras-shared-core:0.4.0` publicado en GitHub Packages y consumido sin `-PuseLocalCore=true`.<br>2. `./gradlew ktlintCheck test koverVerify` en verde (`>= 80%`) con `REDIS_ENABLED=false` (`InMemory`).<br>3. `./gradlew integrationTest` en verde con Testcontainers **Valkey** verificando `SET NX EX`, `409` conflicto `SHA-256`, `409` `IN_PROGRESS` + `Retry-After`, borrado en `5xx`, Pub/Sub con conexión dedicada y `/health/ready`.<br>4. Koin `verify()` en verde. |
 | **`0.5.0`** | 1. `com.miscompras.core:0.5.0` resuelto desde GitHub Packages sin `-PuseLocalCore=true`.<br>2. `JwksVerifierSpec` probado en `RS256` con servidor JWKS mock, rotación de `kid`, claims Rauthy y rechazo de tokens inválidos.<br>3. `RoomSseRoutesSpec` (`testApplication` + `ktorLibs.client.sse`) verificando anti-IDOR `403`/`404` JSON, replay ordenado con deduplicación/huecos, recepción en vivo, revocación activa y heartbeats.<br>4. `./gradlew ktlintCheck test :contracts:koverVerify compileKotlin` en verde. |
-| **`0.6.0`** | 1. 100% de las rutas REST de `ApiRoutes` implementadas con JWT, rate limiting en Capa 2 (`Valkey`) e idempotencia en mutaciones.<br>2. Cero fugas Zero-Knowledge en logs o `ApiErrorResponse`.<br>3. Suite completa `./gradlew check` (unit + `integrationTest` PostgreSQL/Valkey + SQLite + `ktlintCheck` + `koverVerify >= 80%`) en verde. |
+| **`0.6.0`** | 1. Los 25 endpoints REST de los 6 servicios core implementados sobre `com.miscompras.core:0.6.0` con JWT, rate limiting en 3 perfiles (`API_AUTHENTICATED`/`API_MUTATIONS`/`AUTH_STRICT`) e idempotencia HTTP canónica.<br>2. Cero fugas Zero-Knowledge (`tokenHash`, `encryptedMemberKey`) en logs o respuestas.<br>3. `./gradlew ktlintCheck test :contracts:koverVerify compileKotlin` en verde 100% offline sin Docker y `./gradlew integrationTest` (PostgreSQL 16 + Valkey 8) en verde en local con Docker y en CI. |

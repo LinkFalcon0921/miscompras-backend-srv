@@ -115,6 +115,7 @@ interface IdempotencyCoordinator {
         actorId: String,
         routeKey: String,
         rawRequestBody: String,
+        completedTtlSecondsOverride: Long? = null,
         block: suspend () -> IdempotentResponse,
     ): IdempotentResponse
 }

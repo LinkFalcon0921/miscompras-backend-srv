@@ -25,8 +25,8 @@ Este documento establece el mapeo oficial entre las **Fases de Desarrollo** del 
 | **Fase 2** | `2.3` | `0.3.2`–`0.3.4` | Repositorios Exposed y servicios de dominio (Anillo 2). |
 | **Fase 3** | `3.1` | `0.4.0` | Estado distribuido con Valkey (caché, idempotencia atómica `SET NX EX`, Pub/Sub dedicado y rate limit por `userId`) + fallback `InMemory`. |
 | **Fase 3** | `3.2` | `0.5.0` | Delegación de identidad a Rauthy (OIDC/JWKS dual `HMAC256`/`RS256`) y streaming Ktor SSE Zero-Knowledge (`ApiRoutes.ROOM_STREAM`). |
-| **Fase 3** | `3.3` | `0.6.0` | API REST completa Zero-Knowledge y pruebas de integración E2E con Testcontainers (PostgreSQL + Valkey). |
-| **Fase 4** | `4.x` | `0.7.x` → `1.0.0` | Hardening de seguridad y observabilidad, CI/CD de Docker/Dokploy y release `v1.0.0`. |
+| **Fase 3** | `3.3` | `0.6.0` | API REST Core Zero-Knowledge (25 endpoints sobre los 6 servicios de dominio), idempotencia HTTP canónica, rate limiting de 3 niveles e integración Testcontainers `2.0.5` (PostgreSQL 16 + Valkey 8). |
+| **Fase 4** | `4.x` | `0.7.x` → `1.0.0` | Dominio extendido (`Snapshot`, `Reconcile` offline, `Decision Pings`, `Media`, `Checkout` adicional, `Account`, paridad SQLite), hardening de observabilidad, CI/CD de Docker/Dokploy y release `v1.0.0`. |
 
 ---
 

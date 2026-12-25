@@ -11,9 +11,9 @@
    ```bash
    cp .env.example .env
    ```
-2. Levanta PostgreSQL 16, Redis 7 y el servicio Ktor:
+2. Levanta PostgreSQL 17, Valkey 9.2.2 y el servicio Ktor (`compose.yml`):
    ```bash
-   docker compose up --build
+   DOCKER_BUILDKIT=1 docker compose up --build
    ```
 3. Verifica los endpoints de salud:
    ```bash
@@ -25,7 +25,7 @@
    docker compose down -v
    ```
 
-> **Desarrollo local del backend fuera de Docker:** puedes levantar solo las dependencias con `docker compose up -d postgres redis` y ejecutar el backend desde IntelliJ o `./gradlew run` (usando `-PuseLocalCore=true` si tienes `../miscompras-shared-core` clonado localmente).
+> **Desarrollo local del backend fuera de Docker:** puedes levantar solo las dependencias con `docker compose up -d postgres valkey` y ejecutar el backend desde IntelliJ o `./gradlew run` (usando `-PuseLocalCore=true` si tienes `../miscompras-shared-core` clonado localmente).
 
 ---
 
@@ -66,7 +66,7 @@ Configura estas variables en Dokploy -> **Environment Variables** (separadas par
 | `DATABASE_URL` | `jdbc:postgresql://<host>:5432/miscompras_staging` | `jdbc:postgresql://<host>:5432/miscompras_prod` | Usar red interna de Dokploy si Postgres corre en el mismo servidor. |
 | `DATABASE_USER` | `<user_staging>` | `<user_prod>` | Usuario con permisos de migración Flyway. |
 | `DATABASE_PASSWORD` | `<secret_staging>` | `<secret_prod>` | Secreto gestionado en Dokploy. |
-| `REDIS_URL` | `redis://:<pass>@<host>:6379/0` | `redis://:<pass>@<host>:6379/0` | URI compatible con Lettuce. |
+| `REDIS_URI` | `redis://:<pass>@<host>:6379/0` | `redis://:<pass>@<host>:6379/0` | URI compatible con Lettuce (prioritaria sobre `REDIS_URL`). |
 | `JWT_SECRET` | `<secreto-min-32-chars>` | `<secreto-min-32-chars-unico>` | **Nunca** reutilizar entre ambientes. |
 | `JWT_ISSUER` | `https://api-staging.miscompras.app` | `https://api.miscompras.app` | Emisor esperado en tokens JWT. |
 | `JWT_AUDIENCE` | `miscompras-clients-staging` | `miscompras-clients` | Audiencia esperada en tokens JWT. |

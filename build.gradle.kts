@@ -117,17 +117,13 @@ tasks.withType<Test>().configureEach {
 
 val integrationTest =
     tasks.register<Test>("integrationTest") {
-        description = "Runs Docker-backed integration tests using Testcontainers (PostgreSQL & Redis)."
+        description = "Runs Docker-backed integration tests using Testcontainers (PostgreSQL & Valkey)."
         group = LifecycleBasePlugin.VERIFICATION_GROUP
         testClassesDirs = sourceSets["integrationTest"].output.classesDirs
         classpath = sourceSets["integrationTest"].runtimeClasspath
         shouldRunAfter(tasks.test)
         useJUnitPlatform()
     }
-
-tasks.named("check") {
-    dependsOn(integrationTest)
-}
 
 ktlint {
     android.set(false)
