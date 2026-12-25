@@ -6,6 +6,21 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-24
+
+### Added
+- **Fase 2.2 — Seguridad Ktor y JWT:**
+  - Contratos puros reforzados en `:contracts`: `AuthenticatedPrincipalPayload` minimalista Zero-Knowledge (`userId`, `tokenId`, `typ`, `iat`, `exp`, sin PII ni datos de salas), `TokenVerificationResult` con `AppError.Unauthorized` tipado (`token_expired` vs `token_invalid`), `AppError.MethodNotAllowed`, `SecurityConfig`, validaciones fail-fast en `JwtConfig` (`>= 32` bytes, `leewaySeconds` `0..5`), `CorsConfig`, `RateLimitConfig` (`publicBootstrapRequestsPerMinute`, `refillPeriodSeconds`) y `AppConfig`, más suite `ConfigContractsSpec`.
+  - Implementación `DefaultJwtTokenService` (alias `JwtTokenService`) en `infrastructure/security/JwtTokenService.kt` con HMAC-SHA256, `ClockProvider` determinista (`iat`, `nbf`, `exp`), `IdGenerator` para `jti`, claim `typ="access"` y verificación sin fugas internas, enlazada en `di/SecurityModule.kt`.
+  - Plugin modular `HttpSecurity.kt` (`ForwardedHeaders` / `XForwardedHeaders` configurables por ambiente, `DefaultHeaders` con `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` y `Cache-Control: no-store`, y `CORS` estricto sin `anyHost()` en `PRODUCTION` exponiendo `X-Request-Id` y `Retry-After`).
+  - Perfiles reutilizables en `RateLimiting.kt` (`RateLimitNames.PUBLIC_BOOTSTRAP`, `AUTH_STRICT`, `API_AUTHENTICATED` por `userId` con fallback a IP) aplicados sobre `/v1/bootstrap/config` y excluyendo `/health/live` y `/health/ready`.
+  - Suites Kotest `JwtTokenServiceSpec` y `SecurityPluginsSpec` (`testApplication` sin Docker/Postgres) y ampliación de `BootstrapAndHealthRoutesSpec`.
+
+### Changed
+- `Security.kt` (`auth-jwt`) valida `sub`, `jti`, `aud` y `typ == "access"`, construye `AuthenticatedUserPrincipal(userId, tokenId)` y responde `401` usando el envelope JSON uniforme de `AppError`.
+- `StatusPages.kt` cubre exhaustivamente `BackendDomainException`, `SerializationException`/`BadRequestException`/`ContentTransformationException` (`400`), `ExposedSQLException`/`SQLException` (`500` con log estructurado y cero fuga de tablas/columnas/SQL), `Throwable` (`500`) y códigos `401`, `403`, `404`, `405`, `429` (garantizando `Retry-After`) con `requestId`.
+- `Application.kt` instala los plugins en orden seguro (`CallId` -> `CallLogging` -> `ForwardedHeaders` -> `DefaultHeaders` -> `CORS` -> `ContentNegotiation` -> `StatusPages` -> `RateLimit` -> `Authentication` -> `SSE` -> `Routing`).
+
 ## [0.3.0] - 2026-12-24
 
 ### Added

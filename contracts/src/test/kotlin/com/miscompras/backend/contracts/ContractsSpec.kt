@@ -229,14 +229,31 @@ class ContractsSpec :
                     BroadcastChannel.Room("  ")
                 }
 
-                val principal = AuthenticatedPrincipalPayload(subject = "user-1", roomId = "room-42")
+                val principal =
+                    AuthenticatedPrincipalPayload(
+                        userId = "user-1",
+                        tokenId = "jti-1",
+                        issuedAtEpochSeconds = 1_700_000_000L,
+                        expiresAtEpochSeconds = 1_700_003_600L,
+                    )
                 val valid = TokenVerificationResult.Valid(principal)
+                valid.principal.userId shouldBe "user-1"
                 valid.principal.subject shouldBe "user-1"
+                valid.principal.tokenId shouldBe "jti-1"
+                valid.principal.tokenType shouldBe AuthenticatedPrincipalPayload.TOKEN_TYPE_ACCESS
                 TokenVerificationResult.Expired().reason shouldContain "expired"
-                TokenVerificationResult.Invalid().reason shouldContain "malformed"
+                TokenVerificationResult.Expired().error.errorCode shouldBe ApiErrorCode.UNAUTHORIZED
+                TokenVerificationResult.Invalid().reason shouldContain "invalid"
+                TokenVerificationResult.Invalid().error.errorCode shouldBe ApiErrorCode.UNAUTHORIZED
 
                 shouldThrow<IllegalArgumentException> {
-                    AuthenticatedPrincipalPayload(subject = "")
+                    AuthenticatedPrincipalPayload(userId = "", tokenId = "jti-1")
+                }
+                shouldThrow<IllegalArgumentException> {
+                    AuthenticatedPrincipalPayload(userId = "user-1", tokenId = " ")
+                }
+                shouldThrow<IllegalArgumentException> {
+                    AuthenticatedPrincipalPayload(userId = "user-1", tokenId = "jti-1", tokenType = "")
                 }
             }
         }

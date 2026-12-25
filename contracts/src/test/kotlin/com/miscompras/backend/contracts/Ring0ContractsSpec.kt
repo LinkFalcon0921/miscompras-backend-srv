@@ -110,6 +110,11 @@ class Ring0ContractsSpec :
                     it.httpStatus shouldBe 403
                 }
                 AppError.NotFound("missing").httpStatus shouldBe 404
+                AppError.MethodNotAllowed().let {
+                    it.errorCode shouldBe ApiErrorCode.INVALID_PAYLOAD
+                    it.httpStatus shouldBe 405
+                    it.retryable.shouldBeFalse()
+                }
                 AppError.Conflict(ApiErrorCode.CONFLICT_DELETE_WINS, "deleted").httpStatus shouldBe 409
                 AppError.RateLimited().let {
                     it.errorCode shouldBe ApiErrorCode.RATE_LIMIT_EXCEEDED
