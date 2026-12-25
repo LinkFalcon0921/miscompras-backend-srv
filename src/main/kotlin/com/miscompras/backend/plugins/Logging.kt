@@ -1,5 +1,6 @@
 package com.miscompras.backend.plugins
 
+import com.miscompras.core.contracts.ApiHeaders
 import io.ktor.server.application.Application
 import io.ktor.server.application.install
 import io.ktor.server.plugins.callid.CallId
@@ -10,7 +11,7 @@ import io.ktor.server.request.path
 import org.slf4j.event.Level
 import java.util.UUID
 
-const val REQUEST_ID_HEADER = "X-Request-Id"
+const val REQUEST_ID_HEADER = ApiHeaders.REQUEST_ID
 private const val MDC_REQUEST_ID_KEY = "requestId"
 
 fun Application.configureLogging() {

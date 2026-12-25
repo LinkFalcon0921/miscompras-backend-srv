@@ -12,6 +12,8 @@ fun allAppModules(appConfig: AppConfig? = null): List<Module> =
         configModule(appConfig),
         sharedCoreModule,
         databaseModule,
+        repositoryModule,
+        domainModule,
         redisModule,
         securityModule,
     )

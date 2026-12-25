@@ -1,38 +1,19 @@
 package com.miscompras.backend.contracts.validation
 
-import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.common.ValidationResult
-import com.miscompras.backend.contracts.common.ValidationViolation
 import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.FeatureFlagProvider
 import com.miscompras.core.contracts.ApiErrorCode
-import com.miscompras.core.contracts.ApiLimits
 import com.miscompras.core.contracts.domain.EnvelopeValidator
 import com.miscompras.core.contracts.domain.PolicyDecision
 import com.miscompras.core.models.EncryptedEnvelope
+import com.miscompras.core.models.ValidationViolation
 
 /**
  * Generic pure validator contract returning a composable [ValidationResult].
  */
 fun interface ContractValidator<in T> {
     fun validate(input: T): ValidationResult
-}
-
-/**
- * Configurable thresholds for room/card lifecycle validation (loaded from `.properties` / env).
- */
-data class LifecyclePolicyConfig(
-    val restoreCooldownMinMs: Long = ApiLimits.RESTORE_COOLDOWN_MIN_MS,
-    val restoreCooldownMaxMs: Long = ApiLimits.RESTORE_COOLDOWN_MAX_MS,
-) {
-    init {
-        require(restoreCooldownMinMs >= 0L) {
-            "restoreCooldownMinMs must be >= 0, got $restoreCooldownMinMs."
-        }
-        require(restoreCooldownMaxMs >= restoreCooldownMinMs) {
-            "restoreCooldownMaxMs ($restoreCooldownMaxMs) must be >= restoreCooldownMinMs ($restoreCooldownMinMs)."
-        }
-    }
 }
 
 /**
@@ -51,24 +32,6 @@ interface ZeroKnowledgeGuard {
 
     /** Rejects metadata maps containing forbidden plaintext or sensitive keys. */
     fun validateMetadataKeys(metadata: Map<String, String>): ValidationResult
-}
-
-/**
- * Pure validator for soft-delete, restore cooldown, and immutable record lifecycle invariants
- * backed by an injected deterministic [ClockProvider].
- */
-interface LifecyclePolicyValidator {
-    /** Checks whether a soft-deleted entity whose cooldown ends at [restoreCooldownUntilEpochMs] may be restored now. */
-    fun canRestore(
-        isDeleted: Boolean,
-        restoreCooldownUntilEpochMs: Long?,
-    ): PolicyDecision
-
-    /** Rejects any mutation targeting an immutable (closed/archived ephemeral) or deleted room record. */
-    fun canMutateRoom(
-        isImmutableRecord: Boolean,
-        isDeleted: Boolean,
-    ): PolicyDecision
 }
 
 /**
@@ -119,54 +82,4 @@ class StandardZeroKnowledgeGuard(
         val FORBIDDEN_METADATA_KEYS: Set<String> =
             setOf("plaintext", "password", "secret", "private_key", "room_key", "authorization", "jwt", "notes_plain")
     }
-}
-
-/**
- * Pure default implementation of [LifecyclePolicyValidator] using an injected [ClockProvider].
- */
-class StandardLifecyclePolicyValidator(
-    private val clockProvider: ClockProvider,
-    private val config: LifecyclePolicyConfig = LifecyclePolicyConfig(),
-) : LifecyclePolicyValidator {
-    override fun canRestore(
-        isDeleted: Boolean,
-        restoreCooldownUntilEpochMs: Long?,
-    ): PolicyDecision {
-        if (!isDeleted) {
-            return PolicyDecision.Denied(
-                errorCode = ApiErrorCode.INVALID_STATE_TRANSITION,
-                reason = "Entity is not soft-deleted and cannot be restored.",
-            )
-        }
-        val nowMs = clockProvider.nowEpochMillis()
-        if (restoreCooldownUntilEpochMs != null && nowMs < restoreCooldownUntilEpochMs) {
-            return PolicyDecision.Denied(
-                errorCode = ApiErrorCode.RESTORE_COOLDOWN_ACTIVE,
-                reason =
-                    "Restore cooldown active until $restoreCooldownUntilEpochMs " +
-                        "(configured window ${config.restoreCooldownMinMs}..${config.restoreCooldownMaxMs} ms).",
-            )
-        }
-        return PolicyDecision.Allowed
-    }
-
-    override fun canMutateRoom(
-        isImmutableRecord: Boolean,
-        isDeleted: Boolean,
-    ): PolicyDecision =
-        when {
-            isImmutableRecord ->
-                PolicyDecision.Denied(
-                    errorCode = ApiErrorCode.ROOM_IMMUTABLE_RECORD,
-                    reason = "Closed or archived ephemeral room records are immutable.",
-                )
-
-            isDeleted ->
-                PolicyDecision.Denied(
-                    errorCode = ApiErrorCode.ROOM_DELETED_READ_ONLY,
-                    reason = "Soft-deleted rooms are read-only.",
-                )
-
-            else -> PolicyDecision.Allowed
-        }
 }
