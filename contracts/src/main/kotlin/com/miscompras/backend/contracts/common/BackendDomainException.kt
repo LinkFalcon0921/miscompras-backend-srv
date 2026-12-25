@@ -14,6 +14,18 @@ open class BackendDomainException(
     val details: Map<String, String> = emptyMap(),
     cause: Throwable? = null,
 ) : RuntimeException(message, cause) {
+    constructor(
+        error: AppError,
+        cause: Throwable? = null,
+    ) : this(
+        errorCode = error.errorCode,
+        httpStatus = error.httpStatus,
+        message = error.message,
+        retryable = error.retryable,
+        details = error.details,
+        cause = cause,
+    )
+
     init {
         require(httpStatus in 400..599) {
             "BackendDomainException httpStatus must be an HTTP error status (400..599), got $httpStatus."

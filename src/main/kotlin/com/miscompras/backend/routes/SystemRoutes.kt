@@ -3,13 +3,13 @@ package com.miscompras.backend.routes
 import com.miscompras.backend.plugins.AUTH_JWT
 import com.miscompras.backend.plugins.AuthenticatedUserPrincipal
 import com.miscompras.backend.plugins.RateLimitNames
+import com.miscompras.backend.plugins.rateLimit
 import com.miscompras.core.contracts.RoomEvent
 import com.miscompras.core.contracts.RoomEventEnvelope
 import com.miscompras.core.models.createCoreJson
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.auth.authenticate
 import io.ktor.server.auth.principal
-import io.ktor.server.plugins.ratelimit.rateLimit
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
