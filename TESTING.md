@@ -51,6 +51,17 @@ flowchart TB
 | `./gradlew koverVerify` | Verifica que la cobertura de líneas sea **>= 80%**. | No |
 | `./gradlew check` | Ejecuta `ktlintCheck`, `test` y validaciones offline (desacoplado de `integrationTest`). | No |
 
+### Pruebas manuales y automatizadas en Docker Desktop (`0.6.0`)
+1. Copia `.env.example` a `.env` y completa `GPR_USER` / `GPR_KEY` (`read:packages`):
+   ```bash
+   cp .env.example .env
+   ```
+2. Ejecuta las pruebas de integración reales contra **PostgreSQL 16 + Valkey 8** con Docker Desktop abierto:
+   ```bash
+   ./gradlew integrationTest
+   ```
+3. Para levantar el stack completo y ejecutar el recorrido de humo REST + SSE paso a paso, consulta la guía [docs/how-to/LOCAL_DOCKER_DESKTOP_TESTING.md](docs/how-to/LOCAL_DOCKER_DESKTOP_TESTING.md).
+
 ### Desarrollo con `miscompras-shared-core` local
 Si tienes el repositorio `../miscompras-shared-core` en tu máquina, puedes añadir `-PuseLocalCore=true` a cualquier comando:
 ```bash
