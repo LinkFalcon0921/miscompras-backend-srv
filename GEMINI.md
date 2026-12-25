@@ -43,6 +43,27 @@ El backend consume los artefactos de `com.miscompras.core` publicados en GitHub 
 | `:shared-contracts` | Servicios, casos de uso, rutas y tests | Interfaces y contratos de dominio puro. |
 | `:shared-domain` | **ÚNICAMENTE** en `di/SharedCoreModule.kt` (Composition Root de Koin) | Las implementaciones `Default*` de `:shared-domain` se enlazan contra sus interfaces de `:shared-contracts` solo en Koin. Ninguna ruta ni servicio puede importar `:shared-domain` directamente. |
 
+### Regla "Shared-Core First" por Versión (Backend + Mobile vs. Solo Servidor)
+
+En cada nueva versión o iteración que introduzca o modifique contratos, modelos, respuestas HTTP, eventos SSE, códigos de error, headers o políticas puras, se debe aplicar obligatoriamente esta frontera para eliminar redundancia entre Backend y Mobile:
+
+1. **Punto de control previo (Auditoría de Frontera `X → Y`):**
+   - Antes de escribir código en cualquier nueva versión que cree o modifique respuestas HTTP, eventos SSE, enums, códigos de error, headers o políticas puras, presentar una tabla breve de **Auditoría de Frontera Core vs. Backend** confirmando qué va a `miscompras-shared-core` y qué se queda en `backend/:contracts`.
+2. **Frontera estricta dentro de `miscompras-shared-core` (Backend + Mobile):**
+   - `:shared-models`: únicamente entidades/modelos de dominio compartidos, value objects y enums portables KMP (`@Serializable`, solo tipos estándar Kotlin `String`, `Long` epochMs, `Int`, `Boolean`; prohibido `java.util.*` y `java.time.*`).
+   - `:shared-contracts`: todos los DTOs de red (`*Request`, `*Response`, `*Dto`), envelopes/payloads de eventos SSE, paginación por secuencia (`SequencePageRequest`/`SequencePageResult`), valores de `ApiErrorCode` y constantes de protocolo (`ApiHeaders`, `ApiLimits`, `ApiRoutes`).
+   - `:shared-domain`: políticas puras de validación o ciclo de vida que Mobile también necesite evaluar antes de enviar requests (sin I/O ni frameworks).
+3. **Prohibido mover a `miscompras-shared-core` (permanece en `backend/:contracts` o módulo principal):**
+   - Puertos de infraestructura (`*Repository`, `*Service` internos, `TransactionRunner`, `DatabaseProvider`, `CachePort`, `IdempotencyStore`, `RealtimePublisherPort`, `TokenService`, `HealthCheckPort`, `ClockProvider`, `IdGenerator`).
+   - Configuración de servidor (`AppConfig`, `JwtConfig`, `CorsConfig`, `RateLimitConfig`, `BackendFeatureFlag`).
+   - Campos privados o secretos de servidor (`tokenHash`, `jti`, `AuthenticatedPrincipalPayload`, `actorUserId` en comandos internos, mapeos de `SQLException`).
+   - **Excepción operativa:** respuestas de endpoints puramente de infraestructura/observabilidad (`/health/live`, `/health/ready`, métricas internas) que Mobile no consume permanecen en el backend.
+4. **Flujo por versión, Breaking Changes y CI:**
+   - Prohibido duplicar en `backend/:contracts` tipos que pertenezcan a `miscompras-shared-core`.
+   - Definir primero los contratos compartidos nuevos en `miscompras-shared-core` (bump `MINOR` si añade contratos públicos nuevos; `HOTFIX` para ajustes/reglas internos sin nuevos contratos).
+   - Retrocompatibilidad: en `0.x` se permiten ajustes limpios documentados en `CHANGELOG.md`; desde `1.0.0` en adelante, cambios aditivos + `@Deprecated` o `MAJOR` con versión de ruta (`/v2`).
+   - `-PuseLocalCore=true` está permitido únicamente en desarrollo local; **prohibido abrir PR o promover a `develop`/`staging`/`main`** sin que la versión requerida de `com.miscompras.core` resuelva desde GitHub Packages.
+
 ---
 
 ## 4. Versionado Estricto (`MAJOR.MINOR.HOTFIX`) y Changelog
