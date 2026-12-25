@@ -58,7 +58,7 @@ class ValkeyAdaptersIntegrationSpec :
             valkeyContainer.stop()
         }
 
-        describe("Valkey adapters against real valkey/valkey:8-alpine") {
+        describe("Valkey adapters against real valkey/valkey:9.2.2-alpine") {
             it("enforces Lua CAS/CAD ownership semantics in DefaultValkeyIdempotencyStore") {
                 val store = DefaultValkeyIdempotencyStore(clientProvider, keyBuilder, clock)
 

@@ -48,9 +48,9 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.encodeToString
@@ -84,7 +84,7 @@ class PostgresAndE2eRestSseIntegrationSpec :
             postgres.stop()
         }
 
-        describe("End-to-End Ktor BFF on PostgreSQL 16 + Valkey 8") {
+        describe("End-to-End Ktor BFF on PostgreSQL 17 + Valkey 9.2.2") {
             it("passes /health/ready, streams live SSE via Valkey, replays timeline, and handles concurrent mutations") {
                 val appConfig =
                     AppConfig(
@@ -120,7 +120,7 @@ class PostgresAndE2eRestSseIntegrationSpec :
                             ),
                         envelopePolicy = EnvelopePolicyConfig(maxPayloadBytes = 8_192, maxMediaBlobBytes = 1_048_576L),
                         pagination = PaginationLimitsConfig(defaultPageSize = 50, maxPageSize = 100, maxOfflineMutationsBatch = 50),
-                        sse = SseConfig(heartbeatIntervalSeconds = 15L, replayPageLimit = 50),
+                        sse = SseConfig(heartbeatIntervalSeconds = 1L, replayPageLimit = 50),
                         featureFlags =
                             mapOf(
                                 BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey to true,
@@ -201,11 +201,12 @@ class PostgresAndE2eRestSseIntegrationSpec :
                         }
                     redeemRes.status shouldBe HttpStatusCode.OK
 
-                    // 4. Open SSE stream for member, then owner creates a card -> verify live RealtimeEventEnvelope
+                    // 4. Open SSE stream for member, wait for live handshake/heartbeat, then create a card
                     val sseClient = createClient { install(SSE) }
+                    val sseReady = CompletableDeferred<Unit>()
                     val liveEventDeferred =
                         async {
-                            withTimeout(10_000L) {
+                            withTimeout(15_000L) {
                                 var received: RealtimeEventEnvelope? = null
                                 sseClient.sse(
                                     urlString = "/v1/rooms/$roomId/stream",
@@ -213,14 +214,20 @@ class PostgresAndE2eRestSseIntegrationSpec :
                                         header(HttpHeaders.Authorization, "Bearer $memberToken")
                                     },
                                 ) {
-                                    val event = incoming.first { it.event == SseEventNames.TIMELINE_EVENT }
+                                    val event =
+                                        incoming.first { frame ->
+                                            if (frame.event == SseEventNames.HEARTBEAT && !sseReady.isCompleted) {
+                                                sseReady.complete(Unit)
+                                            }
+                                            frame.event == SseEventNames.TIMELINE_EVENT
+                                        }
                                     received = json.decodeFromString<RealtimeEventEnvelope>(requireNotNull(event.data))
                                 }
                                 requireNotNull(received)
                             }
                         }
 
-                    delay(350L)
+                    withTimeout(10_000L) { sseReady.await() }
                     val createCardRes =
                         client.post("/v1/rooms/$roomId/cards") {
                             header(HttpHeaders.Authorization, "Bearer $ownerToken")
