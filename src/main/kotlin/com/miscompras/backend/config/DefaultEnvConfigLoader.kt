@@ -568,8 +568,8 @@ class DefaultEnvConfigLoader(
     }
 
     private companion object {
-        const val DEFAULT_SERVICE_VERSION = "0.5.0"
-        const val DEFAULT_CORE_VERSION = "0.5.0"
+        const val DEFAULT_SERVICE_VERSION = "0.6.0"
+        const val DEFAULT_CORE_VERSION = "0.6.0"
         val VALID_LOG_LEVELS = setOf("TRACE", "DEBUG", "INFO", "WARN", "ERROR")
     }
 }

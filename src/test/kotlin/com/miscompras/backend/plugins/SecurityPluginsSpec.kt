@@ -142,6 +142,16 @@ class SecurityPluginsSpec :
                             )
                         }
                     }
+                    rateLimit(RateLimitNames.API_MUTATIONS) {
+                        post("/protected/mutate") {
+                            call.respond(HttpStatusCode.OK, mapOf("mutated" to "true"))
+                        }
+                    }
+                    rateLimit(RateLimitNames.AUTH_STRICT) {
+                        post("/protected/strict") {
+                            call.respond(HttpStatusCode.OK, mapOf("strict" to "true"))
+                        }
+                    }
                 }
 
                 post("/test/json") {
@@ -331,6 +341,69 @@ class SecurityPluginsSpec :
                     repeat(5) {
                         client.get("/health/live").status shouldBe HttpStatusCode.OK
                     }
+                }
+            }
+
+            it("separates API_AUTHENTICATED, API_MUTATIONS, and AUTH_STRICT buckets and keys AUTH_STRICT by JWT userId") {
+                val clock = MutableClock()
+                val tokenService = JwtTokenService(jwtConfig, clock, fixedId("jti-rl-buckets"))
+                val userAToken = tokenService.generateToken(userId = "user-A")
+                val userBToken = tokenService.generateToken(userId = "user-B")
+
+                testApplication {
+                    application {
+                        installTestSecurityStack(
+                            tokenService = tokenService,
+                            rateLimitConfig =
+                                RateLimitConfig(
+                                    defaultRequestsPerMinute = 3,
+                                    authRequestsPerMinute = 1,
+                                    mutationsRequestsPerMinute = 2,
+                                    publicBootstrapRequestsPerMinute = 2,
+                                    refillPeriodSeconds = 60L,
+                                ),
+                        )
+                    }
+
+                    // AUTH_STRICT (1 rpm) keyed by userId: user-A hits 429 on 2nd call, user-B still allowed on same IP
+                    client
+                        .post("/protected/strict") {
+                            header(HttpHeaders.Authorization, "Bearer $userAToken")
+                        }.status shouldBe HttpStatusCode.OK
+                    client
+                        .post("/protected/strict") {
+                            header(HttpHeaders.Authorization, "Bearer $userAToken")
+                        }.status shouldBe HttpStatusCode.TooManyRequests
+                    client
+                        .post("/protected/strict") {
+                            header(HttpHeaders.Authorization, "Bearer $userBToken")
+                        }.status shouldBe HttpStatusCode.OK
+
+                    // API_MUTATIONS (2 rpm) independent from AUTH_STRICT and API_AUTHENTICATED
+                    client
+                        .post("/protected/mutate") {
+                            header(HttpHeaders.Authorization, "Bearer $userAToken")
+                        }.status shouldBe HttpStatusCode.OK
+                    client
+                        .post("/protected/mutate") {
+                            header(HttpHeaders.Authorization, "Bearer $userAToken")
+                        }.status shouldBe HttpStatusCode.OK
+                    client
+                        .post("/protected/mutate") {
+                            header(HttpHeaders.Authorization, "Bearer $userAToken")
+                        }.status shouldBe HttpStatusCode.TooManyRequests
+
+                    // API_AUTHENTICATED (3 rpm) still has full quota for user-A
+                    repeat(3) {
+                        client
+                            .get("/protected") {
+                                header(HttpHeaders.Authorization, "Bearer $userAToken")
+                            }.status shouldBe HttpStatusCode.OK
+                    }
+                    client
+                        .get("/protected") {
+                            header(HttpHeaders.Authorization, "Bearer $userAToken")
+                        }.status shouldBe HttpStatusCode.TooManyRequests
                 }
             }
         }

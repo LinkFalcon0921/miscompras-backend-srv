@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, staging, main]
+  push:
+    branches: [develop, staging, main]
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  verify:
+    name: Build, Lint, Unit & Integration Tests
+    runs-on: ubuntu-latest
+    env:
+      GPR_USER: ${{ secrets.GPR_USER || github.actor }}
+      GPR_KEY: ${{ secrets.GPR_KEY || secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Offline verification (ktlint, unit tests, contracts coverage, compile)
+        run: ./gradlew ktlintCheck test :contracts:koverVerify compileKotlin --stacktrace
+
+      - name: Docker-backed integration tests (PostgreSQL 16 + Valkey 8)
+        run: ./gradlew integrationTest --stacktrace

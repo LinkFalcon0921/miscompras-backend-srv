@@ -398,8 +398,8 @@ data class AppConfig(
     val featureFlags: Map<String, Boolean> = emptyMap(),
     val versionInfo: VersionInfo =
         VersionInfo(
-            serviceVersion = "0.5.0",
-            coreVersion = "0.5.0",
+            serviceVersion = "0.6.0",
+            coreVersion = "0.6.0",
             environment = environment,
         ),
 ) {

@@ -8,7 +8,7 @@ Este documento define la estrategia de pruebas de `miscompras-backend-srv`. Las 
 
 ```mermaid
 flowchart TB
-    IT["3. Pruebas de Integración (Testcontainers)<br/>PostgreSQL 16 (Flyway + Exposed) y Redis 7 (Lettuce)<br/>src/integrationTest/kotlin"]
+    IT["3. Pruebas de Integración (Testcontainers 2.0.5)<br/>PostgreSQL 16 (Flyway + Exposed) y Valkey 8 (Lettuce)<br/>src/integrationTest/kotlin"]
     HTTP["2. Pruebas de Endpoints Locales (Ktor testApplication)<br/>HTTP/JSON, Auth JWT, RateLimit, CORS, StatusPages, SSE<br/>src/test/kotlin"]
     UNIT["1. Pruebas Unitarias y Grafo DI (Kotest + MockK + Koin verify)<br/>EnvConfigLoader, DefaultJwtTokenService, lógica de dominio<br/>src/test/kotlin"]
 
@@ -33,10 +33,10 @@ flowchart TB
   - `GET /api/v1/system/sse-ping` consumido con `ktor-client-sse` validando la recepción de `RoomEvent.Heartbeat` en `RoomEventEnvelope`.
 
 ### Nivel 3 — Integración con Docker (`src/integrationTest/kotlin`)
-- **Framework:** **Testcontainers** (`postgresql`, `junit-jupiter`, `GenericContainer("redis:7-alpine")`).
+- **Framework:** **Testcontainers `2.0.5`** (`org.testcontainers:testcontainers`, `org.testcontainers:testcontainers-postgresql`, `GenericContainer("valkey/valkey:8-alpine")`).
 - **Alcance:**
-  - PostgreSQL real: inicialización de `DefaultDatabaseFactory`, ejecución de migraciones Flyway (`V1__init_health_check.sql`), consultas con Exposed DSL y `isHealthy()`.
-  - Redis real: `DefaultRedisCacheStore` (`set` con TTL, `get`, expiración, `delete`, `ping`) y Pub/Sub en `DefaultRedisRoomEventBroadcaster`.
+  - Valkey 8 real (`ValkeyAdaptersIntegrationSpec`): scripts Lua CAS/CAD de `DefaultValkeyIdempotencyStore`, ventana atómica `INCR` + `PEXPIRE` en `DefaultValkeyRateLimitStore`, `DefaultValkeyCacheStore` y Pub/Sub fan-out en `DefaultValkeyRoomEventBroadcaster`.
+  - PostgreSQL 16 + Valkey 8 E2E (`PostgresAndE2eRestSseIntegrationSpec`): `/health/ready`, flujo completo REST → Valkey Pub/Sub → SSE, replay por `GET /v1/rooms/{roomId}/timeline` y concurrencia real sobre `rooms.current_sequence`.
 
 ---
 
@@ -49,7 +49,7 @@ flowchart TB
 | `./gradlew test` | Ejecuta pruebas unitarias y de endpoints locales (`src/test/kotlin`). | No |
 | `./gradlew integrationTest` | Ejecuta pruebas de integración con Testcontainers (`src/integrationTest/kotlin`). | Sí |
 | `./gradlew koverVerify` | Verifica que la cobertura de líneas sea **>= 80%**. | No |
-| `./gradlew check` | Ejecuta `ktlintCheck`, `test`, `integrationTest` y validaciones configuradas. | Sí |
+| `./gradlew check` | Ejecuta `ktlintCheck`, `test` y validaciones offline (desacoplado de `integrationTest`). | No |
 
 ### Desarrollo con `miscompras-shared-core` local
 Si tienes el repositorio `../miscompras-shared-core` en tu máquina, puedes añadir `-PuseLocalCore=true` a cualquier comando:

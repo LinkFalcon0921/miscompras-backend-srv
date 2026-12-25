@@ -17,15 +17,15 @@ services:
       retries: 10
 
   redis:
-    image: redis:7-alpine
-    container_name: miscompras-redis
-    command: ["redis-server", "--appendonly", "yes"]
+    image: valkey/valkey:8-alpine
+    container_name: miscompras-valkey
+    command: ["valkey-server", "--appendonly", "yes"]
     ports:
       - "6379:6379"
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "valkey-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -35,7 +35,7 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        GPR_OWNER: ${GPR_OWNER:-flintcore}
+        GPR_OWNER: ${GPR_OWNER:-linkfalcon0921}
         GPR_USER: ${GPR_USER:?GPR_USER is required for GitHub Packages}
         GPR_KEY: ${GPR_KEY:?GPR_KEY is required for GitHub Packages}
     container_name: miscompras-backend-srv
@@ -51,6 +51,7 @@ services:
       DATABASE_URL: jdbc:postgresql://postgres:5432/miscompras
       DATABASE_USER: ${DATABASE_USER:-miscompras}
       DATABASE_PASSWORD: ${DATABASE_PASSWORD:-miscompras_local_pass}
+      REDIS_ENABLED: ${REDIS_ENABLED:-true}
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET: ${JWT_SECRET:-change-me-local-development-secret-min-32-chars}
       JWT_ISSUER: ${JWT_ISSUER:-http://localhost:8080}

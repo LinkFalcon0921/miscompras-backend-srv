@@ -6,6 +6,24 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-25
+
+### Added
+- **Fase 3.3 — API REST Core Zero-Knowledge (25 endpoints), Idempotencia HTTP Canónica, Rate Limiting de 3 Niveles e Integración Testcontainers `2.0.5`:**
+  - Actualizado `miscompras-core = "0.6.0"` en `gradle/libs.versions.toml` consumiendo todos los DTOs REST, rutas (`ApiRoutes.*`), headers (`ApiHeaders.*`), query params (`ApiQueryParams.*`) y códigos de error (`ApiErrorCode.*`) directamente desde GitHub Packages.
+  - **Idempotencia HTTP canónica (`routes/IdempotencyRouteSupport.kt`):** exige `ApiHeaders.IDEMPOTENCY_KEY` (`<= 128` chars sin caracteres de control → `422`), acota el tamaño de lectura del cuerpo (`envelopePolicy.maxPayloadBytes` + margen JSON → `413`), deserializa con `createCoreJson()` antes de tocar Valkey (`400 INVALID_PAYLOAD`), calcula `routeKey` y `requestHash` (SHA-256) sobre `método HTTP + path concreto resuelto + query string ordenada lexicográficamente + rawRequestBody`, soporta `200`/`201` JSON y `204 No Content`, y agrega `ApiHeaders.IDEMPOTENCY_REPLAYED = "true"` en replays (expuesto también en CORS en `HttpSecurity.kt`).
+  - **6 módulos de rutas REST delgadas (25 endpoints) + mappers Zero-Knowledge (`routes/mappers/DomainDtoMappers.kt`):**
+    - `RoomRoutes.kt` (6), `MemberRoutes.kt` (4), `InviteRoutes.kt` (4, con TTL corto de `90s` en `POST /v1/rooms/{roomId}/invites` para no retener `rawToken` 24h en Valkey), `CardRoutes.kt` (6), `TimelineRoutes.kt` (1, validando `afterSequence` y `limit` contra `PaginationLimitsConfig` → `422`), `SettlementRoutes.kt` (4, validando `paymentStatus` → `422`), registrados en `Application.kt` sin exponer `tokenHash` ni `encryptedMemberKey`.
+  - **Rate Limiting distribuido en 3 perfiles (`RateLimiting.kt`):** `API_AUTHENTICATED` (`120 rpm`, `GET` + SSE), `API_MUTATIONS` (`60 rpm`, `POST`/`PATCH`/`DELETE`) y `AUTH_STRICT` (`20 rpm`, `POST /v1/invites/redeem` por `userId` con fallback a IP).
+  - **Suite de rutas y unidad (`src/test/kotlin`):** `RestApiRoutesSpec` (flujo E2E de los 25 endpoints, idempotencia real, conflicto `DELETE` por query `expectedVersion`, `4xx` release, anti-IDOR y no-fuga de secretos), `SqlExceptionMapperSpec`, ampliación de `IdempotencyCoordinatorSpec` y `SecurityPluginsSpec`.
+  - **Suite de integración real con Testcontainers `2.0.5` (`src/integrationTest/kotlin`):** `IntegrationContainersSupport`, `ValkeyAdaptersIntegrationSpec` (`valkey/valkey:8-alpine` validando Lua CAS/CAD, `INCR`+`PEXPIRE`, caché y Pub/Sub) y `PostgresAndE2eRestSseIntegrationSpec` (`postgres:16-alpine` + `valkey/valkey:8-alpine` validando `/health/ready`, flujo E2E REST → Pub/Sub → SSE, timeline replay y mutaciones concurrentes sobre `rooms.current_sequence`).
+  - Workflow de CI `.github/workflows/ci.yml` en `ubuntu-latest` ejecutando verificación offline y luego `./gradlew integrationTest` con Docker.
+
+### Changed
+- **Política de idempotencia en `DefaultIdempotencyCoordinator.kt`:** solo persiste respuestas `2xx` en `COMPLETED`; ante cualquier `4xx`, `5xx`, excepción inesperada o cancelación de corrutina ejecuta `release(...)` dentro de `withContext(NonCancellable) { runCatching { ... } }`; añadido `completedTtlSecondsOverride: Long? = null` en `IdempotencyCoordinator.execute(...)`.
+- **Concurrencia dual PostgreSQL + SQLite/Turso:** `DefaultDatabaseFactory.kt` (PostgreSQL) actualizado a `TRANSACTION_READ_COMMITTED` (conservando `WAL` + `busy_timeout` en SQLite/Turso) y `SqlExceptionMapper.kt` mapeando contención de PostgreSQL (`40001`, `40P01`) y SQLite (`5`, `6`, `517`, `SQLITE_BUSY`/`SQLITE_LOCKED`/`database is locked`) a `503 SERVICE_UNAVAILABLE` (`retryable = true`).
+- Corregidas coordenadas de Testcontainers `2.0.5` en `gradle/libs.versions.toml` (`org.testcontainers:testcontainers-postgresql`, `org.testcontainers:testcontainers-junit-jupiter`), desacoplado `./gradlew check` (100% offline) de `./gradlew integrationTest` en `build.gradle.kts`, alineado `docker-compose.yml` a `valkey/valkey:8-alpine` + `GPR_OWNER=linkfalcon0921` y actualizados `DEFAULT_SERVICE_VERSION` / `DEFAULT_CORE_VERSION` a `"0.6.0"`.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added
