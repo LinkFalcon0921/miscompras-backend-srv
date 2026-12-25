@@ -1,0 +1,36 @@
+# Roadmap y Versionado Oficial (`miscompras-backend-srv`)
+
+Este documento establece el mapeo oficial entre las **Fases de Desarrollo** del servicio `miscompras-backend-srv` y su versión semántica estricta `MAJOR.MINOR.HOTFIX` en `gradle.properties` y `CHANGELOG.md`.
+
+---
+
+## Regla de Versionado por Fases
+
+- **Fuente única de verdad:** `version=<MAJOR>.<MINOR>.<HOTFIX>` en [`gradle.properties`](../gradle.properties).
+- **Incremento por fase mayor:** cada fase mayor incrementa **`MINOR`** (`0.X.0`).
+- **Incremento por subfase o parche:** cada subfase o corrección dentro de la fase incrementa **`HOTFIX`** (`0.X.Y`).
+- **Release de producción:** la culminación de la Fase 4 promueve a **`1.0.0`** (`v1.0.0`).
+- **Sin sufijos `-SNAPSHOT`** en ramas protegidas (`develop`, `staging`, `main`), conforme a [`GEMINI.md`](../GEMINI.md).
+
+---
+
+## Tabla Oficial de Fases ↔ Versiones
+
+| Fase | Subfase | Versión | Alcance principal |
+| :--- | :--- | :--- | :--- |
+| **Fase 0** | `0.x` | `0.1.x` | Cimientos del proyecto, catálogo de dependencias, plugins `build-logic` y gobernanza Git/CI. |
+| **Fase 1** | `1.x` | `0.2.x` | Arquitectura hexagonal, submódulo puro `:contracts` (Anillos 0, 1 y 2), persistencia dual Turso/PostgreSQL (`V1`) y endpoint `/v1/bootstrap/config`. |
+| **Fase 2** | `2.1` | `0.3.0` | Esquema SQL `V2` dual (SQLite/Turso + PostgreSQL) normalizado en 3NF/BCNF con FKs compuestas anti-IDOR y tablas Exposed `1.6.2`. |
+| **Fase 2** | `2.2` | `0.3.1` | Seguridad Ktor: JWT, `TokenService`, CORS, Rate Limiting y `StatusPages`. |
+| **Fase 2** | `2.3` | `0.3.2` | Repositorios Exposed y servicios de dominio (Anillo 2). |
+| **Fase 3** | `3.x` | `0.4.x` | Caché Redis/Lettuce (incluyendo idempotencia HTTP con TTL), SSE en tiempo real, rutas REST y pruebas de integración. |
+| **Fase 4** | `4.x` | `0.5.x` → `1.0.0` | Hardening de seguridad y observabilidad, CI/CD de Docker/Dokploy y release `v1.0.0`. |
+
+---
+
+## Referencias
+
+- [`GEMINI.md`](../GEMINI.md) — Estatuto normativo de agentes y arquitectura.
+- [`CHANGELOG.md`](../CHANGELOG.md) — Historial detallado de cambios por versión.
+- [`docs/BRANCHING_AND_RELEASES.md`](BRANCHING_AND_RELEASES.md) — Flujo de ramas y etiquetado automático.
+- [`docs/adr/ADR-001-dual-database-turso-postgres.md`](adr/ADR-001-dual-database-turso-postgres.md) — Estrategia de base de datos dual Turso/PostgreSQL.

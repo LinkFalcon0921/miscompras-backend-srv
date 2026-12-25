@@ -1,5 +1,6 @@
 package com.miscompras.backend.contracts.persistence
 
+import com.miscompras.backend.contracts.config.DatabaseEngine
 import com.miscompras.backend.contracts.health.HealthCheckable
 
 /**
@@ -21,6 +22,22 @@ interface DatabaseLifecycle :
     fun init(): MigrationReport
 
     fun isInitialized(): Boolean
+}
+
+/**
+ * Dual-engine database provider port extending [DatabaseLifecycle] with explicit [DatabaseEngine]
+ * identification (Turso/libSQL vs PostgreSQL) per ADR-001.
+ */
+interface DatabaseProvider : DatabaseLifecycle {
+    val engine: DatabaseEngine
+}
+
+/**
+ * Segregated port responsible for executing engine-specific schema migrations
+ * (`classpath:db/migration/sqlite` vs `classpath:db/migration/postgresql`).
+ */
+interface MigrationRunner {
+    fun migrate(engine: DatabaseEngine): MigrationReport
 }
 
 /**

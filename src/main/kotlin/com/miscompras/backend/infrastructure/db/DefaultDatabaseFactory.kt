@@ -1,9 +1,10 @@
 package com.miscompras.backend.infrastructure.db
 
+import com.miscompras.backend.contracts.config.DatabaseEngine
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
 import com.miscompras.backend.contracts.health.ComponentHealth
 import com.miscompras.backend.contracts.health.HealthStatus
-import com.miscompras.backend.contracts.persistence.DatabaseLifecycle
+import com.miscompras.backend.contracts.persistence.DatabaseProvider
 import com.miscompras.backend.contracts.persistence.MigrationReport
 import com.miscompras.backend.contracts.persistence.TransactionIsolation
 import com.miscompras.backend.contracts.persistence.TransactionMode
@@ -14,7 +15,6 @@ import com.zaxxer.hikari.HikariDataSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import org.flywaydb.core.Flyway
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -24,13 +24,14 @@ import kotlin.time.measureTimedValue
 
 class DefaultDatabaseFactory(
     private val config: DatabaseEngineConfig.Postgres,
-) : DatabaseLifecycle,
+) : DatabaseProvider,
     TransactionRunner {
     private val logger = LoggerFactory.getLogger(DefaultDatabaseFactory::class.java)
     private var dataSource: HikariDataSource? = null
     private var database: Database? = null
     private var lastReport: MigrationReport? = null
 
+    override val engine: DatabaseEngine = config.engine
     override val componentName: String = config.engineName
 
     override fun init(): MigrationReport {
@@ -52,24 +53,8 @@ class DefaultDatabaseFactory(
         val ds = HikariDataSource(hikariConfig)
         dataSource = ds
 
-        logger.info("Running Flyway database migrations...")
-        val migrationResult =
-            Flyway
-                .configure()
-                .dataSource(ds)
-                .locations("classpath:db/migration")
-                .baselineOnMigrate(true)
-                .load()
-                .migrate()
-        logger.info("Flyway migrations completed. Applied: {}", migrationResult.migrationsExecuted)
-
+        val report = DefaultFlywayMigrationRunner(ds).migrate(engine)
         database = Database.connect(ds)
-        val report =
-            MigrationReport(
-                engine = config.engineName,
-                migrationsApplied = migrationResult.migrationsExecuted,
-                currentSchemaVersion = migrationResult.targetSchemaVersion,
-            )
         lastReport = report
         return report
     }
