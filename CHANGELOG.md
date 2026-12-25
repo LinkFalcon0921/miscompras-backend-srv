@@ -6,6 +6,11 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-25
+
+### Changed
+- Actualizado `actions/checkout` de `v4` a `v7.0.1` en todos los workflows de GitHub Actions (`.github/workflows/`).
+
 ## [0.3.3] - 2026-12-25
 
 ### Changed
