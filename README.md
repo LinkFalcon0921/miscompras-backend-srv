@@ -8,6 +8,7 @@ Backend oficial de **MisCompras** construido en **Kotlin 2.5.0**, **Java 21** y 
 - [ARCHITECTURE.md](ARCHITECTURE.md): capas del servicio, integración con `miscompras-shared-core`, Exposed + Flyway + HikariCP, Lettuce Redis y `StatusPages`.
 - [DEPLOYMENT.md](DEPLOYMENT.md): ejecución local con `docker-compose.yml` y guía paso a paso para Dokploy.
 - [TESTING.md](TESTING.md): estrategia de pruebas (Kotest, MockK, `testApplication`, Koin `verify()`, Testcontainers) y comandos Gradle.
+- [docs/ROADMAP_AND_VERSIONING.md](docs/ROADMAP_AND_VERSIONING.md): mapeo oficial de Fases ↔ Versiones (`0.1.x` a `1.0.0`) y regla de incremento `MAJOR.MINOR.HOTFIX`.
 - [docs/BUILD_AND_PLUGIN_PHASES.md](docs/BUILD_AND_PLUGIN_PHASES.md): evolución por fases (0.1–0.3) del stack, acceso a GitHub Packages, `build-logic` y jerarquía DSL de `miscompras-shared-core`.
 - [docs/BRANCHING_AND_RELEASES.md](docs/BRANCHING_AND_RELEASES.md): gobernanza de ramas (`feature/* -> develop -> staging -> main`), versionado `MAJOR.MINOR.HOTFIX`, workflows y etiquetado automático `vX.Y.Z`.
 - [contracts/README.md](contracts/README.md): estatuto normativo, catálogo y reglas estrictas del submódulo puro `:contracts`.

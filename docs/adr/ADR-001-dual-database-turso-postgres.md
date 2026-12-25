@@ -1,6 +1,6 @@
 # ADR-001: Estrategia de Base de Datos Dual — Turso (libSQL vía Exposed JDBC) en Dev/QA/Staging y PostgreSQL en Producción
 
-- **Estado:** Propuesto (Fase 1A — pendiente de aprobación antes de modificar dependencias)
+- **Estado:** Aprobado e implementado (Fase 1.3 / Fase 2.1)
 - **Fecha:** 2026-12-23
 - **Contexto del proyecto:** `miscompras-backend-srv` (Kotlin `2.5.0`, Java `21`, Ktor `3.6.3` CIO, Exposed `1.6.2`, HikariCP `7.1.0`, Flyway `13.15.0`)
 
@@ -109,3 +109,24 @@ Riesgo clave:
 ### Trade-offs / Costos asumidos
 - **Doble mantenimiento de scripts Flyway** (`db/migration/sqlite` y `db/migration/postgresql`), mitigado con convenciones de tipos portables y pruebas automáticas sobre ambos motores.
 - **Restricción intencional de DDL:** no se utilizarán features exclusivas de PostgreSQL (JSONB queries, triggers complejos, tipos nativos) en tablas compartidas, lo cual además refuerza la frontera Zero-Knowledge E2EE.
+
+---
+
+## 6. Reglas de Seguridad SQL, Anti-Inyección y Normalización 3NF/BCNF (Fase 2.1)
+
+### 6.1 Anti-Inyección SQL Estricta
+- Toda consulta, inserción, actualización y borrado en **Exposed `1.6.2`** debe usar exclusivamente el **DSL tipado** (`Table`, `selectAll().where { ... }`, `insert { ... }`, `update { ... }`), el cual compila siempre a `PreparedStatement` parametrizado.
+- **Prohibido** ejecutar `exec(...)` con interpolación de strings (`$var`) o concatenación SQL en repositorios o servicios de negocio.
+- Cualquier ordenamiento o filtro dinámico futuro deberá resolverse mediante **enums o allowlists** declarados en `:contracts` mapeados explícitamente a columnas Exposed.
+- **Cero exposición de errores SQL:** `StatusPages` captura toda `Throwable` (incluyendo `SQLException` / `ExposedSQLException`) y responde únicamente con `ApiErrorCode.INTERNAL_ERROR` genérico y `requestId`, sin filtrar nombres de tablas, columnas ni constraints al cliente HTTP.
+
+### 6.2 Normalización 3NF/BCNF y FKs Compuestas Anti-IDOR
+- **FKs compuestas anti-IDOR:** Las tablas `cards(room_id, created_by_user_id)`, `room_invites(room_id, created_by_user_id)`, `timeline_events(room_id, actor_user_id)` y `settlements(room_id, payer_user_id)` / `(room_id, payee_user_id)` referencian la clave primaria compuesta `room_members(room_id, user_id)` con `ON DELETE RESTRICT`. Esto garantiza a nivel de motor de base de datos que ningún registro pueda asociarse a un usuario que no pertenezca a la sala.
+- **Política `ON DELETE RESTRICT` global:** Todas las llaves foráneas en `V2` usan `ON DELETE RESTRICT` para blindar el modelo de borrado lógico (`deleted_at_epoch_ms` + `restore_cooldown_until_epoch_ms`) contra eliminaciones físicas en cascada accidentales.
+- **Separación de conceptos (`room_members.payment_status` vs `settlements.payment_status`):**
+  - `room_members.payment_status` (y `payment_proof_blob_id`) modela el estado de pago individual del miembro dentro de la sala (`MemberRepository.updatePaymentStatus`).
+  - `settlements.payment_status` modela el estado de una liquidación bilateral específica entre `payer_user_id` y `payee_user_id` (`SettlementRepository`).
+  - Al modelar hechos de dominio distintos, no existe duplicación transitiva ni anomalía de actualización.
+- **Decisión sobre `rooms.current_sequence`:** Se mantiene `current_sequence BIGINT NOT NULL DEFAULT 0` directamente en `rooms` para simplificar las consultas de resumen de sala y la sincronización inicial (`SequencePageRequest`) en `V2` sin añadir una tabla extra. Si en el futuro se detecta contención de locks sobre `rooms` en PostgreSQL de alta concurrencia, podrá extraerse a `room_sequences(room_id PK/FK, last_sequence)` en una migración posterior sin romper `:contracts`.
+- **Invariantes `CHECK` portables (SQLite + PostgreSQL):** Se imponen `CHECK` numéricos/relacionales portables (`version >= 1`, `current_sequence >= 0`, `envelope_byte_size > 0`, `payer_user_id <> payee_user_id`, `max_uses > 0 AND current_uses >= 0 AND current_uses <= max_uses`, `expires_at_epoch_ms > created_at_epoch_ms`) evitando `CHECK` rígidos sobre valores de enums `VARCHAR` para permitir evolución de `com.miscompras.core` sin recrear tablas en SQLite/Turso.
+- **Cero listas serializadas ni atributos redundantes de usuario:** Toda información sensible de usuario viaja exclusivamente en columnas opacas `encrypted_*` / `encrypted_envelope` (`TEXT`) bajo frontera Zero-Knowledge E2EE.

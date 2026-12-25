@@ -6,6 +6,15 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
+### Added
+- **Fase 2.1 (Esquema SQL `V2` Dual Normalizado 3NF/BCNF y Tablas Exposed `1.6.2`):**
+  - Documentación oficial de mapeo Fases ↔ Versiones en `docs/ROADMAP_AND_VERSIONING.md` (enlazada en `README.md`) y ampliación de `docs/adr/ADR-001-dual-database-turso-postgres.md` con reglas anti-inyección SQL (DSL tipado de Exposed `1.6.2`, cero interpolación) y normalización 3NF/BCNF.
+  - Migraciones Flyway duales `V2__init_domain_schema.sql` para `sqlite` (Turso/SQLite) y `postgresql` con 6 tablas Zero-Knowledge (`rooms`, `room_members`, `room_invites`, `cards`, `timeline_events`, `settlements`), `ON DELETE RESTRICT` global, Foreign Keys compuestas anti-IDOR hacia `room_members(room_id, user_id)`, índices de consulta frecuentes e invariantes `CHECK` numéricos/relacionales portables.
+  - Tablas Exposed DSL `1.6.2` (`RoomsTable`, `RoomMembersTable`, `RoomInvitesTable`, `CardsTable`, `TimelineEventsTable`, `SettlementsTable`) en `infrastructure/db/tables/`, manteniendo `:contracts` 100% libre de Exposed.
+  - Suite Kotest real `DomainSchemaMigrationSpec` sobre SQLite/Turso verificando migración `V1 -> V2`, `PRAGMA foreign_keys=1`, FKs simples y compuestas anti-IDOR, borrado lógico con cooldown, `ON DELETE RESTRICT`, unicidad de `token_hash`, persistencia opaca de `encrypted_envelope` e invariantes `CHECK`.
+
 ## [0.2.4] - 2026-12-24
 
 ### Added
