@@ -6,6 +6,19 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-25
+
+### Changed
+- **Empaquetado Docker Multi-Stage con BuildKit y `installDist` en capas (`Dockerfile`, `.dockerignore`):**
+  - Reemplazado el empaquetado monolítico por un `Dockerfile` (`# syntax=docker/dockerfile:1.7`) de 2 etapas con BuildKit cache mounts (`/root/.gradle/caches` y `/root/.gradle/wrapper`) y separación de capas `/dist/libs-deps/` (dependencias estables) y `/dist/libs-app/` (`contracts` + `miscompras-backend-srv`, ~1.07 MB), ejecutando `java` como PID 1 con usuario no-root `appuser` (UID `10001`) y `JAVA_OPTS` optimizado para `< 150 MB RAM`.
+  - `.dockerignore` ampliado excluyendo tests, docs, `proposals/`, `compose.yml` y `deploy/` para no invalidar la caché de imagen.
+- **Estándar moderno `compose.yml` (Compose Specification sin `version:`):**
+  - Renombrado `docker-compose.yml` → `compose.yml` con `name: miscompras`, red bridge auto-creable fija `miscompras-net`, volúmenes con nombre fijo (`miscompras-postgres-data` y `miscompras-valkey-data`), `postgres:16-alpine`, `valkey/valkey:8-alpine`, `REDIS_URI` y `JAVA_OPTS` configurables.
+
+### Added
+- Plantilla completa [`.env.example`](.env.example) sincronizada 1:1 con `DefaultEnvConfigLoader.kt`, `FeatureFlagContracts.kt` y `compose.yml`.
+- Guía operativa lineal paso a paso [`docs/how-to/LOCAL_DOCKER_DESKTOP_TESTING.md`](docs/how-to/LOCAL_DOCKER_DESKTOP_TESTING.md) (Modo A/B en Docker Desktop, generación de JWT `HMAC256`, smoke test `curl` REST + SSE, catálogo de los 25 endpoints y troubleshooting), enlazada desde `README.md` y `TESTING.md`.
+
 ## [0.6.0] - 2026-12-25
 
 ### Added
@@ -22,7 +35,7 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 ### Changed
 - **Política de idempotencia en `DefaultIdempotencyCoordinator.kt`:** solo persiste respuestas `2xx` en `COMPLETED`; ante cualquier `4xx`, `5xx`, excepción inesperada o cancelación de corrutina ejecuta `release(...)` dentro de `withContext(NonCancellable) { runCatching { ... } }`; añadido `completedTtlSecondsOverride: Long? = null` en `IdempotencyCoordinator.execute(...)`.
 - **Concurrencia dual PostgreSQL + SQLite/Turso:** `DefaultDatabaseFactory.kt` (PostgreSQL) actualizado a `TRANSACTION_READ_COMMITTED` (conservando `WAL` + `busy_timeout` en SQLite/Turso) y `SqlExceptionMapper.kt` mapeando contención de PostgreSQL (`40001`, `40P01`) y SQLite (`5`, `6`, `517`, `SQLITE_BUSY`/`SQLITE_LOCKED`/`database is locked`) a `503 SERVICE_UNAVAILABLE` (`retryable = true`).
-- Corregidas coordenadas de Testcontainers `2.0.5` en `gradle/libs.versions.toml` (`org.testcontainers:testcontainers-postgresql`, `org.testcontainers:testcontainers-junit-jupiter`), desacoplado `./gradlew check` (100% offline) de `./gradlew integrationTest` en `build.gradle.kts`, alineado `docker-compose.yml` a `valkey/valkey:8-alpine` + `GPR_OWNER=linkfalcon0921` y actualizados `DEFAULT_SERVICE_VERSION` / `DEFAULT_CORE_VERSION` a `"0.6.0"`.
+- Corregidas coordenadas de Testcontainers `2.0.5` en `gradle/libs.versions.toml` (`org.testcontainers:testcontainers-postgresql`, `org.testcontainers:testcontainers-junit-jupiter`), desacoplado `./gradlew check` (100% offline) de `./gradlew integrationTest` en `build.gradle.kts`, alineado `compose.yml` a `valkey/valkey:8-alpine` + `GPR_OWNER=linkfalcon0921` y actualizados `DEFAULT_SERVICE_VERSION` / `DEFAULT_CORE_VERSION` a `"0.6.0"`.
 
 ## [0.5.0] - 2026-12-25
 
@@ -197,4 +210,4 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
   - Infraestructura de persistencia y caché: `DatabaseFactory` / `DefaultDatabaseFactory` (HikariCP + Flyway + Exposed + `V1__init_health_check.sql`) y `CacheStore` / `DefaultRedisCacheStore` (Lettuce).
   - Rutas de infraestructura: `/health/live`, `/health/ready`, `/api/v1/system/ping` y `/api/v1/system/sse-ping`.
 - Configuración de logging con Logback + Logstash encoder (texto en `local`, JSON estructurado en `staging`/`production`).
-- Infraestructura de contenedores y CI/CD: `Dockerfile` multi-etapa, `.dockerignore`, `docker-compose.yml` y workflows de GitHub Actions (`auto-pr-to-develop`, `promote-to-staging`, `promote-to-master`, `ci`, `prepare-release-tag`, `auto-tag-on-merge`, `.github/release.yml`).
+- Infraestructura de contenedores y CI/CD: `Dockerfile` multi-etapa, `.dockerignore`, `compose.yml` y workflows de GitHub Actions (`auto-pr-to-develop`, `promote-to-staging`, `promote-to-master`, `ci`, `prepare-release-tag`, `auto-tag-on-merge`, `.github/release.yml`).
