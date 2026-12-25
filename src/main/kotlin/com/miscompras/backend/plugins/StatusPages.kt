@@ -1,5 +1,6 @@
 package com.miscompras.backend.plugins
 
+import com.miscompras.backend.contracts.common.AppError
 import com.miscompras.backend.contracts.common.BackendDomainException
 import com.miscompras.core.contracts.ApiErrorCode
 import com.miscompras.core.contracts.ApiErrorResponse
@@ -31,27 +32,15 @@ fun Application.configureStatusPages() {
         }
 
         exception<SerializationException> { call, _ ->
-            call.respondError(
-                status = HttpStatusCode.BadRequest,
-                code = ApiErrorCode.INVALID_STATE_TRANSITION,
-                message = "Malformed JSON payload.",
-            )
+            call.respondAppError(AppError.InvalidPayload("Malformed JSON payload."))
         }
 
         exception<BadRequestException> { call, _ ->
-            call.respondError(
-                status = HttpStatusCode.BadRequest,
-                code = ApiErrorCode.INVALID_STATE_TRANSITION,
-                message = "Invalid request parameters or body.",
-            )
+            call.respondAppError(AppError.InvalidPayload("Invalid request parameters or body."))
         }
 
         exception<ContentTransformationException> { call, _ ->
-            call.respondError(
-                status = HttpStatusCode.BadRequest,
-                code = ApiErrorCode.INVALID_STATE_TRANSITION,
-                message = "Unable to deserialize request body.",
-            )
+            call.respondAppError(AppError.InvalidPayload("Unable to deserialize request body."))
         }
 
         exception<Throwable> { call, cause ->
@@ -64,29 +53,16 @@ fun Application.configureStatusPages() {
             )
         }
 
-        status(HttpStatusCode.Unauthorized) { call, status ->
-            call.respondError(
-                status = status,
-                code = ApiErrorCode.UNAUTHORIZED,
-                message = "Authentication is required or token is invalid.",
-            )
+        status(HttpStatusCode.Unauthorized) { call, _ ->
+            call.respondAppError(AppError.Unauthorized())
         }
 
-        status(HttpStatusCode.Forbidden) { call, status ->
-            call.respondError(
-                status = status,
-                code = ApiErrorCode.FORBIDDEN_NOT_OWNER,
-                message = "You do not have permission to access this resource.",
-            )
+        status(HttpStatusCode.Forbidden) { call, _ ->
+            call.respondAppError(AppError.Forbidden())
         }
 
-        status(HttpStatusCode.TooManyRequests) { call, status ->
-            call.respondError(
-                status = status,
-                code = ApiErrorCode.QUOTA_LIMIT_REACHED,
-                message = "Too many requests. Please retry later.",
-                retryable = true,
-            )
+        status(HttpStatusCode.TooManyRequests) { call, _ ->
+            call.respondAppError(AppError.RateLimited())
         }
 
         status(HttpStatusCode.InternalServerError) { call, status ->
@@ -98,6 +74,13 @@ fun Application.configureStatusPages() {
             )
         }
     }
+}
+
+private suspend fun ApplicationCall.respondAppError(error: AppError) {
+    respond(
+        status = HttpStatusCode.fromValue(error.httpStatus),
+        message = error.toApiErrorResponse(requestId = callId),
+    )
 }
 
 private suspend fun ApplicationCall.respondError(

@@ -19,7 +19,8 @@ kotlin {
 }
 
 miscomprasCore {
-    // Nivel 1 (opcional): si se deja vacío o comentado, cae a Nivel 2 (core.version / CORE_VERSION)
+    // Nivel 1 (opcional): si se deja vacío o comentado,
+    // cae a Nivel 2 (core.version / CORE_VERSION) en gradle.properties
     // y luego a Nivel 3 (miscompras-core en gradle/libs.versions.toml).
     // coreVersion.set("0.1.0")
 }
@@ -84,6 +85,7 @@ dependencies {
 
     implementation(libs.hikaricp)
     implementation(libs.postgresql)
+    implementation(libs.sqlite.jdbc)
     implementation(libs.bundles.flyway)
 
     // Redis (Lettuce + Netty BOM + Reactive Coroutines)
