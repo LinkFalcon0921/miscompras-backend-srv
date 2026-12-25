@@ -8,6 +8,7 @@ import com.auth0.jwt.exceptions.TokenExpiredException
 import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.common.IdGenerator
 import com.miscompras.backend.contracts.config.JwtConfig
+import com.miscompras.backend.contracts.config.JwtMode
 import com.miscompras.backend.contracts.security.AuthenticatedPrincipalPayload
 import com.miscompras.backend.contracts.security.TokenService
 import com.miscompras.backend.contracts.security.TokenVerificationResult
@@ -54,6 +55,9 @@ class DefaultJwtTokenService(
                 .acceptLeeway(config.leewaySeconds) as JWTVerifier.BaseVerification
         jwtVerifier = verification.build(ClockProviderAdapter(clockProvider))
     }
+
+    override val mode: JwtMode
+        get() = JwtMode.HMAC
 
     override val realm: String
         get() = config.realm

@@ -14,9 +14,11 @@ import com.miscompras.backend.contracts.domain.TimelineRepository
 import com.miscompras.backend.contracts.domain.UpdateRoomCommand
 import com.miscompras.backend.contracts.persistence.TransactionMode
 import com.miscompras.backend.contracts.persistence.TransactionRunner
+import com.miscompras.backend.contracts.realtime.RealtimePublisherPort
 import com.miscompras.backend.contracts.validation.ZeroKnowledgeGuard
 import com.miscompras.core.contracts.ApiErrorCode
 import com.miscompras.core.contracts.ApiLimits
+import com.miscompras.core.contracts.RealtimeEventEnvelope
 import com.miscompras.core.contracts.domain.LifecyclePolicyValidator
 import com.miscompras.core.models.LiveOperationalRole
 import com.miscompras.core.models.MemberPaymentStatus
@@ -33,6 +35,7 @@ class DefaultRoomService(
     private val lifecyclePolicyValidator: LifecyclePolicyValidator,
     private val clockProvider: ClockProvider,
     private val idGenerator: IdGenerator,
+    private val realtimePublisher: RealtimePublisherPort? = null,
 ) : RoomService {
     override suspend fun createRoom(command: CreateRoomCommand): RoomRecord {
         zeroKnowledgeGuard.validateEnvelope(command.encryptedMetadata).requireAllowed()
@@ -48,53 +51,64 @@ class DefaultRoomService(
         val roomId = idGenerator.nextId()
         val eventId = idGenerator.nextId()
 
-        return transactionRunner.execute(mode = TransactionMode.ReadWrite) {
-            val createdRoom =
-                roomRepository.create(
-                    RoomRecord(
-                        id = roomId,
-                        lifecycleMode = command.lifecycleMode,
-                        ownerUserId = command.actorUserId,
-                        status = RoomState.ACTIVE,
-                        encryptedMetadata = command.encryptedMetadata,
-                        isImmutable = false,
-                        currentSequence = 1L,
-                        expiresAtEpochMs = command.expiresAtEpochMs,
-                        createdAtEpochMs = now,
+        val (createdRoom, envelope) =
+            transactionRunner.execute(mode = TransactionMode.ReadWrite) {
+                val created =
+                    roomRepository.create(
+                        RoomRecord(
+                            id = roomId,
+                            lifecycleMode = command.lifecycleMode,
+                            ownerUserId = command.actorUserId,
+                            status = RoomState.ACTIVE,
+                            encryptedMetadata = command.encryptedMetadata,
+                            isImmutable = false,
+                            currentSequence = 1L,
+                            expiresAtEpochMs = command.expiresAtEpochMs,
+                            createdAtEpochMs = now,
+                            updatedAtEpochMs = now,
+                            version = 1L,
+                        ),
+                    )
+
+                memberRepository.addMember(
+                    RoomMemberRecord(
+                        roomId = roomId,
+                        userId = command.actorUserId,
+                        permissionRole = RoomPermissionRole.OWNER,
+                        operationalRole = LiveOperationalRole.BUYER,
+                        paymentStatus = MemberPaymentStatus.PENDING,
+                        status = MemberStatus.ACTIVE,
+                        encryptedMemberKey = command.ownerEncryptedMemberKey,
+                        joinedAtEpochMs = now,
                         updatedAtEpochMs = now,
-                        version = 1L,
                     ),
                 )
 
-            memberRepository.addMember(
-                RoomMemberRecord(
-                    roomId = roomId,
-                    userId = command.actorUserId,
-                    permissionRole = RoomPermissionRole.OWNER,
-                    operationalRole = LiveOperationalRole.BUYER,
-                    paymentStatus = MemberPaymentStatus.PENDING,
-                    status = MemberStatus.ACTIVE,
-                    encryptedMemberKey = command.ownerEncryptedMemberKey,
-                    joinedAtEpochMs = now,
-                    updatedAtEpochMs = now,
-                ),
-            )
+                timelineRepository.append(
+                    TimelineEventRecord(
+                        id = eventId,
+                        roomId = roomId,
+                        actorUserId = command.actorUserId,
+                        sequenceNumber = 1L,
+                        eventType = EVENT_ROOM_CREATED,
+                        targetEntityId = roomId,
+                        encryptedPayload = command.encryptedMetadata,
+                        occurredAtEpochMs = now,
+                    ),
+                )
 
-            timelineRepository.append(
-                TimelineEventRecord(
-                    id = eventId,
-                    roomId = roomId,
-                    actorUserId = command.actorUserId,
-                    sequenceNumber = 1L,
-                    eventType = EVENT_ROOM_CREATED,
-                    targetEntityId = roomId,
-                    encryptedPayload = command.encryptedMetadata,
-                    occurredAtEpochMs = now,
-                ),
-            )
-
-            createdRoom
-        }
+                created to
+                    RealtimeEventEnvelope(
+                        eventId = eventId,
+                        roomId = roomId,
+                        sequenceNumber = 1L,
+                        action = EVENT_ROOM_CREATED,
+                        encryptedPayload = command.encryptedMetadata,
+                        occurredAtEpochMs = now,
+                    )
+            }
+        realtimePublisher?.publishTimelineEvent(envelope)
+        return createdRoom
     }
 
     override suspend fun getRoom(
@@ -126,64 +140,75 @@ class DefaultRoomService(
         val now = clockProvider.nowEpochMillis()
         val eventId = idGenerator.nextId()
 
-        return transactionRunner.execute(mode = TransactionMode.ReadWrite) {
-            val member =
-                memberRepository.findMember(command.roomId, command.actorUserId)
-                    ?: throw BackendDomainException(
-                        errorCode = ApiErrorCode.FORBIDDEN,
+        val (updatedRoom, envelope) =
+            transactionRunner.execute(mode = TransactionMode.ReadWrite) {
+                val member =
+                    memberRepository.findMember(command.roomId, command.actorUserId)
+                        ?: throw BackendDomainException(
+                            errorCode = ApiErrorCode.FORBIDDEN,
+                            httpStatus = 403,
+                            message = "You are not an active member of this room.",
+                        )
+                if (member.permissionRole != RoomPermissionRole.OWNER && member.permissionRole != RoomPermissionRole.ADMIN) {
+                    throw BackendDomainException(
+                        errorCode = ApiErrorCode.FORBIDDEN_NOT_OWNER,
                         httpStatus = 403,
-                        message = "You are not an active member of this room.",
+                        message = "Only room owners or admins can update room settings.",
                     )
-            if (member.permissionRole != RoomPermissionRole.OWNER && member.permissionRole != RoomPermissionRole.ADMIN) {
-                throw BackendDomainException(
-                    errorCode = ApiErrorCode.FORBIDDEN_NOT_OWNER,
-                    httpStatus = 403,
-                    message = "Only room owners or admins can update room settings.",
+                }
+
+                val existing =
+                    roomRepository.findById(command.roomId, includeDeleted = true)
+                        ?: throw BackendDomainException(
+                            errorCode = ApiErrorCode.NOT_FOUND,
+                            httpStatus = 404,
+                            message = "Room not found.",
+                        )
+                lifecyclePolicyValidator
+                    .canMutateRoom(
+                        isImmutableRecord = existing.isImmutable,
+                        isDeleted = existing.deletedAtEpochMs != null,
+                    ).requireAllowed()
+
+                val updated =
+                    roomRepository.update(
+                        roomId = command.roomId,
+                        expectedVersion = command.expectedVersion,
+                        status = command.newStatus,
+                        encryptedMetadata = command.encryptedMetadata,
+                        isImmutable = command.isImmutable,
+                        updatedAtEpochMs = now,
+                    ) ?: throw BackendDomainException(
+                        errorCode = ApiErrorCode.OPTIMISTIC_LOCK_CONFLICT,
+                        httpStatus = 409,
+                        message = "Room version conflict; please refresh and retry.",
+                    )
+
+                val seq = roomRepository.incrementAndGetSequence(command.roomId)
+                timelineRepository.append(
+                    TimelineEventRecord(
+                        id = eventId,
+                        roomId = command.roomId,
+                        actorUserId = command.actorUserId,
+                        sequenceNumber = seq,
+                        eventType = EVENT_ROOM_UPDATED,
+                        targetEntityId = command.roomId,
+                        encryptedPayload = updated.encryptedMetadata,
+                        occurredAtEpochMs = now,
+                    ),
                 )
+                updated.copy(currentSequence = seq) to
+                    RealtimeEventEnvelope(
+                        eventId = eventId,
+                        roomId = command.roomId,
+                        sequenceNumber = seq,
+                        action = EVENT_ROOM_UPDATED,
+                        encryptedPayload = updated.encryptedMetadata,
+                        occurredAtEpochMs = now,
+                    )
             }
-
-            val existing =
-                roomRepository.findById(command.roomId, includeDeleted = true)
-                    ?: throw BackendDomainException(
-                        errorCode = ApiErrorCode.NOT_FOUND,
-                        httpStatus = 404,
-                        message = "Room not found.",
-                    )
-            lifecyclePolicyValidator
-                .canMutateRoom(
-                    isImmutableRecord = existing.isImmutable,
-                    isDeleted = existing.deletedAtEpochMs != null,
-                ).requireAllowed()
-
-            val updated =
-                roomRepository.update(
-                    roomId = command.roomId,
-                    expectedVersion = command.expectedVersion,
-                    status = command.newStatus,
-                    encryptedMetadata = command.encryptedMetadata,
-                    isImmutable = command.isImmutable,
-                    updatedAtEpochMs = now,
-                ) ?: throw BackendDomainException(
-                    errorCode = ApiErrorCode.OPTIMISTIC_LOCK_CONFLICT,
-                    httpStatus = 409,
-                    message = "Room version conflict; please refresh and retry.",
-                )
-
-            val seq = roomRepository.incrementAndGetSequence(command.roomId)
-            timelineRepository.append(
-                TimelineEventRecord(
-                    id = eventId,
-                    roomId = command.roomId,
-                    actorUserId = command.actorUserId,
-                    sequenceNumber = seq,
-                    eventType = EVENT_ROOM_UPDATED,
-                    targetEntityId = command.roomId,
-                    encryptedPayload = updated.encryptedMetadata,
-                    occurredAtEpochMs = now,
-                ),
-            )
-            updated.copy(currentSequence = seq)
-        }
+        realtimePublisher?.publishTimelineEvent(envelope)
+        return updatedRoom
     }
 
     override suspend fun softDeleteRoom(
@@ -195,62 +220,74 @@ class DefaultRoomService(
         val cooldownUntil = now + ApiLimits.RESTORE_COOLDOWN_MAX_MS
         val eventId = idGenerator.nextId()
 
-        return transactionRunner.execute(mode = TransactionMode.ReadWrite) {
-            val member =
-                memberRepository.findMember(roomId, actorUserId)
-                    ?: throw BackendDomainException(
-                        errorCode = ApiErrorCode.FORBIDDEN,
+        val (deletedRoom, envelope) =
+            transactionRunner.execute(mode = TransactionMode.ReadWrite) {
+                val member =
+                    memberRepository.findMember(roomId, actorUserId)
+                        ?: throw BackendDomainException(
+                            errorCode = ApiErrorCode.FORBIDDEN,
+                            httpStatus = 403,
+                            message = "You are not an active member of this room.",
+                        )
+                if (member.permissionRole != RoomPermissionRole.OWNER) {
+                    throw BackendDomainException(
+                        errorCode = ApiErrorCode.FORBIDDEN_NOT_OWNER,
                         httpStatus = 403,
-                        message = "You are not an active member of this room.",
+                        message = "Only the room owner can delete the room.",
                     )
-            if (member.permissionRole != RoomPermissionRole.OWNER) {
-                throw BackendDomainException(
-                    errorCode = ApiErrorCode.FORBIDDEN_NOT_OWNER,
-                    httpStatus = 403,
-                    message = "Only the room owner can delete the room.",
+                }
+
+                val existing =
+                    roomRepository.findById(roomId, includeDeleted = true)
+                        ?: throw BackendDomainException(
+                            errorCode = ApiErrorCode.NOT_FOUND,
+                            httpStatus = 404,
+                            message = "Room not found.",
+                        )
+                lifecyclePolicyValidator
+                    .canMutateRoom(
+                        isImmutableRecord = existing.isImmutable,
+                        isDeleted = existing.deletedAtEpochMs != null,
+                    ).requireAllowed()
+
+                val deleted =
+                    roomRepository.softDelete(
+                        roomId = roomId,
+                        expectedVersion = expectedVersion,
+                        deletedAtEpochMs = now,
+                        restoreCooldownUntilEpochMs = cooldownUntil,
+                    ) ?: throw BackendDomainException(
+                        errorCode = ApiErrorCode.OPTIMISTIC_LOCK_CONFLICT,
+                        httpStatus = 409,
+                        message = "Room version conflict while deleting.",
+                    )
+
+                val seq = roomRepository.incrementAndGetSequence(roomId)
+                timelineRepository.append(
+                    TimelineEventRecord(
+                        id = eventId,
+                        roomId = roomId,
+                        actorUserId = actorUserId,
+                        sequenceNumber = seq,
+                        eventType = EVENT_ROOM_DELETED,
+                        targetEntityId = roomId,
+                        encryptedPayload = deleted.encryptedMetadata,
+                        occurredAtEpochMs = now,
+                    ),
                 )
+                deleted.copy(currentSequence = seq) to
+                    RealtimeEventEnvelope(
+                        eventId = eventId,
+                        roomId = roomId,
+                        sequenceNumber = seq,
+                        action = EVENT_ROOM_DELETED,
+                        encryptedPayload = deleted.encryptedMetadata,
+                        occurredAtEpochMs = now,
+                    )
             }
-
-            val existing =
-                roomRepository.findById(roomId, includeDeleted = true)
-                    ?: throw BackendDomainException(
-                        errorCode = ApiErrorCode.NOT_FOUND,
-                        httpStatus = 404,
-                        message = "Room not found.",
-                    )
-            lifecyclePolicyValidator
-                .canMutateRoom(
-                    isImmutableRecord = existing.isImmutable,
-                    isDeleted = existing.deletedAtEpochMs != null,
-                ).requireAllowed()
-
-            val deleted =
-                roomRepository.softDelete(
-                    roomId = roomId,
-                    expectedVersion = expectedVersion,
-                    deletedAtEpochMs = now,
-                    restoreCooldownUntilEpochMs = cooldownUntil,
-                ) ?: throw BackendDomainException(
-                    errorCode = ApiErrorCode.OPTIMISTIC_LOCK_CONFLICT,
-                    httpStatus = 409,
-                    message = "Room version conflict while deleting.",
-                )
-
-            val seq = roomRepository.incrementAndGetSequence(roomId)
-            timelineRepository.append(
-                TimelineEventRecord(
-                    id = eventId,
-                    roomId = roomId,
-                    actorUserId = actorUserId,
-                    sequenceNumber = seq,
-                    eventType = EVENT_ROOM_DELETED,
-                    targetEntityId = roomId,
-                    encryptedPayload = deleted.encryptedMetadata,
-                    occurredAtEpochMs = now,
-                ),
-            )
-            deleted.copy(currentSequence = seq)
-        }
+        realtimePublisher?.publishTimelineEvent(envelope)
+        realtimePublisher?.publishRoomDeleted(roomId = roomId, occurredAtEpochMs = now)
+        return deletedRoom
     }
 
     override suspend fun restoreRoom(
@@ -261,62 +298,73 @@ class DefaultRoomService(
         val now = clockProvider.nowEpochMillis()
         val eventId = idGenerator.nextId()
 
-        return transactionRunner.execute(mode = TransactionMode.ReadWrite) {
-            val member =
-                memberRepository.findMember(roomId, actorUserId)
-                    ?: throw BackendDomainException(
-                        errorCode = ApiErrorCode.FORBIDDEN,
+        val (restoredRoom, envelope) =
+            transactionRunner.execute(mode = TransactionMode.ReadWrite) {
+                val member =
+                    memberRepository.findMember(roomId, actorUserId)
+                        ?: throw BackendDomainException(
+                            errorCode = ApiErrorCode.FORBIDDEN,
+                            httpStatus = 403,
+                            message = "You are not an active member of this room.",
+                        )
+                if (member.permissionRole != RoomPermissionRole.OWNER) {
+                    throw BackendDomainException(
+                        errorCode = ApiErrorCode.FORBIDDEN_NOT_OWNER,
                         httpStatus = 403,
-                        message = "You are not an active member of this room.",
+                        message = "Only the room owner can restore the room.",
                     )
-            if (member.permissionRole != RoomPermissionRole.OWNER) {
-                throw BackendDomainException(
-                    errorCode = ApiErrorCode.FORBIDDEN_NOT_OWNER,
-                    httpStatus = 403,
-                    message = "Only the room owner can restore the room.",
+                }
+
+                val existing =
+                    roomRepository.findById(roomId, includeDeleted = true)
+                        ?: throw BackendDomainException(
+                            errorCode = ApiErrorCode.NOT_FOUND,
+                            httpStatus = 404,
+                            message = "Room not found.",
+                        )
+                lifecyclePolicyValidator
+                    .canRestore(
+                        isDeleted = existing.deletedAtEpochMs != null,
+                        restoreCooldownUntilEpochMs = existing.restoreCooldownUntilEpochMs,
+                        nowEpochMs = now,
+                    ).requireAllowed()
+
+                val restored =
+                    roomRepository.restore(
+                        roomId = roomId,
+                        expectedVersion = expectedVersion,
+                        updatedAtEpochMs = now,
+                    ) ?: throw BackendDomainException(
+                        errorCode = ApiErrorCode.OPTIMISTIC_LOCK_CONFLICT,
+                        httpStatus = 409,
+                        message = "Room version conflict while restoring.",
+                    )
+
+                val seq = roomRepository.incrementAndGetSequence(roomId)
+                timelineRepository.append(
+                    TimelineEventRecord(
+                        id = eventId,
+                        roomId = roomId,
+                        actorUserId = actorUserId,
+                        sequenceNumber = seq,
+                        eventType = EVENT_ROOM_RESTORED,
+                        targetEntityId = roomId,
+                        encryptedPayload = restored.encryptedMetadata,
+                        occurredAtEpochMs = now,
+                    ),
                 )
+                restored.copy(currentSequence = seq) to
+                    RealtimeEventEnvelope(
+                        eventId = eventId,
+                        roomId = roomId,
+                        sequenceNumber = seq,
+                        action = EVENT_ROOM_RESTORED,
+                        encryptedPayload = restored.encryptedMetadata,
+                        occurredAtEpochMs = now,
+                    )
             }
-
-            val existing =
-                roomRepository.findById(roomId, includeDeleted = true)
-                    ?: throw BackendDomainException(
-                        errorCode = ApiErrorCode.NOT_FOUND,
-                        httpStatus = 404,
-                        message = "Room not found.",
-                    )
-            lifecyclePolicyValidator
-                .canRestore(
-                    isDeleted = existing.deletedAtEpochMs != null,
-                    restoreCooldownUntilEpochMs = existing.restoreCooldownUntilEpochMs,
-                    nowEpochMs = now,
-                ).requireAllowed()
-
-            val restored =
-                roomRepository.restore(
-                    roomId = roomId,
-                    expectedVersion = expectedVersion,
-                    updatedAtEpochMs = now,
-                ) ?: throw BackendDomainException(
-                    errorCode = ApiErrorCode.OPTIMISTIC_LOCK_CONFLICT,
-                    httpStatus = 409,
-                    message = "Room version conflict while restoring.",
-                )
-
-            val seq = roomRepository.incrementAndGetSequence(roomId)
-            timelineRepository.append(
-                TimelineEventRecord(
-                    id = eventId,
-                    roomId = roomId,
-                    actorUserId = actorUserId,
-                    sequenceNumber = seq,
-                    eventType = EVENT_ROOM_RESTORED,
-                    targetEntityId = roomId,
-                    encryptedPayload = restored.encryptedMetadata,
-                    occurredAtEpochMs = now,
-                ),
-            )
-            restored.copy(currentSequence = seq)
-        }
+        realtimePublisher?.publishTimelineEvent(envelope)
+        return restoredRoom
     }
 
     companion object {

@@ -3,19 +3,29 @@ package com.miscompras.backend.di
 import com.miscompras.backend.application.services.DefaultCardService
 import com.miscompras.backend.application.services.DefaultInviteService
 import com.miscompras.backend.application.services.DefaultMemberService
+import com.miscompras.backend.application.services.DefaultRealtimePublisher
+import com.miscompras.backend.application.services.DefaultRoomRealtimeService
 import com.miscompras.backend.application.services.DefaultRoomService
 import com.miscompras.backend.application.services.DefaultSettlementService
 import com.miscompras.backend.application.services.DefaultTimelineService
+import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.domain.CardService
 import com.miscompras.backend.contracts.domain.InviteService
 import com.miscompras.backend.contracts.domain.MemberService
 import com.miscompras.backend.contracts.domain.RoomService
 import com.miscompras.backend.contracts.domain.SettlementService
 import com.miscompras.backend.contracts.domain.TimelineService
+import com.miscompras.backend.contracts.realtime.RealtimePublisherPort
+import com.miscompras.backend.contracts.realtime.RoomRealtimeService
 import org.koin.dsl.module
 
 val domainModule =
     module {
+        single<RealtimePublisherPort> {
+            DefaultRealtimePublisher(
+                roomEventBroadcaster = get(),
+            )
+        }
         single<RoomService> {
             DefaultRoomService(
                 transactionRunner = get(),
@@ -26,6 +36,7 @@ val domainModule =
                 lifecyclePolicyValidator = get(),
                 clockProvider = get(),
                 idGenerator = get(),
+                realtimePublisher = get(),
             )
         }
         single<MemberService> {
@@ -33,6 +44,7 @@ val domainModule =
                 transactionRunner = get(),
                 memberRepository = get(),
                 clockProvider = get(),
+                realtimePublisher = get(),
             )
         }
         single<InviteService> {
@@ -45,6 +57,7 @@ val domainModule =
                 zeroKnowledgeGuard = get(),
                 clockProvider = get(),
                 idGenerator = get(),
+                realtimePublisher = get(),
             )
         }
         single<CardService> {
@@ -58,6 +71,7 @@ val domainModule =
                 lifecyclePolicyValidator = get(),
                 clockProvider = get(),
                 idGenerator = get(),
+                realtimePublisher = get(),
             )
         }
         single<TimelineService> {
@@ -77,6 +91,18 @@ val domainModule =
                 zeroKnowledgeGuard = get(),
                 clockProvider = get(),
                 idGenerator = get(),
+                realtimePublisher = get(),
+            )
+        }
+        single<RoomRealtimeService> {
+            DefaultRoomRealtimeService(
+                transactionRunner = get(),
+                roomRepository = get(),
+                memberRepository = get(),
+                timelineService = get(),
+                roomEventBroadcaster = get(),
+                sseConfig = get<AppConfig>().sse,
+                clockProvider = get(),
             )
         }
     }

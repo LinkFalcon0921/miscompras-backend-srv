@@ -14,8 +14,10 @@ import com.miscompras.backend.contracts.domain.TimelineRepository
 import com.miscompras.backend.contracts.domain.UpdateSettlementCommand
 import com.miscompras.backend.contracts.persistence.TransactionMode
 import com.miscompras.backend.contracts.persistence.TransactionRunner
+import com.miscompras.backend.contracts.realtime.RealtimePublisherPort
 import com.miscompras.backend.contracts.validation.ZeroKnowledgeGuard
 import com.miscompras.core.contracts.ApiErrorCode
+import com.miscompras.core.contracts.RealtimeEventEnvelope
 import com.miscompras.core.models.MemberPaymentStatus
 
 class DefaultSettlementService(
@@ -27,6 +29,7 @@ class DefaultSettlementService(
     private val zeroKnowledgeGuard: ZeroKnowledgeGuard,
     private val clockProvider: ClockProvider,
     private val idGenerator: IdGenerator,
+    private val realtimePublisher: RealtimePublisherPort? = null,
 ) : SettlementService {
     override suspend fun createSettlement(command: CreateSettlementCommand): SettlementRecord {
         if (command.payerUserId == command.payeeUserId) {
@@ -42,43 +45,54 @@ class DefaultSettlementService(
         val settlementId = idGenerator.nextId()
         val eventId = idGenerator.nextId()
 
-        return transactionRunner.execute(mode = TransactionMode.ReadWrite) {
-            requireActiveMember(command.roomId, command.actorUserId)
-            requireActiveMember(command.roomId, command.payerUserId)
-            requireActiveMember(command.roomId, command.payeeUserId)
+        val (createdSettlement, envelope) =
+            transactionRunner.execute(mode = TransactionMode.ReadWrite) {
+                requireActiveMember(command.roomId, command.actorUserId)
+                requireActiveMember(command.roomId, command.payerUserId)
+                requireActiveMember(command.roomId, command.payeeUserId)
 
-            val created =
-                settlementRepository.create(
-                    SettlementRecord(
-                        id = settlementId,
+                val created =
+                    settlementRepository.create(
+                        SettlementRecord(
+                            id = settlementId,
+                            roomId = command.roomId,
+                            payerUserId = command.payerUserId,
+                            payeeUserId = command.payeeUserId,
+                            paymentStatus = MemberPaymentStatus.PENDING,
+                            encryptedSummary = command.encryptedSummary,
+                            isImmutable = false,
+                            createdAtEpochMs = now,
+                            updatedAtEpochMs = now,
+                            settledAtEpochMs = null,
+                            version = 1L,
+                        ),
+                    )
+
+                val seq = roomRepository.incrementAndGetSequence(command.roomId)
+                timelineRepository.append(
+                    TimelineEventRecord(
+                        id = eventId,
                         roomId = command.roomId,
-                        payerUserId = command.payerUserId,
-                        payeeUserId = command.payeeUserId,
-                        paymentStatus = MemberPaymentStatus.PENDING,
-                        encryptedSummary = command.encryptedSummary,
-                        isImmutable = false,
-                        createdAtEpochMs = now,
-                        updatedAtEpochMs = now,
-                        settledAtEpochMs = null,
-                        version = 1L,
+                        actorUserId = command.actorUserId,
+                        sequenceNumber = seq,
+                        eventType = EVENT_SETTLEMENT_CREATED,
+                        targetEntityId = settlementId,
+                        encryptedPayload = command.encryptedSummary,
+                        occurredAtEpochMs = now,
                     ),
                 )
-
-            val seq = roomRepository.incrementAndGetSequence(command.roomId)
-            timelineRepository.append(
-                TimelineEventRecord(
-                    id = eventId,
-                    roomId = command.roomId,
-                    actorUserId = command.actorUserId,
-                    sequenceNumber = seq,
-                    eventType = EVENT_SETTLEMENT_CREATED,
-                    targetEntityId = settlementId,
-                    encryptedPayload = command.encryptedSummary,
-                    occurredAtEpochMs = now,
-                ),
-            )
-            created
-        }
+                created to
+                    RealtimeEventEnvelope(
+                        eventId = eventId,
+                        roomId = command.roomId,
+                        sequenceNumber = seq,
+                        action = EVENT_SETTLEMENT_CREATED,
+                        encryptedPayload = command.encryptedSummary,
+                        occurredAtEpochMs = now,
+                    )
+            }
+        realtimePublisher?.publishTimelineEvent(envelope)
+        return createdSettlement
     }
 
     override suspend fun getSettlement(
@@ -111,63 +125,74 @@ class DefaultSettlementService(
         val now = clockProvider.nowEpochMillis()
         val eventId = idGenerator.nextId()
 
-        return transactionRunner.execute(mode = TransactionMode.ReadWrite) {
-            requireActiveMember(command.roomId, command.actorUserId)
+        val (updatedSettlement, envelope) =
+            transactionRunner.execute(mode = TransactionMode.ReadWrite) {
+                requireActiveMember(command.roomId, command.actorUserId)
 
-            val existing =
-                settlementRepository.findById(command.roomId, command.settlementId)
-                    ?: throw BackendDomainException(
-                        errorCode = ApiErrorCode.NOT_FOUND,
-                        httpStatus = 404,
-                        message = "Settlement not found.",
+                val existing =
+                    settlementRepository.findById(command.roomId, command.settlementId)
+                        ?: throw BackendDomainException(
+                            errorCode = ApiErrorCode.NOT_FOUND,
+                            httpStatus = 404,
+                            message = "Settlement not found.",
+                        )
+
+                if (existing.isImmutable) {
+                    throw BackendDomainException(
+                        errorCode = ApiErrorCode.SETTLEMENT_IMMUTABLE_RECORD,
+                        httpStatus = 409,
+                        message = "Settlement is immutable and cannot be modified.",
                     )
-
-            if (existing.isImmutable) {
-                throw BackendDomainException(
-                    errorCode = ApiErrorCode.SETTLEMENT_IMMUTABLE_RECORD,
-                    httpStatus = 409,
-                    message = "Settlement is immutable and cannot be modified.",
-                )
-            }
-
-            val settledAt =
-                if (command.paymentStatus == MemberPaymentStatus.PAID && existing.settledAtEpochMs == null) {
-                    now
-                } else {
-                    null
                 }
 
-            val updated =
-                settlementRepository.update(
-                    roomId = command.roomId,
-                    settlementId = command.settlementId,
-                    expectedVersion = command.expectedVersion,
-                    paymentStatus = command.paymentStatus,
-                    encryptedSummary = command.encryptedSummary,
-                    isImmutable = command.markImmutable,
-                    settledAtEpochMs = settledAt,
-                    updatedAtEpochMs = now,
-                ) ?: throw BackendDomainException(
-                    errorCode = ApiErrorCode.OPTIMISTIC_LOCK_CONFLICT,
-                    httpStatus = 409,
-                    message = "Settlement version conflict; please refresh and retry.",
-                )
+                val settledAt =
+                    if (command.paymentStatus == MemberPaymentStatus.PAID && existing.settledAtEpochMs == null) {
+                        now
+                    } else {
+                        null
+                    }
 
-            val seq = roomRepository.incrementAndGetSequence(command.roomId)
-            timelineRepository.append(
-                TimelineEventRecord(
-                    id = eventId,
-                    roomId = command.roomId,
-                    actorUserId = command.actorUserId,
-                    sequenceNumber = seq,
-                    eventType = EVENT_SETTLEMENT_UPDATED,
-                    targetEntityId = command.settlementId,
-                    encryptedPayload = updated.encryptedSummary,
-                    occurredAtEpochMs = now,
-                ),
-            )
-            updated
-        }
+                val updated =
+                    settlementRepository.update(
+                        roomId = command.roomId,
+                        settlementId = command.settlementId,
+                        expectedVersion = command.expectedVersion,
+                        paymentStatus = command.paymentStatus,
+                        encryptedSummary = command.encryptedSummary,
+                        isImmutable = command.markImmutable,
+                        settledAtEpochMs = settledAt,
+                        updatedAtEpochMs = now,
+                    ) ?: throw BackendDomainException(
+                        errorCode = ApiErrorCode.OPTIMISTIC_LOCK_CONFLICT,
+                        httpStatus = 409,
+                        message = "Settlement version conflict; please refresh and retry.",
+                    )
+
+                val seq = roomRepository.incrementAndGetSequence(command.roomId)
+                timelineRepository.append(
+                    TimelineEventRecord(
+                        id = eventId,
+                        roomId = command.roomId,
+                        actorUserId = command.actorUserId,
+                        sequenceNumber = seq,
+                        eventType = EVENT_SETTLEMENT_UPDATED,
+                        targetEntityId = command.settlementId,
+                        encryptedPayload = updated.encryptedSummary,
+                        occurredAtEpochMs = now,
+                    ),
+                )
+                updated to
+                    RealtimeEventEnvelope(
+                        eventId = eventId,
+                        roomId = command.roomId,
+                        sequenceNumber = seq,
+                        action = EVENT_SETTLEMENT_UPDATED,
+                        encryptedPayload = updated.encryptedSummary,
+                        occurredAtEpochMs = now,
+                    )
+            }
+        realtimePublisher?.publishTimelineEvent(envelope)
+        return updatedSettlement
     }
 
     private suspend fun requireActiveMember(
