@@ -15,7 +15,6 @@ import com.miscompras.backend.contracts.domain.IdempotencyStore
 import com.miscompras.backend.infrastructure.security.DefaultJwtTokenService
 import com.miscompras.backend.module
 import com.miscompras.core.contracts.ApiErrorCode
-import com.miscompras.core.contracts.ApiErrorResponse
 import com.miscompras.core.contracts.ApiHeaders
 import com.miscompras.core.contracts.ApiQueryParams
 import com.miscompras.core.contracts.ApiRoutes
@@ -38,6 +37,8 @@ import com.miscompras.core.contracts.RoomMemberResponse
 import com.miscompras.core.contracts.RoomResponse
 import com.miscompras.core.contracts.SequencePageResult
 import com.miscompras.core.contracts.SettlementResponse
+import com.miscompras.core.contracts.StandardErrorCodes
+import com.miscompras.core.contracts.StandardErrorResponse
 import com.miscompras.core.contracts.UpdateCardPayloadRequest
 import com.miscompras.core.contracts.UpdateMemberPaymentRequest
 import com.miscompras.core.contracts.UpdateMemberRolesRequest
@@ -565,8 +566,8 @@ class RestApiRoutesSpec :
                                 setBody(body1)
                             }
                         missingKeyRes.status shouldBe HttpStatusCode.UnprocessableEntity
-                        json.decodeFromString<ApiErrorResponse>(missingKeyRes.bodyAsText()).errorCode shouldBe
-                            ApiErrorCode.VALIDATION_ERROR
+                        json.decodeFromString<StandardErrorResponse>(missingKeyRes.bodyAsText()).code shouldBe
+                            StandardErrorCodes.VALIDATION_ERROR
 
                         // Control chars or >128 chars -> 422
                         val tooLongKeyRes =
@@ -587,8 +588,8 @@ class RestApiRoutesSpec :
                                 setBody("{not-json")
                             }
                         malformedRes.status shouldBe HttpStatusCode.BadRequest
-                        json.decodeFromString<ApiErrorResponse>(malformedRes.bodyAsText()).errorCode shouldBe
-                            ApiErrorCode.INVALID_PAYLOAD
+                        json.decodeFromString<StandardErrorResponse>(malformedRes.bodyAsText()).code shouldBe
+                            ApiErrorCode.INVALID_PAYLOAD.name
 
                         // Exact replay -> 201 + X-Idempotency-Replayed: true
                         val firstRes =
@@ -622,8 +623,8 @@ class RestApiRoutesSpec :
                                 setBody(body2)
                             }
                         conflictRes.status shouldBe HttpStatusCode.Conflict
-                        json.decodeFromString<ApiErrorResponse>(conflictRes.bodyAsText()).errorCode shouldBe
-                            ApiErrorCode.IDEMPOTENCY_CONFLICT
+                        json.decodeFromString<StandardErrorResponse>(conflictRes.bodyAsText()).code shouldBe
+                            StandardErrorCodes.IDEMPOTENCY_CONFLICT
 
                         // DELETE with different expectedVersion query param and same key -> 409 IDEMPOTENCY_CONFLICT
                         val del1 =
@@ -639,8 +640,8 @@ class RestApiRoutesSpec :
                                 header(ApiHeaders.IDEMPOTENCY_KEY, "idem-del-query-hash")
                             }
                         delDifferentVersion.status shouldBe HttpStatusCode.Conflict
-                        json.decodeFromString<ApiErrorResponse>(delDifferentVersion.bodyAsText()).errorCode shouldBe
-                            ApiErrorCode.IDEMPOTENCY_CONFLICT
+                        json.decodeFromString<StandardErrorResponse>(delDifferentVersion.bodyAsText()).code shouldBe
+                            StandardErrorCodes.IDEMPOTENCY_CONFLICT
 
                         // Simulated concurrent IN_PROGRESS -> 409 IDEMPOTENCY_IN_PROGRESS + Retry-After
                         val routeKey = "POST ${ApiRoutes.ROOMS}"
@@ -661,8 +662,8 @@ class RestApiRoutesSpec :
                             }
                         inFlightRes.status shouldBe HttpStatusCode.Conflict
                         inFlightRes.headers[ApiHeaders.RETRY_AFTER].shouldNotBeNull()
-                        json.decodeFromString<ApiErrorResponse>(inFlightRes.bodyAsText()).errorCode shouldBe
-                            ApiErrorCode.IDEMPOTENCY_IN_PROGRESS
+                        json.decodeFromString<StandardErrorResponse>(inFlightRes.bodyAsText()).code shouldBe
+                            ApiErrorCode.IDEMPOTENCY_IN_PROGRESS.name
 
                         // 4xx error (e.g. optimistic lock 409) releases lock so corrected retry with same key succeeds
                         val roomFor4xx =

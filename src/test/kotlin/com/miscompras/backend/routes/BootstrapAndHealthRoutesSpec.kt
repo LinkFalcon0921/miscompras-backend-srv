@@ -13,10 +13,10 @@ import com.miscompras.backend.contracts.config.RedisConfig
 import com.miscompras.backend.contracts.health.ComponentHealth
 import com.miscompras.backend.contracts.health.HealthStatus
 import com.miscompras.backend.module
-import com.miscompras.core.contracts.ApiErrorCode
-import com.miscompras.core.contracts.ApiErrorResponse
 import com.miscompras.core.contracts.ApiHeaders
 import com.miscompras.core.contracts.ApiRoutes
+import com.miscompras.core.contracts.StandardErrorCodes
+import com.miscompras.core.contracts.StandardErrorResponse
 import com.miscompras.core.contracts.domain.EnvelopePolicyConfig
 import com.miscompras.core.models.BootstrapConfigDto
 import com.miscompras.core.models.createCoreJson
@@ -100,8 +100,8 @@ class BootstrapAndHealthRoutesSpec :
                         val limitedRes = client.get(ApiRoutes.BOOTSTRAP_CONFIG)
                         limitedRes.status shouldBe HttpStatusCode.TooManyRequests
                         limitedRes.headers[ApiHeaders.RETRY_AFTER].shouldNotBeNull()
-                        json.decodeFromString<ApiErrorResponse>(limitedRes.bodyAsText()).errorCode shouldBe
-                            ApiErrorCode.RATE_LIMIT_EXCEEDED
+                        json.decodeFromString<StandardErrorResponse>(limitedRes.bodyAsText()).code shouldBe
+                            StandardErrorCodes.RATE_LIMIT_EXCEEDED
 
                         // Health probes remain unaffected
                         client.get("/health/live").status shouldBe HttpStatusCode.OK
