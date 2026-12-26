@@ -79,6 +79,7 @@ COPY --from=builder --chown=appuser:appgroup /dist/libs-app/ /app/lib/
 
 # Container-aware JVM flags tuned for low RAM (< 150 MB target); overridable in Dokploy/Compose
 ENV JAVA_OPTS="-XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0 -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError"
+ENV LOGBACK_CONFIG="logback.xml"
 
 USER appuser
 
@@ -87,4 +88,4 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD curl -fsS http://127.0.0.1:${PORT:-8080}/health/live || exit 1
 
-ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -cp '/app/lib/*' com.miscompras.backend.ApplicationKt"]
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -Dlogback.configurationFile=${LOGBACK_CONFIG:-logback.xml} -cp '/app/lib/*' com.miscompras.backend.ApplicationKt"]
