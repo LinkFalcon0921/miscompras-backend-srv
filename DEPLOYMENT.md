@@ -113,3 +113,45 @@ Ejecuta esta verificación manual al promover cambios de Auth/JWKS o persistenci
 | **Supabase Transaction Pooler (`:6543`)** | Ejecutar `GET /health/ready`, creación concurrente de tarjetas/salas y `PATCH` con `expectedVersion`. | `200 OK` en `/health/ready`, `201`/`200` en mutaciones, `409` limpio en colisión optimista, sin errores `prepared statement "..." already exists` ni `WARN` de `prepareThreshold=0`. | Error `SQLState 42P05` / `26000` o advertencia al arrancar por `:6543` sin `prepareThreshold=0`. |
 | **Rauthy OIDC (`JWT_MODE=jwks`)** | Validar configuración fail-fast y enviar requests con token válido (`kid` activo), token expirado, `iss`/`aud` inválido y `kid` desconocido. | Token válido responde `200`/`201`; todos los inválidos responden `401` JSON uniforme sin filtrar stack traces ni claims. En `staging`/`production` rechaza `http://` en `JWT_JWKS_URL`. | `500`, aceptación de token inválido o arranque permitido sin HTTPS. |
 | **Rotación de llaves Rauthy** | Rotar/añadir nueva llave `kid` en Rauthy y enviar un request autenticado con el nuevo JWT sin reiniciar el BFF. | El BFF refresca JWKS automáticamente (respetando caché/rate-limit) y acepta el token nuevo sin caída de servicio. | `401` persistente hasta reiniciar el contenedor. |
+
+---
+
+## 4. Publicación en GHCR (`linux/amd64`), Dokploy y Proxy Caddy
+
+### 4.1 Imagen y Tags en GHCR
+El workflow [`.github/workflows/ghcr-publish.yml`](.github/workflows/ghcr-publish.yml) construye la imagen para **`linux/amd64`** (compatible con Debian 13 local y servidores Ubuntu en Hetzner), la escanea con **Trivy** (`vuln,secret`, severidad `CRITICAL`, `ignore-unfixed: true`, `exit-code: 1`) y solo publica si el escaneo pasa en verde:
+
+- **Imagen:** `ghcr.io/<owner>/miscompras-backend-srv` (en minúsculas).
+- **Disparadores:** únicamente `push` en `main`, ramas `docker/*` y `workflow_dispatch` manual (nunca en `pull_request` ni `pull_request_target`).
+- **Tags publicados:**
+  - En `main`: `:PROD`, `:<service-version>` (leído de `gradle.properties`) y `:sha-<short>`.
+  - En `docker/*`: `:<branch-slug>` (reemplazando `/` por `-`) y `:sha-<short>` (sin tocar `:PROD` ni el tag semver).
+
+### 4.2 Visibilidad Pública vs. Privada y Despliegue en Dokploy
+- **Repositorios y paquete GHCR públicos (configuración actual):**
+  - La imagen pública en GHCR **no** está sujeta al límite gratuito de 500 MB y Dokploy (tanto en Debian 13 local como en Hetzner Ubuntu) puede hacer `docker pull ghcr.io/<owner>/miscompras-backend-srv:PROD` de forma **anónima sin configurar PAT**.
+  - Aunque `miscompras-shared-core` sea público, GitHub Packages Maven exige autenticación en build-time; el `Dockerfile` monta `gpr_user` y `gpr_key` exclusivamente mediante **BuildKit Secrets** (`/run/secrets/*`), usando `secrets.GITHUB_TOKEN` en Actions y `compose.yml` `build.secrets` en local.
+- **Si el paquete GHCR o `com.miscompras.core` se configuraran como privados:**
+  - En GitHub Packages (`com.miscompras.core`) -> **Package settings** -> **Manage Actions access**, concede permiso **Read** a `miscompras-backend-srv`.
+  - En Dokploy (Debian 13 local / Hetzner Ubuntu), configura un **Classic PAT** con scope único `read:packages` para hacer pull desde `ghcr.io`.
+  - Mantén limpieza periódica de tags temporales `docker/*` en GHCR para conservar espacio (especialmente si el paquete es privado bajo la cuota gratuita de 500 MB).
+
+### 4.3 Proxy inverso Caddy (SSE + TLS)
+Si expones el BFF detrás de **Caddy**, desactiva el buffering de respuesta en `reverse_proxy` para que el stream SSE (`GET /v1/rooms/{roomId}/stream`) entregue eventos y heartbeats en tiempo real sin retener frames:
+
+```caddyfile
+api.miscompras.example.com {
+    reverse_proxy miscompras-bff-app:8080 {
+        flush_interval -1
+    }
+}
+```
+
+- **TLS y `JWT_JWKS_URL`:** en `staging` y `production`, `DefaultEnvConfigLoader` exige `https://` en `JWT_JWKS_URL`. Asegúrate de que el certificado de Rauthy (Caddy/Let's Encrypt) sea confiable para la JVM (`cacerts`) antes de activar `JWT_MODE=jwks`.
+
+### 4.4 Verificación local de cero secretos en capas
+Antes o después de construir localmente con BuildKit (`DOCKER_BUILDKIT=1 docker compose build app`), inspecciona el historial completo de capas para confirmar que no aparece `GPR_KEY`, `GPR_USER` ni credenciales en ningún `RUN` o `ENV`:
+
+```bash
+docker history --no-trunc ghcr.io/<owner>/miscompras-backend-srv:PROD
+```

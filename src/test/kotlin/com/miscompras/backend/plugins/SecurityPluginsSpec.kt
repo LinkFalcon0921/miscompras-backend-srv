@@ -14,8 +14,10 @@ import com.miscompras.backend.infrastructure.redis.InMemoryRateLimitStore
 import com.miscompras.backend.infrastructure.security.DefaultJwtTokenService
 import com.miscompras.backend.infrastructure.security.JwtTokenService
 import com.miscompras.core.contracts.ApiErrorCode
-import com.miscompras.core.contracts.ApiErrorResponse
 import com.miscompras.core.contracts.ApiHeaders
+import com.miscompras.core.contracts.ErrorCategory
+import com.miscompras.core.contracts.StandardErrorCodes
+import com.miscompras.core.contracts.StandardErrorResponse
 import com.miscompras.core.models.createCoreJson
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.DescribeSpec
@@ -190,9 +192,9 @@ class SecurityPluginsSpec :
                     // 1. Missing Authorization header
                     val missingRes = client.get("/protected")
                     missingRes.status shouldBe HttpStatusCode.Unauthorized
-                    val missingErr = json.decodeFromString<ApiErrorResponse>(missingRes.bodyAsText())
-                    missingErr.errorCode shouldBe ApiErrorCode.UNAUTHORIZED
-                    missingErr.details["requestId"].shouldNotBeNull()
+                    val missingErr = json.decodeFromString<StandardErrorResponse>(missingRes.bodyAsText())
+                    missingErr.code shouldBe StandardErrorCodes.UNAUTHORIZED
+                    missingErr.requestId.shouldNotBeNull()
 
                     // 2. Valid token -> 200 OK with principal
                     val okRes =
@@ -215,7 +217,8 @@ class SecurityPluginsSpec :
                             header(HttpHeaders.Authorization, "Bearer $forgedToken")
                         }
                     forgedRes.status shouldBe HttpStatusCode.Unauthorized
-                    json.decodeFromString<ApiErrorResponse>(forgedRes.bodyAsText()).errorCode shouldBe ApiErrorCode.UNAUTHORIZED
+                    json.decodeFromString<StandardErrorResponse>(forgedRes.bodyAsText()).code shouldBe
+                        StandardErrorCodes.UNAUTHORIZED
 
                     // 4. Non-access token typ -> 401 JSON
                     val refreshToken =
@@ -234,7 +237,8 @@ class SecurityPluginsSpec :
                             header(HttpHeaders.Authorization, "Bearer $refreshToken")
                         }
                     refreshRes.status shouldBe HttpStatusCode.Unauthorized
-                    json.decodeFromString<ApiErrorResponse>(refreshRes.bodyAsText()).errorCode shouldBe ApiErrorCode.UNAUTHORIZED
+                    json.decodeFromString<StandardErrorResponse>(refreshRes.bodyAsText()).code shouldBe
+                        StandardErrorCodes.UNAUTHORIZED
 
                     // 5. Expired token via deterministic clock advance -> 401 JSON
                     clock.advanceSeconds(65L)
@@ -243,9 +247,9 @@ class SecurityPluginsSpec :
                             header(HttpHeaders.Authorization, "Bearer $validToken")
                         }
                     expiredRes.status shouldBe HttpStatusCode.Unauthorized
-                    val expiredErr = json.decodeFromString<ApiErrorResponse>(expiredRes.bodyAsText())
-                    expiredErr.errorCode shouldBe ApiErrorCode.UNAUTHORIZED
-                    expiredErr.details["requestId"].shouldNotBeNull()
+                    val expiredErr = json.decodeFromString<StandardErrorResponse>(expiredRes.bodyAsText())
+                    expiredErr.code shouldBe StandardErrorCodes.UNAUTHORIZED
+                    expiredErr.requestId.shouldNotBeNull()
                 }
             }
         }
@@ -332,10 +336,11 @@ class SecurityPluginsSpec :
                     val limited = client.get("/v1/bootstrap/config")
                     limited.status shouldBe HttpStatusCode.TooManyRequests
                     limited.headers[ApiHeaders.RETRY_AFTER].shouldNotBeNull()
-                    val error = json.decodeFromString<ApiErrorResponse>(limited.bodyAsText())
-                    error.errorCode shouldBe ApiErrorCode.RATE_LIMIT_EXCEEDED
-                    error.retryable shouldBe true
-                    error.details["requestId"].shouldNotBeNull()
+                    val error = json.decodeFromString<StandardErrorResponse>(limited.bodyAsText())
+                    error.code shouldBe StandardErrorCodes.RATE_LIMIT_EXCEEDED
+                    error.category shouldBe ErrorCategory.RATE_LIMIT
+                    error.retryAfterSeconds.shouldNotBeNull()
+                    error.requestId.shouldNotBeNull()
 
                     // Health probes must never be throttled
                     repeat(5) {
@@ -421,11 +426,12 @@ class SecurityPluginsSpec :
                             header(REQUEST_ID_HEADER, "req-domain-1")
                         }
                     domainRes.status shouldBe HttpStatusCode.Conflict
-                    val domainErr = json.decodeFromString<ApiErrorResponse>(domainRes.bodyAsText())
-                    domainErr.errorCode shouldBe ApiErrorCode.CONFLICT_DELETE_WINS
+                    val domainErr = json.decodeFromString<StandardErrorResponse>(domainRes.bodyAsText())
+                    domainErr.code shouldBe ApiErrorCode.CONFLICT_DELETE_WINS.name
+                    domainErr.category shouldBe ErrorCategory.CONFLICT
                     domainErr.message shouldBe "Item was already deleted."
                     domainErr.details["cardId"] shouldBe "card-99"
-                    domainErr.details["requestId"] shouldBe "req-domain-1"
+                    domainErr.requestId shouldBe "req-domain-1"
 
                     // 2. Malformed JSON -> 400 Bad Request without serialization internals
                     val badJsonRes =
@@ -435,37 +441,40 @@ class SecurityPluginsSpec :
                         }
                     badJsonRes.status shouldBe HttpStatusCode.BadRequest
                     val badJsonBody = badJsonRes.bodyAsText()
-                    val badJsonErr = json.decodeFromString<ApiErrorResponse>(badJsonBody)
-                    badJsonErr.errorCode shouldBe ApiErrorCode.INVALID_PAYLOAD
-                    badJsonErr.details["requestId"].shouldNotBeNull()
+                    val badJsonErr = json.decodeFromString<StandardErrorResponse>(badJsonBody)
+                    badJsonErr.code shouldBe ApiErrorCode.INVALID_PAYLOAD.name
+                    badJsonErr.category shouldBe ErrorCategory.VALIDATION
+                    badJsonErr.requestId.shouldNotBeNull()
                     badJsonBody shouldNotContain "kotlinx.serialization"
                     badJsonBody shouldNotContain "StrictJsonPayload"
 
-                    // 3. Simulated SQLException -> 500 Internal Server Error with ZERO table/column/SQL leakage
+                    // 3. Simulated SQLException (23505) -> mapped via SqlExceptionMapper with ZERO table/column/SQL leakage
                     val sqlRes =
                         client.get("/test/sql-error") {
                             header(REQUEST_ID_HEADER, "req-sql-1")
                         }
-                    sqlRes.status shouldBe HttpStatusCode.InternalServerError
+                    sqlRes.status shouldBe HttpStatusCode.Conflict
                     val sqlBody = sqlRes.bodyAsText()
-                    val sqlErr = json.decodeFromString<ApiErrorResponse>(sqlBody)
-                    sqlErr.errorCode shouldBe ApiErrorCode.INTERNAL_ERROR
-                    sqlErr.details["requestId"] shouldBe "req-sql-1"
+                    val sqlErr = json.decodeFromString<StandardErrorResponse>(sqlBody)
+                    sqlErr.code shouldBe StandardErrorCodes.IDEMPOTENCY_CONFLICT
+                    sqlErr.category shouldBe ErrorCategory.CONFLICT
+                    sqlErr.requestId shouldBe "req-sql-1"
                     sqlBody shouldNotContain "room_members"
                     sqlBody shouldNotContain "encrypted_envelope"
                     sqlBody shouldNotContain "uq_room_members"
                     sqlBody shouldNotContain "23505"
 
-                    // 4. 404 Not Found -> JSON envelope
+                    // 4. 404 Not Found -> StandardErrorResponse
                     val notFoundRes = client.get("/does-not-exist")
                     notFoundRes.status shouldBe HttpStatusCode.NotFound
-                    json.decodeFromString<ApiErrorResponse>(notFoundRes.bodyAsText()).errorCode shouldBe ApiErrorCode.NOT_FOUND
+                    json.decodeFromString<StandardErrorResponse>(notFoundRes.bodyAsText()).code shouldBe
+                        StandardErrorCodes.NOT_FOUND
 
-                    // 5. 405 Method Not Allowed -> JSON envelope
+                    // 5. 405 Method Not Allowed -> StandardErrorResponse
                     val methodNotAllowedRes = client.post("/health/live")
                     methodNotAllowedRes.status shouldBe HttpStatusCode.MethodNotAllowed
-                    json.decodeFromString<ApiErrorResponse>(methodNotAllowedRes.bodyAsText()).errorCode shouldBe
-                        ApiErrorCode.INVALID_PAYLOAD
+                    json.decodeFromString<StandardErrorResponse>(methodNotAllowedRes.bodyAsText()).code shouldBe
+                        ApiErrorCode.INVALID_PAYLOAD.name
                 }
             }
         }

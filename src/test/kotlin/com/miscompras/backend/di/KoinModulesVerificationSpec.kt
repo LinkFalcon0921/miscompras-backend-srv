@@ -37,6 +37,9 @@ import com.miscompras.backend.contracts.realtime.RoomRealtimeService
 import com.miscompras.backend.contracts.security.DistributedRateLimitStore
 import com.miscompras.backend.contracts.security.TokenService
 import com.miscompras.backend.contracts.validation.ZeroKnowledgeGuard
+import com.miscompras.backend.errors.ErrorHandlerChainFactory
+import com.miscompras.backend.errors.ErrorHandlingContext
+import com.miscompras.backend.errors.ErrorHandlingOutcome
 import com.miscompras.backend.infrastructure.redis.InMemoryCacheStore
 import com.miscompras.backend.infrastructure.redis.InMemoryIdempotencyStore
 import com.miscompras.backend.infrastructure.redis.InMemoryRateLimitStore
@@ -45,6 +48,7 @@ import com.miscompras.backend.infrastructure.security.DefaultJwksJwtVerifierProv
 import com.miscompras.backend.infrastructure.security.DefaultJwtTokenService
 import com.miscompras.backend.infrastructure.security.JwtVerifierProvider
 import com.miscompras.backend.infrastructure.security.UnsupportedJwksTokenService
+import com.miscompras.core.contracts.ErrorHandlerChainLink
 import com.miscompras.core.contracts.domain.AccessPolicy
 import com.miscompras.core.contracts.domain.EnvelopeValidator
 import com.miscompras.core.contracts.domain.LifecyclePolicyValidator
@@ -126,6 +130,8 @@ class KoinModulesVerificationSpec :
                 koin.get<RoomEventBroadcaster>().shouldBeInstanceOf<InMemoryRoomEventBroadcaster>()
                 koin.get<DistributedRateLimitStore>().shouldBeInstanceOf<InMemoryRateLimitStore>()
                 koin.get<IdempotencyCoordinator>()
+                koin.get<ErrorHandlerChainFactory>()
+                koin.get<ErrorHandlerChainLink<ErrorHandlingContext, ErrorHandlingOutcome>>()
 
                 val health = koin.get<HealthCheckPort>().checkReadiness()
                 health.isReady.shouldBeFalse() // DB not initialized yet, Cache NoOp is Healthy

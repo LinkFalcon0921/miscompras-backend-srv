@@ -1,0 +1,99 @@
+name: GHCR Publish (linux/amd64)
+
+on:
+  push:
+    branches:
+      - main
+      - "docker/*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-scan-publish:
+    name: Build, Trivy Scan & Publish to GHCR (linux/amd64)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Resolve image metadata and tags
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          OWNER_LOWER="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          IMAGE_NAME="ghcr.io/${OWNER_LOWER}/miscompras-backend-srv"
+          VERSION="$(grep -E '^version=' gradle.properties | head -n1 | cut -d'=' -f2 | tr -d '[:space:]')"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          LOCAL_TAG="${IMAGE_NAME}:sha-${SHORT_SHA}"
+
+          if [[ "${GITHUB_REF}" == "refs/heads/main" ]]; then
+            TAGS="${IMAGE_NAME}:PROD,${IMAGE_NAME}:${VERSION},${IMAGE_NAME}:sha-${SHORT_SHA}"
+          else
+            BRANCH_SLUG="$(printf '%s' "${GITHUB_REF_NAME}" | tr '[:upper:]' '[:lower:]' | sed -E 's#/#-#g; s/[^a-z0-9._-]/-/g; s/^-+//; s/-+$//')"
+            TAGS="${IMAGE_NAME}:${BRANCH_SLUG},${IMAGE_NAME}:sha-${SHORT_SHA}"
+          fi
+
+          {
+            echo "owner_lower=${OWNER_LOWER}"
+            echo "image_name=${IMAGE_NAME}"
+            echo "version=${VERSION}"
+            echo "short_sha=${SHORT_SHA}"
+            echo "local_tag=${LOCAL_TAG}"
+            echo "tags=${TAGS}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build linux/amd64 image locally with BuildKit secrets
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: ${{ steps.meta.outputs.local_tag }}
+          build-args: |
+            GPR_OWNER=${{ steps.meta.outputs.owner_lower }}
+            IMAGE_VERSION=${{ steps.meta.outputs.version }}
+            IMAGE_REVISION=${{ github.sha }}
+            IMAGE_SOURCE=${{ github.server_url }}/${{ github.repository }}
+          secrets: |
+            gpr_user=${{ github.actor }}
+            gpr_key=${{ secrets.GITHUB_TOKEN }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Scan image with Trivy (CRITICAL vulnerabilities & secrets)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ steps.meta.outputs.local_tag }}
+          format: table
+          scanners: vuln,secret
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tag and push verified linux/amd64 image to GHCR
+        shell: bash
+        run: |
+          set -euo pipefail
+          IFS=',' read -ra TARGET_TAGS <<< "${{ steps.meta.outputs.tags }}"
+          for tag in "${TARGET_TAGS[@]}"; do
+            if [[ "${tag}" != "${{ steps.meta.outputs.local_tag }}" ]]; then
+              docker tag "${{ steps.meta.outputs.local_tag }}" "${tag}"
+            fi
+            docker push "${tag}"
+          done
