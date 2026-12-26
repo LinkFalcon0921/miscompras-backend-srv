@@ -53,7 +53,30 @@ class DefaultDatabaseFactory(
         val ds = HikariDataSource(hikariConfig)
         dataSource = ds
 
-        val report = DefaultFlywayMigrationRunner(ds).migrate(engine)
+        val effectiveFlywayUrl = config.effectiveFlywayUrl
+        val report =
+            if (effectiveFlywayUrl == config.primaryUrl) {
+                DefaultFlywayMigrationRunner(ds).migrate(engine)
+            } else {
+                logger.info(
+                    "Running Flyway migrations using dedicated FLYWAY_DATABASE_URL (separate from primary DATABASE_URL).",
+                )
+                val flywayConfig =
+                    HikariConfig().apply {
+                        jdbcUrl = effectiveFlywayUrl
+                        username = config.user
+                        password = config.password
+                        driverClassName = "org.postgresql.Driver"
+                        maximumPoolSize = 1
+                        isAutoCommit = true
+                        poolName = "miscompras-flyway-pool"
+                        validate()
+                    }
+                HikariDataSource(flywayConfig).use { flywayDs ->
+                    DefaultFlywayMigrationRunner(flywayDs).migrate(engine)
+                }
+            }
+
         database = Database.connect(ds)
         lastReport = report
         return report

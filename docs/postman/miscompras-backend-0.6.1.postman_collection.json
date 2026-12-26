@@ -1,0 +1,1338 @@
+{
+  "info": {
+    "_postman_id": "a5c8e2d1-6e1f-4c0b-8a5f-061000000001",
+    "name": "MisCompras Backend API v0.6.1 (core 0.6.0)",
+    "description": "Colección Postman v2.1 para `miscompras-backend-srv` v0.6.1 usando los DTOs exactos de `com.miscompras.core:0.6.0` (nombres de campos JSON `snake_case` y `EncryptedEnvelope` válido).\n\n- **Autenticación automática**: El Pre-request Script a nivel de colección firma automáticamente JWTs `HS256` (`sub`, `iss`, `aud`, `jti`, `typ=\"access\"`, `iat`, `nbf`, `exp`) usando `{{jwtSecret}}` para `{{ownerUserId}}` (`{{accessToken}}`) y `{{memberUserId}}` (`{{memberAccessToken}}`).\n- **Idempotencia**: Todas las mutaciones (`POST`, `PATCH`, `DELETE`) incluyen `Idempotency-Key: {{$guid}}`.\n- **Variables encadenadas**: Los scripts `Tests` guardan automáticamente `roomId`, `roomVersion`, `inviteId`, `inviteRawToken`, `cardId`, `cardVersion`, `settlementId`, `settlementVersion` y `lastSequenceNumber`.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Firma automáticamente JWTs HS256 válidos para local (JWT_MODE=hmac)",
+          "function base64Url(wordArray) {",
+          "    return CryptoJS.enc.Base64.stringify(wordArray)",
+          "        .replace(/=+$/, '')",
+          "        .replace(/\\+/g, '-')",
+          "        .replace(/\\//g, '_');",
+          "}",
+          "",
+          "function generateUuidV4() {",
+          "    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {",
+          "        const r = Math.random() * 16 | 0;",
+          "        const v = c === 'x' ? r : (r & 0x3 | 0x8);",
+          "        return v.toString(16);",
+          "    });",
+          "}",
+          "",
+          "function signHs256Jwt(subject, secret, issuer, audience, ttlSeconds) {",
+          "    const now = Math.floor(Date.now() / 1000);",
+          "    const header = { alg: 'HS256', typ: 'JWT' };",
+          "    const payload = {",
+          "        sub: subject,",
+          "        iss: issuer,",
+          "        aud: audience,",
+          "        jti: generateUuidV4(),",
+          "        typ: 'access',",
+          "        iat: now,",
+          "        nbf: now,",
+          "        exp: now + ttlSeconds",
+          "    };",
+          "    const encodedHeader = base64Url(CryptoJS.enc.Utf8.parse(JSON.stringify(header)));",
+          "    const encodedPayload = base64Url(CryptoJS.enc.Utf8.parse(JSON.stringify(payload)));",
+          "    const signingInput = encodedHeader + '.' + encodedPayload;",
+          "    const signature = base64Url(CryptoJS.HmacSHA256(signingInput, secret));",
+          "    return signingInput + '.' + signature;",
+          "}",
+          "",
+          "const jwtSecret = pm.environment.get('jwtSecret');",
+          "if (jwtSecret && jwtSecret.length >= 32) {",
+          "    const issuer = pm.environment.get('jwtIssuer') || 'http://localhost:8080';",
+          "    const audience = pm.environment.get('jwtAudience') || 'miscompras-clients';",
+          "    const ttlSeconds = parseInt(pm.environment.get('jwtExpirationSeconds') || '3600', 10);",
+          "    const ownerUserId = pm.environment.get('ownerUserId') || 'owner-1';",
+          "    const memberUserId = pm.environment.get('memberUserId') || 'member-2';",
+          "",
+          "    pm.environment.set('accessToken', signHs256Jwt(ownerUserId, jwtSecret, issuer, audience, ttlSeconds));",
+          "    pm.environment.set('memberAccessToken', signHs256Jwt(memberUserId, jwtSecret, issuer, audience, ttlSeconds));",
+          "} else {",
+          "    console.warn('jwtSecret no configurado o menor a 32 bytes; omitiendo firma JWT automática.');",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "00 - Health",
+      "description": "Probes de observabilidad (`/health/live`, `/health/ready`) y configuración pública de bootstrap (`/v1/bootstrap/config`).",
+      "item": [
+        {
+          "name": "Health Live",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health/live",
+              "host": ["{{baseUrl}}"],
+              "path": ["health", "live"]
+            },
+            "description": "Liveness probe (`GET /health/live`). No requiere autenticación ni rate limit."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Service status is UP', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.status).to.eql('UP');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Health Ready",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health/ready",
+              "host": ["{{baseUrl}}"],
+              "path": ["health", "ready"]
+            },
+            "description": "Readiness probe (`GET /health/ready`). Verifica conectividad de base de datos y caché/Valkey."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Dependencies are UP', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.status).to.eql('UP');",
+                  "    pm.expect(json.dependencies).to.be.an('object');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bootstrap Config",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/bootstrap/config",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "bootstrap", "config"]
+            },
+            "description": "Configuración pública segura para clientes (`GET /v1/bootstrap/config`). Devuelve `BootstrapConfigDto` con `feature_flags`, `routing_config`, `quotas`, `moderation_rules_version` y `ttl_seconds`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Contains BootstrapConfigDto fields', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('feature_flags');",
+                  "    pm.expect(json).to.have.property('quotas');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01 - Rooms",
+      "description": "Ciclo de vida de salas colaborativas Zero-Knowledge (6 endpoints REST).",
+      "item": [
+        {
+          "name": "Create Room",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lifecycle_mode\": \"PERMANENT\",\n  \"encrypted_metadata\": {\n    \"key_version\": 1,\n    \"algorithm\": \"AES_256_GCM\",\n    \"nonce\": \"bm9uY2Utcm9vbS1jcmVhdGU=\",\n    \"ciphertext\": \"Y2lwaGVyLXJvb20tbWV0YWRhdGEtdjE=\",\n    \"byte_length\": 32,\n    \"schema_version\": 1,\n    \"aad\": \"room:metadata:v1\"\n  },\n  \"owner_encrypted_member_key\": \"enc-owner-member-key-base64-demo\",\n  \"expires_at_epoch_ms\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/rooms",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "rooms"]
+            },
+            "description": "Crea una nueva sala (`CreateRoomRequest` -> `RoomResponse`). Guarda `roomId` y `roomVersion` en el entorno."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "if (pm.response.code === 201) {",
+                  "    const json = pm.response.json();",
+                  "    if (json && json.room && json.room.room_id) {",
+                  "        pm.environment.set('roomId', json.room.room_id);",
+                  "        pm.environment.set('roomVersion', String(json.room.version || 1));",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Rooms",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/rooms",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "rooms"]
+            },
+            "description": "Lista las salas activas del usuario autenticado (`ListRoomsResponse`)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns items array', function () {",
+                  "    pm.expect(pm.response.json().items).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Room by ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/rooms/{{roomId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "rooms", "{{roomId}}"]
+            },
+            "description": "Obtiene el detalle de una sala por `roomId` (`RoomResponse`)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "    const json = pm.response.json();",
+                  "    if (json && json.room && json.room.version) {",
+                  "        pm.environment.set('roomVersion', String(json.room.version));",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update Room",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expected_version\": {{roomVersion}},\n  \"new_status\": \"ACTIVE\",\n  \"encrypted_metadata\": {\n    \"key_version\": 1,\n    \"algorithm\": \"AES_256_GCM\",\n    \"nonce\": \"bm9uY2Utcm9vbS11cGRhdGU=\",\n    \"ciphertext\": \"Y2lwaGVyLXJvb20tbWV0YWRhdGEtdjI=\",\n    \"byte_length\": 32,\n    \"schema_version\": 1,\n    \"aad\": \"room:metadata:v2\"\n  },\n  \"is_immutable\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/rooms/{{roomId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "rooms", "{{roomId}}"]
+            },
+            "description": "Actualiza metadatos cifrados, estado o inmutabilidad de la sala con optimistic locking (`UpdateRoomRequest` -> `RoomResponse`)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "    const json = pm.response.json();",
+                  "    if (json && json.room && json.room.version) {",
+                  "        pm.environment.set('roomVersion', String(json.room.version));",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Soft Delete Room",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/rooms/{{roomId}}?expectedVersion={{roomVersion}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "rooms", "{{roomId}}"],
+              "query": [
+                {
+                  "key": "expectedVersion",
+                  "value": "{{roomVersion}}",
+                  "description": "Versión esperada para optimistic locking (>= 1)."
+                }
+              ]
+            },
+            "description": "Eliminación lógica (soft-delete) de una sala con cooldown de restauración (`RoomResponse`)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "    const json = pm.response.json();",
+                  "    if (json && json.room && json.room.version) {",
+                  "        pm.environment.set('roomVersion', String(json.room.version));",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Restore Room",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expected_version\": {{roomVersion}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/rooms/{{roomId}}/restore",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "rooms", "{{roomId}}", "restore"]
+            },
+            "description": "Restaura una sala eliminada lógicamente una vez transcurrido el cooldown (`RestoreRoomRequest` -> `RoomResponse`)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "    const json = pm.response.json();",
+                  "    if (json && json.room && json.room.version) {",
+                  "        pm.environment.set('roomVersion', String(json.room.version));",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 - Members",
+      "description": "Gestión de miembros de la sala, roles y estado de pago (4 endpoints REST).",
+      "item": [
+        {
+          "name": "List Room Members",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/rooms/{{roomId}}/members",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "rooms", "{{roomId}}", "members"]
+            },
+            "description": "Lista los miembros activos de la sala (`ListRoomMembersResponse`). Nunca expone `encryptedMemberKey`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns items array', function () {",
+                  "    pm.expect(pm.response.json().items).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update Member Roles",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"permission_role\": \"ADMIN\",\n  \"operational_role\": \"BUYER\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/rooms/{{roomId}}/members/{{memberUserId}}/roles",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "rooms", "{{roomId}}", "members", "{{memberUserId}}", "roles"]
+            },
+            "description": "Actualiza `permission_role` (`OWNER` | `ADMIN` | `MEMBER` | `EPHEMERAL_GUEST`) y/o `operational_role` (`BUYER` | `CONSULTANT`) (`UpdateMemberRolesRequest` -> `RoomMemberResponse`)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update Member Payment",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"payment_status\": \"PAID\",\n  \"payment_proof_blob_id\": \"blob-payment-proof-001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/rooms/{{roomId}}/members/{{memberUserId}}/payment",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "rooms", "{{roomId}}", "members", "{{memberUserId}}", "payment"]
+            },
+            "description": "Actualiza `payment_status` (`NOT_APPLICABLE` | `PENDING` | `PAID`) y `payment_proof_blob_id` opcional (`UpdateMemberPaymentRequest` -> `RoomMemberResponse`)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Remove or Leave Member",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/rooms/{{roomId}}/members/{{memberUserId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "rooms", "{{roomId}}", "members", "{{memberUserId}}"]
+            },
+            "description": "Remueve a un miembro de la sala o permite que el propio miembro salga (`204 No Content`)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 204 No Content', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 - Invites",
+      "description": "Creación, listado, canje (`AUTH_STRICT`) y revocación de invitaciones (4 endpoints REST).",
+      "item": [
+        {
+          "name": "Create Invite",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"max_uses\": 5,\n  \"ttl_seconds\": 3600\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/rooms/{{roomId}}/invites",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "rooms", "{{roomId}}", "invites"]
+            },
+            "description": "Crea una invitación para la sala (`CreateInviteRequest` -> `CreatedInviteResponse`). Guarda `inviteId` y `inviteRawToken` en el entorno."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "if (pm.response.code === 201) {",
+                  "    const json = pm.response.json();",
+                  "    if (json && json.invite && json.invite.invite_id) {",
+                  "        pm.environment.set('inviteId', json.invite.invite_id);",
+                  "    }",
+                  "    if (json && json.raw_token) {",
+                  "        pm.environment.set('inviteRawToken', json.raw_token);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Room Invites",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/rooms/{{roomId}}/invites",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "rooms", "{{roomId}}", "invites"]
+            },
+            "description": "Lista las invitaciones de la sala (`ListInvitesResponse`). Nunca expone `tokenHash` ni `raw_token`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns items array', function () {",
+                  "    pm.expect(pm.response.json().items).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Redeem Invite (as Member)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{memberAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"raw_token\": \"{{inviteRawToken}}\",\n  \"encrypted_member_key\": \"enc-member-2-key-base64-demo\",\n  \"timeline_event_payload\": {\n    \"key_version\": 1,\n    \"algorithm\": \"AES_256_GCM\",\n    \"nonce\": \"bm9uY2UtaW52aXRlLXJlZGVlbQ==\",\n    \"ciphertext\": \"Y2lwaGVyLW1lbWJlci1qb2luZWQ=\",\n    \"byte_length\": 32,\n    \"schema_version\": 1,\n    \"aad\": \"room:member:joined\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/invites/redeem",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "invites", "redeem"]
+            },
+            "description": "Canjea `{{inviteRawToken}}` autenticándose automáticamente como `{{memberUserId}}` (`{{memberAccessToken}}`). Protegido por rate limit `AUTH_STRICT` (`RedeemInviteRequest` -> `RedeemedInviteResponse`)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Member joined room', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('member');",
+                  "    pm.expect(json).to.have.property('invite');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Revoke Invite",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/rooms/{{roomId}}/invites/{{inviteId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "rooms", "{{roomId}}", "invites", "{{inviteId}}"]
+            },
+            "description": "Revoca una invitación existente (`204 No Content`)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 204 No Content', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 - Cards",
+      "description": "CRUD Zero-Knowledge de tarjetas cifradas con optimistic locking, soft-delete y restore (6 endpoints REST).",
+      "item": [
+        {
+          "name": "Create Card",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"encrypted_envelope\": {\n    \"key_version\": 1,\n    \"algorithm\": \"AES_256_GCM\",\n    \"nonce\": \"bm9uY2UtY2FyZC1jcmVhdGU=\",\n    \"ciphertext\": \"Y2lwaGVyLWNhcmQtcGF5bG9hZC12MQ==\",\n    \"byte_length\": 48,\n    \"schema_version\": 1,\n    \"aad\": \"room:card:v1\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/rooms/{{roomId}}/cards",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "rooms", "{{roomId}}", "cards"]
+            },
+            "description": "Crea una nueva tarjeta cifrada (`CreateCardPayloadRequest` -> `CardResponse`). Guarda `cardId` y `cardVersion` en el entorno."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "if (pm.response.code === 201) {",
+                  "    const json = pm.response.json();",
+                  "    if (json && json.card && json.card.card_id) {",
+                  "        pm.environment.set('cardId', json.card.card_id);",
+                  "        pm.environment.set('cardVersion', String(json.card.version || 1));",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Room Cards",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/rooms/{{roomId}}/cards?includeDeleted=false",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "rooms", "{{roomId}}", "cards"],
+              "query": [
+                {
+                  "key": "includeDeleted",
+                  "value": "false",
+                  "description": "Booleano estricto (`true` | `false`)."
+                }
+              ]
+            },
+            "description": "Lista las tarjetas de la sala (`ListCardsResponse`)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns items array', function () {",
+                  "    pm.expect(pm.response.json().items).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Card by ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/rooms/{{roomId}}/cards/{{cardId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "rooms", "{{roomId}}", "cards", "{{cardId}}"]
+            },
+            "description": "Obtiene una tarjeta específica por `cardId` (`CardResponse`)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "    const json = pm.response.json();",
+                  "    if (json && json.card && json.card.version) {",
+                  "        pm.environment.set('cardVersion', String(json.card.version));",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update Card",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expected_version\": {{cardVersion}},\n  \"encrypted_envelope\": {\n    \"key_version\": 1,\n    \"algorithm\": \"AES_256_GCM\",\n    \"nonce\": \"bm9uY2UtY2FyZC11cGRhdGU=\",\n    \"ciphertext\": \"Y2lwaGVyLWNhcmQtcGF5bG9hZC12Mg==\",\n    \"byte_length\": 48,\n    \"schema_version\": 1,\n    \"aad\": \"room:card:v2\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/rooms/{{roomId}}/cards/{{cardId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "rooms", "{{roomId}}", "cards", "{{cardId}}"]
+            },
+            "description": "Actualiza el `encrypted_envelope` de una tarjeta con optimistic locking (`UpdateCardPayloadRequest` -> `CardResponse`)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "    const json = pm.response.json();",
+                  "    if (json && json.card && json.card.version) {",
+                  "        pm.environment.set('cardVersion', String(json.card.version));",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Soft Delete Card",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/rooms/{{roomId}}/cards/{{cardId}}?expectedVersion={{cardVersion}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "rooms", "{{roomId}}", "cards", "{{cardId}}"],
+              "query": [
+                {
+                  "key": "expectedVersion",
+                  "value": "{{cardVersion}}",
+                  "description": "Versión esperada para optimistic locking (>= 1)."
+                }
+              ]
+            },
+            "description": "Elimina lógicamente una tarjeta aplicando el cooldown de restauración (`CardResponse`)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "    const json = pm.response.json();",
+                  "    if (json && json.card && json.card.version) {",
+                  "        pm.environment.set('cardVersion', String(json.card.version));",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Restore Card",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expected_version\": {{cardVersion}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/rooms/{{roomId}}/cards/{{cardId}}/restore",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "rooms", "{{roomId}}", "cards", "{{cardId}}", "restore"]
+            },
+            "description": "Restaura una tarjeta eliminada lógicamente después de que haya transcurrido el cooldown (`RestoreCardRequest` -> `CardResponse`)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "    const json = pm.response.json();",
+                  "    if (json && json.card && json.card.version) {",
+                  "        pm.environment.set('cardVersion', String(json.card.version));",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 - Timeline",
+      "description": "Consulta paginada por secuencia monotónica del historial de eventos cifrados de la sala (1 endpoint REST).",
+      "item": [
+        {
+          "name": "List Room Timeline",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/rooms/{{roomId}}/timeline?afterSequence=0&limit=50",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "rooms", "{{roomId}}", "timeline"],
+              "query": [
+                {
+                  "key": "afterSequence",
+                  "value": "0",
+                  "description": "Cursor exclusivo de secuencia (>= 0)."
+                },
+                {
+                  "key": "limit",
+                  "value": "50",
+                  "description": "Tamaño máximo de página (1..maxPageSize)."
+                }
+              ]
+            },
+            "description": "Obtiene una página de eventos cifrados (`SequencePageResult<TimelineEventDto>`)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "    const json = pm.response.json();",
+                  "    pm.test('Returns paginated items', function () {",
+                  "        pm.expect(json.items).to.be.an('array');",
+                  "        pm.expect(json).to.have.property('has_more');",
+                  "    });",
+                  "    if (json && json.next_sequence !== null && json.next_sequence !== undefined) {",
+                  "        pm.environment.set('lastSequenceNumber', String(json.next_sequence));",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "06 - Settlements",
+      "description": "Gestión de liquidaciones y pagos entre miembros de la sala (4 endpoints REST).",
+      "item": [
+        {
+          "name": "Create Settlement",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"payer_user_id\": \"{{memberUserId}}\",\n  \"payee_user_id\": \"{{ownerUserId}}\",\n  \"encrypted_summary\": {\n    \"key_version\": 1,\n    \"algorithm\": \"AES_256_GCM\",\n    \"nonce\": \"bm9uY2Utc2V0dGxlbWVudC12MQ==\",\n    \"ciphertext\": \"Y2lwaGVyLXNldHRsZW1lbnQtc3VtbWFyeS12MQ==\",\n    \"byte_length\": 64,\n    \"schema_version\": 1,\n    \"aad\": \"room:settlement:v1\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/rooms/{{roomId}}/settlements",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "rooms", "{{roomId}}", "settlements"]
+            },
+            "description": "Crea una liquidación entre `payer_user_id` y `payee_user_id` distintos (`CreateSettlementRequest` -> `SettlementResponse`). Guarda `settlementId` y `settlementVersion` en el entorno."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "if (pm.response.code === 201) {",
+                  "    const json = pm.response.json();",
+                  "    if (json && json.settlement && json.settlement.settlement_id) {",
+                  "        pm.environment.set('settlementId', json.settlement.settlement_id);",
+                  "        pm.environment.set('settlementVersion', String(json.settlement.version || 1));",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Room Settlements",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/rooms/{{roomId}}/settlements",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "rooms", "{{roomId}}", "settlements"],
+              "query": [
+                {
+                  "key": "paymentStatus",
+                  "value": "PENDING",
+                  "description": "Filtro opcional (`NOT_APPLICABLE` | `PENDING` | `PAID`).",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Lista las liquidaciones de la sala (`ListSettlementsResponse`). Activa el query param `paymentStatus` para filtrar por estado."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns items array', function () {",
+                  "    pm.expect(pm.response.json().items).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Settlement by ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/rooms/{{roomId}}/settlements/{{settlementId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "rooms", "{{roomId}}", "settlements", "{{settlementId}}"]
+            },
+            "description": "Obtiene una liquidación específica por `settlementId` (`SettlementResponse`)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "    const json = pm.response.json();",
+                  "    if (json && json.settlement && json.settlement.version) {",
+                  "        pm.environment.set('settlementVersion', String(json.settlement.version));",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update Settlement",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expected_version\": {{settlementVersion}},\n  \"payment_status\": \"PAID\",\n  \"encrypted_summary\": {\n    \"key_version\": 1,\n    \"algorithm\": \"AES_256_GCM\",\n    \"nonce\": \"bm9uY2Utc2V0dGxlbWVudC12Mg==\",\n    \"ciphertext\": \"Y2lwaGVyLXNldHRsZW1lbnQtc3VtbWFyeS12Mg==\",\n    \"byte_length\": 64,\n    \"schema_version\": 1,\n    \"aad\": \"room:settlement:v2\"\n  },\n  \"mark_immutable\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/rooms/{{roomId}}/settlements/{{settlementId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "rooms", "{{roomId}}", "settlements", "{{settlementId}}"]
+            },
+            "description": "Actualiza el estado de pago, resumen cifrado o marca como inmutable una liquidación con optimistic locking (`UpdateSettlementRequest` -> `SettlementResponse`)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "    const json = pm.response.json();",
+                  "    if (json && json.settlement && json.settlement.version) {",
+                  "        pm.environment.set('settlementVersion', String(json.settlement.version));",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "07 - SSE Stream",
+      "description": "Streaming en tiempo real vía Server-Sent Events (`text/event-stream`) con soporte de reanudación por `Last-Event-ID` o `afterSequence`.",
+      "item": [
+        {
+          "name": "Stream Room Events (SSE)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/event-stream"
+              },
+              {
+                "key": "Last-Event-ID",
+                "value": "{{lastSequenceNumber}}",
+                "description": "Opcional: reanuda desde la última secuencia recibida (tiene prioridad sobre afterSequence).",
+                "disabled": true
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/rooms/{{roomId}}/stream",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "rooms", "{{roomId}}", "stream"],
+              "query": [
+                {
+                  "key": "afterSequence",
+                  "value": "{{lastSequenceNumber}}",
+                  "description": "Opcional: cursor exclusivo de secuencia (>= 0) si no se envía Last-Event-ID.",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Abre el stream SSE en tiempo real de la sala (`GET /v1/rooms/{roomId}/stream`). Emite eventos `timeline_event`, `heartbeat` y `resync_required`."
+          }
+        },
+        {
+          "name": "System SSE Ping",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/event-stream"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/system/sse-ping",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "system", "sse-ping"]
+            },
+            "description": "Prueba rápida de conectividad SSE (`GET /api/v1/system/sse-ping`). Emite un único frame `heartbeat` y cierra la conexión."
+          }
+        }
+      ]
+    }
+  ]
+}

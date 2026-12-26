@@ -20,6 +20,7 @@ import com.miscompras.backend.contracts.config.SseConfig
 import com.miscompras.core.contracts.ApiLimits
 import com.miscompras.core.contracts.domain.EnvelopePolicyConfig
 import com.miscompras.core.models.DefaultEncryptionAlgorithms
+import org.slf4j.LoggerFactory
 import java.net.URI
 
 /**
@@ -183,6 +184,14 @@ class DefaultEnvConfigLoader(
                     if (databaseUrl.isNotEmpty() && !databaseUrl.startsWith("jdbc:postgresql://")) {
                         errors += "Invalid DATABASE_URL. Must start with 'jdbc:postgresql://'."
                     }
+                    val flywayDatabaseUrl =
+                        configSource
+                            .get("db.flyway.url", "FLYWAY_DATABASE_URL")
+                            ?.trim()
+                            ?.takeIf { it.isNotEmpty() }
+                    if (flywayDatabaseUrl != null && !flywayDatabaseUrl.startsWith("jdbc:postgresql://")) {
+                        errors += "Invalid FLYWAY_DATABASE_URL. Must start with 'jdbc:postgresql://'."
+                    }
                     val databaseUser = requireNonBlank("db.user", "DATABASE_USER")
                     val databasePassword = requireNonBlank("db.password", "DATABASE_PASSWORD")
                     val poolSize =
@@ -192,13 +201,23 @@ class DefaultEnvConfigLoader(
                             default = DatabaseEngineConfig.Postgres.DEFAULT_POSTGRES_POOL_SIZE,
                         )
                     if (databaseUrl.isNotEmpty() && databaseUser.isNotEmpty()) {
-                        DatabaseEngineConfig.Postgres(
-                            primaryUrl = databaseUrl,
-                            user = databaseUser,
-                            password = databasePassword,
-                            maxPoolSize = poolSize,
-                            readReplicaUrls = readReplicas,
-                        )
+                        DatabaseEngineConfig
+                            .Postgres(
+                                primaryUrl = databaseUrl,
+                                user = databaseUser,
+                                password = databasePassword,
+                                maxPoolSize = poolSize,
+                                readReplicaUrls = readReplicas,
+                                flywayUrl = flywayDatabaseUrl,
+                            ).also { pg ->
+                                if (pg.isTransactionPoolerWithoutPrepareThresholdZero()) {
+                                    logger.warn(
+                                        "DATABASE_URL targets port :6543 (Supabase Transaction Pooler) without " +
+                                            "'prepareThreshold=0'. Add '?prepareThreshold=0' to avoid prepared-statement " +
+                                            "collisions with Supavisor.",
+                                    )
+                                }
+                            }
                     } else {
                         null
                     }
@@ -577,6 +596,7 @@ class DefaultEnvConfigLoader(
     }
 
     private companion object {
+        val logger = LoggerFactory.getLogger(DefaultEnvConfigLoader::class.java)
         const val DEFAULT_SERVICE_VERSION = "0.6.3"
         const val DEFAULT_CORE_VERSION = "0.6.0"
         val VALID_LOG_LEVELS = setOf("TRACE", "DEBUG", "INFO", "WARN", "ERROR")

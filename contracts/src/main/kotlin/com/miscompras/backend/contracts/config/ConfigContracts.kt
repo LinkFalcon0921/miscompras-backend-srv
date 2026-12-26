@@ -114,6 +114,7 @@ sealed interface DatabaseEngineConfig {
         val password: String,
         override val maxPoolSize: Int = DEFAULT_POSTGRES_POOL_SIZE,
         override val readReplicaUrls: List<String> = emptyList(),
+        val flywayUrl: String? = null,
     ) : DatabaseEngineConfig {
         init {
             require(primaryUrl.isNotBlank()) { "Postgres primaryUrl must not be blank." }
@@ -123,8 +124,25 @@ sealed interface DatabaseEngineConfig {
 
         override val engine: DatabaseEngine = DatabaseEngine.POSTGRESQL
 
+        /** Effective JDBC URL used for Flyway migrations, falling back to [primaryUrl]. */
+        val effectiveFlywayUrl: String
+            get() = flywayUrl?.takeIf { it.isNotBlank() } ?: primaryUrl
+
+        /**
+         * Returns `true` when [primaryUrl] targets a transaction pooler on port `:6543`
+         * without `prepareThreshold=0`, risking prepared-statement collisions under Supavisor.
+         */
+        fun isTransactionPoolerWithoutPrepareThresholdZero(): Boolean {
+            val lower = primaryUrl.lowercase()
+            val targetsPort6543 = TRANSACTION_POOLER_PORT_REGEX.containsMatchIn(lower)
+            val hasPrepareThresholdZero = PREPARE_THRESHOLD_ZERO_REGEX.containsMatchIn(lower)
+            return targetsPort6543 && !hasPrepareThresholdZero
+        }
+
         companion object {
             const val DEFAULT_POSTGRES_POOL_SIZE: Int = 10
+            private val TRANSACTION_POOLER_PORT_REGEX = Regex(""":6543(?:/|\?|$)""")
+            private val PREPARE_THRESHOLD_ZERO_REGEX = Regex("""(?:[?&])preparethreshold=0(?:&|$)""")
         }
     }
 }

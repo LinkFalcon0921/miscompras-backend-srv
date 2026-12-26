@@ -100,3 +100,16 @@ Si una versión en producción presenta incidencias:
 2. **Opción A (Dokploy directo):** En `miscompras-backend-prod` -> **Deployments**, haz clic en **Rollback** sobre el deployment anterior exitoso, o cambia temporalmente la referencia de Git al tag `v0.1.0` y ejecuta **Redeploy**.
 3. **Opción B (Git revert controlado):** Crea un `hotfix/*` o `git revert` sobre `main` siguiendo el flujo de emergencia (y sincroniza `main -> staging -> develop`) verificando que las migraciones de Flyway sean compatibles hacia atrás (Flyway no hace rollback automático de DDL destructivo; aplicar siempre migraciones *expand-and-contract*).
 4. Valida `/health/live`, `/health/ready` y logs JSON tras el rollback.
+
+---
+
+## 3. Checklist de Regresión en Vivo (Rauthy + Supabase Pooler)
+
+Ejecuta esta verificación manual al promover cambios de Auth/JWKS o persistencia hacia `staging` / `production`:
+
+| Área | Verificación | Criterio **Pass** | Criterio **Fail** |
+| :--- | :--- | :--- | :--- |
+| **Supabase Session Pooler (`:5432`)** | Arrancar con `FLYWAY_DATABASE_URL` apuntando a `:5432?sslmode=require` y `DATABASE_URL` a `:6543?prepareThreshold=0&sslmode=require`. | Logs muestran migraciones Flyway completadas usando la URL dedicada, sin errores de `pg_advisory_lock`, y el pool temporal de Flyway se cierra tras migrar. | Timeout/error de lock en Flyway o conexiones residuales en `:5432`. |
+| **Supabase Transaction Pooler (`:6543`)** | Ejecutar `GET /health/ready`, creación concurrente de tarjetas/salas y `PATCH` con `expectedVersion`. | `200 OK` en `/health/ready`, `201`/`200` en mutaciones, `409` limpio en colisión optimista, sin errores `prepared statement "..." already exists` ni `WARN` de `prepareThreshold=0`. | Error `SQLState 42P05` / `26000` o advertencia al arrancar por `:6543` sin `prepareThreshold=0`. |
+| **Rauthy OIDC (`JWT_MODE=jwks`)** | Validar configuración fail-fast y enviar requests con token válido (`kid` activo), token expirado, `iss`/`aud` inválido y `kid` desconocido. | Token válido responde `200`/`201`; todos los inválidos responden `401` JSON uniforme sin filtrar stack traces ni claims. En `staging`/`production` rechaza `http://` en `JWT_JWKS_URL`. | `500`, aceptación de token inválido o arranque permitido sin HTTPS. |
+| **Rotación de llaves Rauthy** | Rotar/añadir nueva llave `kid` en Rauthy y enviar un request autenticado con el nuevo JWT sin reiniciar el BFF. | El BFF refresca JWKS automáticamente (respetando caché/rate-limit) y acepta el token nuevo sin caída de servicio. | `401` persistente hasta reiniciar el contenedor. |
