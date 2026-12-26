@@ -45,7 +45,7 @@ object RateLimitNames {
 private data class DistributedRateLimitSettings(
     val config: RateLimitConfig,
     val store: DistributedRateLimitStore,
-    val enabled: Boolean,
+    val isEnabled: () -> Boolean,
 )
 
 private class RouteRateLimitPluginConfig {
@@ -76,7 +76,7 @@ private val DistributedRateLimitRoutePlugin =
             val settings =
                 call.application.attributes.getOrNull(DistributedRateLimitSettingsKey)
                     ?: return@on
-            if (!settings.enabled) return@on
+            if (!settings.isEnabled()) return@on
 
             val (limit, subject) = resolveQuotaAndSubject(call, profile, settings.config)
             val decision =
@@ -102,13 +102,14 @@ fun Application.configureRateLimiting(
     rateLimitConfig: RateLimitConfig,
     rateLimitStore: DistributedRateLimitStore,
     enabled: Boolean = true,
+    isEnabled: () -> Boolean = { enabled },
 ) {
     attributes.put(
         DistributedRateLimitSettingsKey,
         DistributedRateLimitSettings(
             config = rateLimitConfig,
             store = rateLimitStore,
-            enabled = enabled,
+            isEnabled = isEnabled,
         ),
     )
 }

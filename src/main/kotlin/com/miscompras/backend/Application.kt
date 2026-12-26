@@ -165,7 +165,7 @@ fun Application.module(
     configureRateLimiting(
         rateLimitConfig = config.rateLimit,
         rateLimitStore = distributedRateLimitStore,
-        enabled = featureFlagProvider.isEnabled(BackendFeatureFlag.RATE_LIMITING_ENABLED),
+        isEnabled = { featureFlagProvider.isEnabled(BackendFeatureFlag.RATE_LIMITING_ENABLED) },
     )
     configureSecurity(jwtVerifierProvider)
     configureSse()
@@ -214,7 +214,10 @@ fun Application.module(
             idempotencyCoordinator = idempotencyCoordinator,
             maxBodyBytes = maxBodyBytes,
         )
-        roomSseRoutes(roomRealtimeService = roomRealtimeService)
+        roomSseRoutes(
+            roomRealtimeService = roomRealtimeService,
+            isRealtimeEnabled = { featureFlagProvider.isEnabled(BackendFeatureFlag.SSE_REALTIME_ENABLED) },
+        )
         systemRoutes()
     }
 }

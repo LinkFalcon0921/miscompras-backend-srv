@@ -6,6 +6,22 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.7.5] - 2026-12-26
+
+### Fixed
+- **Evaluación dinámica por request en `RateLimiting` y `RoomSseRoutes`:**
+  - `Application.configureRateLimiting(...)` ahora acepta `isEnabled: () -> Boolean` (manteniendo `enabled: Boolean` retrocompatible) evaluado en cada request para bypass en caliente cuando `RATE_LIMITING_ENABLED` cambia sin reiniciar Ktor.
+  - `RoomSseAdmissionPlugin` (`RoomSseRoutes.kt`) ahora evalúa `isRealtimeEnabled: () -> Boolean` (`SSE_REALTIME_ENABLED`) antes de `authorizeStream` y de comprometer el stream SSE, respondiendo `503 SERVICE_UNAVAILABLE` (sin usar `FLAG_PROVIDER_UNAVAILABLE`) cuando el feature se desactiva intencionalmente.
+
+### Added
+- **Harness reusable y suites de simulación dinámica de Feature Flags:**
+  - Nuevo `ControllableFlagSimulationHarness` (`src/test/.../flags/ControllableFlagSimulationHarness.kt`) respaldado por `MutableUnleashSdkClient` y `ControllableCacheStore`.
+  - Nuevas suites Kotest `FlagDynamicSimulationSpec` (ciclo completo `Unleash → CacheStore → EnvBootstrap → recuperación`, `revision` determinista/rotativa, short-circuit `401`/`403` con caché caliente y éxito parcial `FLAG_TYPE_MISMATCH`) y `ServiceFlagReactionSpec` (reacción en caliente de `RATE_LIMITING_ENABLED`, `E2EE_STRICT_AAD_REQUIRED` vía `StandardZeroKnowledgeGuard`, `SSE_REALTIME_ENABLED` y estabilidad de `GET /v1/rooms/{roomId}/snapshot`).
+
+### Changed
+- Versión del servicio actualizada a `0.7.5` (`gradle.properties` y `VersionInfo.kt`), manteniendo `com.miscompras.core:0.8.0` y los símbolos `@Deprecated`.
+- Actualizado `docs/ROADMAP_AND_VERSIONING.md` registrando la subfase `4.2.2` (`0.7.5`).
+
 ## [0.7.4] - 2026-12-26
 
 ### Added

@@ -37,7 +37,7 @@ data class VersionInfo(
 
     companion object {
         const val DEFAULT_SERVICE_NAME: String = "miscompras-backend-srv"
-        const val DEFAULT_SERVICE_VERSION: String = "0.7.4"
+        const val DEFAULT_SERVICE_VERSION: String = "0.7.5"
         const val DEFAULT_CORE_VERSION: String = "0.8.0"
         private val SEMVER_REGEX: Regex = Regex("^\\d+\\.\\d+\\.\\d+$")
     }
