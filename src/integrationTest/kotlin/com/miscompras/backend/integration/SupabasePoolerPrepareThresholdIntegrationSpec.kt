@@ -98,9 +98,10 @@ class SupabasePoolerPrepareThresholdIntegrationSpec :
                                 .selectAll()
                                 .where { RoomsTable.id eq "non-existent-room" }
                                 .forUpdate()
-                                .count()
+                                .toList()
+                                .size
                         }
-                    lockedRows shouldBe 0L
+                    lockedRows shouldBe 0
                 } finally {
                     factory.close()
                 }
