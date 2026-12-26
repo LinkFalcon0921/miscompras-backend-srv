@@ -43,3 +43,30 @@ interface CacheStore :
 
     suspend fun ping(): Boolean
 }
+
+/**
+ * Deterministic key builder port isolating cache/Valkey namespaces per environment and domain.
+ */
+interface CacheKeyBuilder {
+    fun cacheKey(
+        namespace: String,
+        id: String,
+    ): String
+
+    fun idempotencyKey(
+        userId: String,
+        idempotencyKey: String,
+    ): String
+
+    fun rateLimitKey(
+        bucket: String,
+        subject: String,
+    ): String
+
+    fun roomEventsChannel(roomId: String): String
+
+    fun flagSnapshotKey(
+        platform: String,
+        environment: String,
+    ): String
+}

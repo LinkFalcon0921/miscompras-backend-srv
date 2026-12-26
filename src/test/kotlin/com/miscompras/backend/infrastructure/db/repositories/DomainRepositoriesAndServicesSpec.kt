@@ -6,6 +6,7 @@ import com.miscompras.backend.application.services.DefaultMemberService
 import com.miscompras.backend.application.services.DefaultRoomService
 import com.miscompras.backend.application.services.DefaultSettlementService
 import com.miscompras.backend.application.services.DefaultTimelineService
+import com.miscompras.backend.application.services.DefaultZeroKnowledgeGuard
 import com.miscompras.backend.contracts.common.BackendDomainException
 import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.common.IdGenerator
@@ -21,7 +22,7 @@ import com.miscompras.backend.contracts.domain.RedeemInviteCommand
 import com.miscompras.backend.contracts.domain.UpdateCardCommand
 import com.miscompras.backend.contracts.domain.UpdateRoomCommand
 import com.miscompras.backend.contracts.domain.UpdateSettlementCommand
-import com.miscompras.backend.contracts.validation.StandardZeroKnowledgeGuard
+import com.miscompras.backend.infrastructure.db.DefaultFlywayMigrationRunner
 import com.miscompras.backend.infrastructure.db.DefaultTursoDatabaseProvider
 import com.miscompras.core.contracts.ApiErrorCode
 import com.miscompras.core.contracts.SequencePageRequest
@@ -99,10 +100,11 @@ class DomainRepositoriesAndServicesSpec :
                 override fun validateMediaBlobSize(byteLength: Long): PolicyDecision = PolicyDecision.Allowed
             }
 
-        describe("SqlExceptionMapper") {
+        describe("DefaultSqlExceptionMapper") {
             it("maps SQLite and PostgreSQL constraint errors to safe AppErrors without leaking SQL or table names") {
+                val mapper = DefaultSqlExceptionMapper()
                 val pgUnique =
-                    SqlExceptionMapper.toDomainException(
+                    mapper.toDomainException(
                         SQLException("duplicate key violates uq_room_invites on table room_invites", "23505"),
                     )
                 pgUnique.httpStatus shouldBe 409
@@ -110,22 +112,22 @@ class DomainRepositoriesAndServicesSpec :
                 pgUnique.message shouldNotContain "room_invites"
                 pgUnique.message shouldNotContain "uq_room_invites"
 
-                val pgFk = SqlExceptionMapper.toDomainException(SQLException("fk_cards_creator_member", "23503"))
+                val pgFk = mapper.toDomainException(SQLException("fk_cards_creator_member", "23503"))
                 pgFk.httpStatus shouldBe 409
                 pgFk.message shouldNotContain "fk_cards_creator_member"
 
-                val pgCheck = SqlExceptionMapper.toDomainException(SQLException("chk_cards_byte_size", "23514"))
+                val pgCheck = mapper.toDomainException(SQLException("chk_cards_byte_size", "23514"))
                 pgCheck.httpStatus shouldBe 422
                 pgCheck.errorCode shouldBe ApiErrorCode.VALIDATION_ERROR
                 pgCheck.message shouldNotContain "chk_cards_byte_size"
 
-                SqlExceptionMapper.mapToAppError(null, 2067).httpStatus shouldBe 409
-                SqlExceptionMapper.mapToAppError(null, 1555).httpStatus shouldBe 409
-                SqlExceptionMapper.mapToAppError(null, 787).httpStatus shouldBe 409
-                SqlExceptionMapper.mapToAppError(null, 275).httpStatus shouldBe 422
-                SqlExceptionMapper.mapToAppError(null, 1299).httpStatus shouldBe 422
-                SqlExceptionMapper.mapToAppError(null, 19, "UNIQUE constraint failed: room_invites.token_hash").httpStatus shouldBe 409
-                SqlExceptionMapper.mapToAppError("08006", 0).httpStatus shouldBe 500
+                mapper.mapToAppError(null, 2067).httpStatus shouldBe 409
+                mapper.mapToAppError(null, 1555).httpStatus shouldBe 409
+                mapper.mapToAppError(null, 787).httpStatus shouldBe 409
+                mapper.mapToAppError(null, 275).httpStatus shouldBe 422
+                mapper.mapToAppError(null, 1299).httpStatus shouldBe 422
+                mapper.mapToAppError(null, 19, "UNIQUE constraint failed: room_invites.token_hash").httpStatus shouldBe 409
+                mapper.mapToAppError("08006", 0).httpStatus shouldBe 500
             }
         }
 
@@ -136,13 +138,14 @@ class DomainRepositoriesAndServicesSpec :
                 val provider =
                     DefaultTursoDatabaseProvider(
                         DatabaseEngineConfig.Turso(primaryUrl = "file:$dbFile", maxPoolSize = 1),
+                        ::DefaultFlywayMigrationRunner,
                     )
                 provider.init()
 
                 try {
                     val clock = MutableClock()
                     val ids = CounterIdGenerator()
-                    val zkGuard = StandardZeroKnowledgeGuard(permissiveEnvelopeValidator, permissiveFlags)
+                    val zkGuard = DefaultZeroKnowledgeGuard(permissiveEnvelopeValidator, permissiveFlags)
                     val lifecycleValidator =
                         object : LifecyclePolicyValidator {
                             override fun computeRestoreCooldownUntilEpochMs(deletedAtEpochMs: Long): Long = deletedAtEpochMs + 2_000L
@@ -170,12 +173,13 @@ class DomainRepositoriesAndServicesSpec :
                                 }
                         }
 
-                    val roomRepo = DefaultRoomRepository()
-                    val memberRepo = DefaultMemberRepository()
-                    val inviteRepo = DefaultInviteRepository()
-                    val cardRepo = DefaultCardRepository()
-                    val timelineRepo = DefaultTimelineRepository()
-                    val settlementRepo = DefaultSettlementRepository()
+                    val sqlMapper = DefaultSqlExceptionMapper()
+                    val roomRepo = DefaultRoomRepository(sqlMapper)
+                    val memberRepo = DefaultMemberRepository(sqlMapper)
+                    val inviteRepo = DefaultInviteRepository(sqlMapper)
+                    val cardRepo = DefaultCardRepository(sqlMapper)
+                    val timelineRepo = DefaultTimelineRepository(sqlMapper)
+                    val settlementRepo = DefaultSettlementRepository(sqlMapper)
 
                     val roomService =
                         DefaultRoomService(provider, roomRepo, memberRepo, timelineRepo, zkGuard, lifecycleValidator, clock, ids)

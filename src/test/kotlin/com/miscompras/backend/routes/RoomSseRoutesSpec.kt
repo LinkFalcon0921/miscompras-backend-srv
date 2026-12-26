@@ -1,6 +1,5 @@
 package com.miscompras.backend.routes
 
-import com.miscompras.backend.application.services.CacheKeyBuilder
 import com.miscompras.backend.application.services.DefaultRealtimePublisher
 import com.miscompras.backend.application.services.DefaultRoomRealtimeService
 import com.miscompras.backend.contracts.common.ClockProvider
@@ -20,6 +19,9 @@ import com.miscompras.backend.contracts.persistence.TransactionIsolation
 import com.miscompras.backend.contracts.persistence.TransactionMode
 import com.miscompras.backend.contracts.persistence.TransactionRunner
 import com.miscompras.backend.contracts.persistence.TransactionScope
+import com.miscompras.backend.errors.DefaultErrorHandlerChainFactory
+import com.miscompras.backend.infrastructure.db.repositories.DefaultSqlExceptionMapper
+import com.miscompras.backend.infrastructure.redis.DefaultCacheKeyBuilder
 import com.miscompras.backend.infrastructure.redis.InMemoryRateLimitStore
 import com.miscompras.backend.infrastructure.redis.InMemoryRoomEventBroadcaster
 import com.miscompras.backend.infrastructure.security.DefaultJwtTokenService
@@ -59,6 +61,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.take
@@ -98,7 +101,7 @@ class RoomSseRoutesSpec :
                 override suspend fun <T> execute(
                     mode: TransactionMode,
                     isolation: TransactionIsolation,
-                    block: suspend TransactionScope.() -> T,
+                    block: TransactionScope.() -> T,
                 ): T =
                     block(
                         object : TransactionScope {
@@ -179,7 +182,7 @@ class RoomSseRoutesSpec :
                 val roomRepo = mockk<RoomRepository>()
                 val memberRepo = mockk<MemberRepository>()
                 val timelineService = mockk<TimelineService>()
-                val keyBuilder = CacheKeyBuilder(keyPrefix = "mc", environment = AppEnvironment.LOCAL)
+                val keyBuilder = DefaultCacheKeyBuilder(keyPrefix = "mc", environment = AppEnvironment.LOCAL)
                 val broadcaster = InMemoryRoomEventBroadcaster(keyBuilder)
                 val realtimeService =
                     DefaultRoomRealtimeService(
@@ -192,9 +195,9 @@ class RoomSseRoutesSpec :
                         clockProvider = fixedClock,
                     )
 
-                coEvery { memberRepo.findMember("room-1", "intruder-1") } returns null
-                coEvery { memberRepo.findMember("room-deleted", "member-1") } returns memberRecord("room-deleted", "member-1")
-                coEvery { roomRepo.findById("room-deleted", includeDeleted = false) } returns null
+                every { memberRepo.findMember("room-1", "intruder-1") } returns null
+                every { memberRepo.findMember("room-deleted", "member-1") } returns memberRecord("room-deleted", "member-1")
+                every { roomRepo.findById("room-deleted", includeDeleted = false) } returns null
 
                 val intruderToken = jwtService.generateToken("intruder-1")
                 val memberToken = jwtService.generateToken("member-1")
@@ -202,7 +205,7 @@ class RoomSseRoutesSpec :
                 testApplication {
                     application {
                         configureSerialization()
-                        configureStatusPages()
+                        configureStatusPages(DefaultErrorHandlerChainFactory(DefaultSqlExceptionMapper()).create())
                         configureRateLimiting(
                             rateLimitConfig = RateLimitConfig(),
                             rateLimitStore = InMemoryRateLimitStore(keyBuilder, fixedClock),
@@ -240,7 +243,7 @@ class RoomSseRoutesSpec :
                 val roomRepo = mockk<RoomRepository>()
                 val memberRepo = mockk<MemberRepository>()
                 val timelineService = mockk<TimelineService>()
-                val keyBuilder = CacheKeyBuilder(keyPrefix = "mc", environment = AppEnvironment.LOCAL)
+                val keyBuilder = DefaultCacheKeyBuilder(keyPrefix = "mc", environment = AppEnvironment.LOCAL)
                 val broadcaster = InMemoryRoomEventBroadcaster(keyBuilder)
                 val publisher = DefaultRealtimePublisher(broadcaster)
                 val realtimeService =
@@ -254,8 +257,8 @@ class RoomSseRoutesSpec :
                         clockProvider = fixedClock,
                     )
 
-                coEvery { memberRepo.findMember("room-1", "user-1") } returns memberRecord("room-1", "user-1")
-                coEvery { roomRepo.findById("room-1", includeDeleted = false) } returns roomRecord("room-1", currentSequence = 3L)
+                every { memberRepo.findMember("room-1", "user-1") } returns memberRecord("room-1", "user-1")
+                every { roomRepo.findById("room-1", includeDeleted = false) } returns roomRecord("room-1", currentSequence = 3L)
                 coEvery { timelineService.getLatestSequence("room-1", "user-1") } returns 3L
                 coEvery {
                     timelineService.listTimeline(
@@ -276,7 +279,7 @@ class RoomSseRoutesSpec :
                 testApplication {
                     application {
                         configureSerialization()
-                        configureStatusPages()
+                        configureStatusPages(DefaultErrorHandlerChainFactory(DefaultSqlExceptionMapper()).create())
                         configureRateLimiting(
                             rateLimitConfig = RateLimitConfig(),
                             rateLimitStore = InMemoryRateLimitStore(keyBuilder, fixedClock),
@@ -329,7 +332,7 @@ class RoomSseRoutesSpec :
                 val roomRepo = mockk<RoomRepository>()
                 val memberRepo = mockk<MemberRepository>()
                 val timelineService = mockk<TimelineService>()
-                val keyBuilder = CacheKeyBuilder(keyPrefix = "mc", environment = AppEnvironment.LOCAL)
+                val keyBuilder = DefaultCacheKeyBuilder(keyPrefix = "mc", environment = AppEnvironment.LOCAL)
                 val broadcaster = InMemoryRoomEventBroadcaster(keyBuilder)
                 val publisher = DefaultRealtimePublisher(broadcaster)
                 val realtimeService =
@@ -343,8 +346,8 @@ class RoomSseRoutesSpec :
                         clockProvider = fixedClock,
                     )
 
-                coEvery { memberRepo.findMember("room-2", "user-2") } returns memberRecord("room-2", "user-2")
-                coEvery { roomRepo.findById("room-2", includeDeleted = false) } returns roomRecord("room-2", currentSequence = 10L)
+                every { memberRepo.findMember("room-2", "user-2") } returns memberRecord("room-2", "user-2")
+                every { roomRepo.findById("room-2", includeDeleted = false) } returns roomRecord("room-2", currentSequence = 10L)
                 coEvery { timelineService.getLatestSequence("room-2", "user-2") } returns 10L
 
                 val token = jwtService.generateToken("user-2")
@@ -352,7 +355,7 @@ class RoomSseRoutesSpec :
                 testApplication {
                     application {
                         configureSerialization()
-                        configureStatusPages()
+                        configureStatusPages(DefaultErrorHandlerChainFactory(DefaultSqlExceptionMapper()).create())
                         configureRateLimiting(
                             rateLimitConfig = RateLimitConfig(),
                             rateLimitStore = InMemoryRateLimitStore(keyBuilder, fixedClock),

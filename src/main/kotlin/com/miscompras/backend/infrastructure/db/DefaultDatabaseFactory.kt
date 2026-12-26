@@ -6,34 +6,52 @@ import com.miscompras.backend.contracts.health.ComponentHealth
 import com.miscompras.backend.contracts.health.HealthStatus
 import com.miscompras.backend.contracts.persistence.DatabaseProvider
 import com.miscompras.backend.contracts.persistence.MigrationReport
+import com.miscompras.backend.contracts.persistence.MigrationRunner
 import com.miscompras.backend.contracts.persistence.TransactionIsolation
 import com.miscompras.backend.contracts.persistence.TransactionMode
 import com.miscompras.backend.contracts.persistence.TransactionRunner
 import com.miscompras.backend.contracts.persistence.TransactionScope
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.slf4j.MDCContext
 import kotlinx.coroutines.withContext
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.slf4j.LoggerFactory
 import java.sql.Connection
+import javax.sql.DataSource
+import kotlin.coroutines.coroutineContext
 import kotlin.time.measureTimedValue
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class DefaultDatabaseFactory(
     private val config: DatabaseEngineConfig.Postgres,
+    private val migrationRunnerFactory: (DataSource) -> MigrationRunner,
+    private val dbDispatcher: CoroutineDispatcher =
+        Dispatchers.IO.limitedParallelism(config.maxPoolSize.coerceAtLeast(1)),
 ) : DatabaseProvider,
     TransactionRunner {
     private val logger = LoggerFactory.getLogger(DefaultDatabaseFactory::class.java)
+
+    @Volatile
     private var dataSource: HikariDataSource? = null
+
+    @Volatile
     private var database: Database? = null
+
+    @Volatile
     private var lastReport: MigrationReport? = null
 
     override val engine: DatabaseEngine = config.engine
     override val componentName: String = config.engineName
 
+    @Synchronized
     override fun init(): MigrationReport {
         lastReport?.let { return it }
 
@@ -56,7 +74,7 @@ class DefaultDatabaseFactory(
         val effectiveFlywayUrl = config.effectiveFlywayUrl
         val report =
             if (effectiveFlywayUrl == config.primaryUrl) {
-                DefaultFlywayMigrationRunner(ds).migrate(engine)
+                migrationRunnerFactory(ds).migrate(engine)
             } else {
                 logger.info(
                     "Running Flyway migrations using dedicated FLYWAY_DATABASE_URL (separate from primary DATABASE_URL).",
@@ -76,7 +94,7 @@ class DefaultDatabaseFactory(
                     }
                 val flywayDs = HikariDataSource(flywayConfig)
                 try {
-                    DefaultFlywayMigrationRunner(flywayDs).migrate(engine)
+                    migrationRunnerFactory(flywayDs).migrate(engine)
                 } finally {
                     flywayDs.close()
                 }
@@ -98,15 +116,18 @@ class DefaultDatabaseFactory(
 
         val (ok, elapsed) =
             measureTimedValue {
-                runCatching {
-                    withContext(Dispatchers.IO) {
+                try {
+                    withContext(dbDispatcher + MDCContext()) {
                         transaction(db = db) {
                             exec("SELECT 1") { rs -> rs.next() && rs.getInt(1) == 1 } ?: false
                         }
                     }
-                }.onFailure { ex ->
+                } catch (ex: CancellationException) {
+                    throw ex
+                } catch (ex: Exception) {
                     logger.warn("PostgreSQL readiness check failed: {}", ex.message)
-                }.getOrDefault(false)
+                    false
+                }
             }
 
         val status =
@@ -125,7 +146,7 @@ class DefaultDatabaseFactory(
     override suspend fun <T> execute(
         mode: TransactionMode,
         isolation: TransactionIsolation,
-        block: suspend TransactionScope.() -> T,
+        block: TransactionScope.() -> T,
     ): T {
         val db = checkNotNull(database) { "Database must be initialized before executing transactions." }
         val jdbcIsolation =
@@ -142,17 +163,19 @@ class DefaultDatabaseFactory(
                 override val isolation: TransactionIsolation = isolation
             }
 
-        return withContext(Dispatchers.IO) {
+        return withContext(dbDispatcher + MDCContext()) {
+            coroutineContext.ensureActive()
             transaction(
                 db = db,
                 transactionIsolation = jdbcIsolation,
                 readOnly = readOnly,
             ) {
-                runBlocking { scope.block() }
+                scope.block()
             }
         }
     }
 
+    @Synchronized
     override fun close() {
         database?.let { TransactionManager.closeAndUnregister(it) }
         database = null

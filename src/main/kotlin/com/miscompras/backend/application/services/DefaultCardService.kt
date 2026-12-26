@@ -319,7 +319,7 @@ class DefaultCardService(
         return restoredCard
     }
 
-    private suspend fun requireActiveMember(
+    private fun requireActiveMember(
         roomId: String,
         actorUserId: String,
     ) {
@@ -331,7 +331,7 @@ class DefaultCardService(
             )
     }
 
-    private suspend fun requireActiveMemberAndMutableRoom(
+    private fun requireActiveMemberAndMutableRoom(
         roomId: String,
         actorUserId: String,
     ) {

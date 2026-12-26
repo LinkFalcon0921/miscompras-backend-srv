@@ -35,7 +35,7 @@ val securityModule =
             val jwtConfig = get<AppConfig>().jwt
             when (jwtConfig.mode) {
                 JwtMode.HMAC ->
-                    (get<JwtVerifierProvider>() as? DefaultJwtTokenService)
+                    (get<JwtVerifierProvider>() as? TokenService)
                         ?: DefaultJwtTokenService(
                             config = jwtConfig,
                             clockProvider = get<ClockProvider>(),

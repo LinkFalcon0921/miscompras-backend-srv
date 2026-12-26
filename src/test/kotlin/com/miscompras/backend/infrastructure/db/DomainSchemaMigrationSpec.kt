@@ -35,7 +35,7 @@ class DomainSchemaMigrationSpec :
                     enforceForeignKeys = true,
                     busyTimeoutMs = 5_000L,
                 )
-            val provider = DefaultTursoDatabaseProvider(config)
+            val provider = DefaultTursoDatabaseProvider(config, ::DefaultFlywayMigrationRunner)
             try {
                 provider.init()
                 block(provider)
@@ -100,6 +100,7 @@ class DomainSchemaMigrationSpec :
                             enforceForeignKeys = true,
                             busyTimeoutMs = 5_000L,
                         ),
+                        ::DefaultFlywayMigrationRunner,
                     )
                 try {
                     val report = provider.init()

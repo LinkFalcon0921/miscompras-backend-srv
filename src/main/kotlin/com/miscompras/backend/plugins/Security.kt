@@ -5,7 +5,6 @@ import com.auth0.jwt.interfaces.Payload
 import com.miscompras.backend.contracts.common.AppError
 import com.miscompras.backend.contracts.config.JwtMode
 import com.miscompras.backend.contracts.security.AuthenticatedPrincipalPayload
-import com.miscompras.backend.infrastructure.security.DefaultJwtTokenService
 import com.miscompras.backend.infrastructure.security.JwtVerifierProvider
 import com.miscompras.core.contracts.ApiHeaders
 import io.ktor.http.HttpStatusCode
@@ -82,7 +81,7 @@ internal fun extractHmacPrincipalPayload(
 ): AuthenticatedPrincipalPayload? {
     val subject = payload.subject?.takeIf { it.isNotBlank() } ?: return null
     val tokenId = payload.id?.takeIf { it.isNotBlank() } ?: return null
-    val tokenType = payload.getClaim(DefaultJwtTokenService.CLAIM_TOKEN_TYPE)?.asString()
+    val tokenType = payload.getClaim(AuthenticatedPrincipalPayload.CLAIM_TOKEN_TYPE)?.asString()
     val hasValidAudience = payload.audience?.contains(expectedAudience) == true
 
     if (tokenType != AuthenticatedPrincipalPayload.TOKEN_TYPE_ACCESS || !hasValidAudience) {
@@ -109,7 +108,7 @@ internal fun extractJwksPrincipalPayload(
 
     // Inspect the payload `typ` claim (NOT header `decoded.type`) to support Rauthy access tokens
     // while explicitly rejecting Refresh and ID tokens.
-    val rawPayloadTyp = payload.getClaim(DefaultJwtTokenService.CLAIM_TOKEN_TYPE)?.asString()?.trim()
+    val rawPayloadTyp = payload.getClaim(AuthenticatedPrincipalPayload.CLAIM_TOKEN_TYPE)?.asString()?.trim()
     val normalizedPayloadTyp = rawPayloadTyp?.lowercase()?.takeIf { it.isNotEmpty() }
     if (normalizedPayloadTyp != null) {
         if (normalizedPayloadTyp in DISALLOWED_JWKS_PAYLOAD_TYPES) return null

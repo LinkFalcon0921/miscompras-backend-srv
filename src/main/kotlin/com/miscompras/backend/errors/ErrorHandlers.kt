@@ -265,7 +265,9 @@ class NotFoundErrorHandler : ErrorHandlerChainLink<ErrorHandlingContext, ErrorHa
  * 7. Translates uncaught Exposed/JDBC SQL exceptions via [SqlExceptionMapper] without leaking
  * table names, columns, constraints, or raw SQL.
  */
-class SqlPersistenceErrorHandler : ErrorHandlerChainLink<ErrorHandlingContext, ErrorHandlingOutcome>() {
+class SqlPersistenceErrorHandler(
+    private val sqlExceptionMapper: SqlExceptionMapper,
+) : ErrorHandlerChainLink<ErrorHandlingContext, ErrorHandlingOutcome>() {
     override fun tryHandle(
         cause: Throwable,
         context: ErrorHandlingContext,
@@ -273,7 +275,7 @@ class SqlPersistenceErrorHandler : ErrorHandlerChainLink<ErrorHandlingContext, E
         if (cause is SQLTransientException) return null
         if (cause !is ExposedSQLException && cause !is SQLException) return null
 
-        val mapped = SqlExceptionMapper.toDomainException(cause)
+        val mapped = sqlExceptionMapper.toDomainException(cause)
         val severity =
             if (mapped.httpStatus >= 500) {
                 ErrorLogSeverity.ERROR

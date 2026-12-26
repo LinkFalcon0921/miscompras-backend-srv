@@ -1,6 +1,5 @@
 package com.miscompras.backend.integration
 
-import com.miscompras.backend.application.services.CacheKeyBuilder
 import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.config.AppEnvironment
 import com.miscompras.backend.contracts.config.RedisConfig
@@ -9,6 +8,7 @@ import com.miscompras.backend.contracts.domain.IdempotencyRecord
 import com.miscompras.backend.contracts.domain.IdempotencyState
 import com.miscompras.backend.contracts.health.HealthStatus
 import com.miscompras.backend.contracts.realtime.RoomBroadcastMessage
+import com.miscompras.backend.infrastructure.redis.DefaultCacheKeyBuilder
 import com.miscompras.backend.infrastructure.redis.DefaultValkeyCacheStore
 import com.miscompras.backend.infrastructure.redis.DefaultValkeyClientProvider
 import com.miscompras.backend.infrastructure.redis.DefaultValkeyIdempotencyStore
@@ -34,7 +34,7 @@ class ValkeyAdaptersIntegrationSpec :
     DescribeSpec({
         val valkeyContainer = IntegrationContainersSupport.createValkeyContainer()
         lateinit var clientProvider: DefaultValkeyClientProvider
-        val keyBuilder = CacheKeyBuilder(keyPrefix = "mc", environment = AppEnvironment.LOCAL)
+        val keyBuilder = DefaultCacheKeyBuilder(keyPrefix = "mc", environment = AppEnvironment.LOCAL)
         val clock =
             object : ClockProvider {
                 override fun nowEpochMillis(): Long = System.currentTimeMillis()

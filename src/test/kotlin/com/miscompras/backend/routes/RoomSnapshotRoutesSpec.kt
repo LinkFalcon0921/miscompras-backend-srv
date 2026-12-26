@@ -66,10 +66,9 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
-import io.mockk.coEvery
-import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import java.nio.file.Files
 import java.util.UUID
 
@@ -106,7 +105,7 @@ class RoomSnapshotRoutesSpec :
                         override suspend fun <T> execute(
                             mode: TransactionMode,
                             isolation: TransactionIsolation,
-                            block: suspend TransactionScope.() -> T,
+                            block: TransactionScope.() -> T,
                         ): T {
                             capturedModes += mode to isolation
                             val scope =
@@ -174,11 +173,11 @@ class RoomSnapshotRoutesSpec :
                         version = 1L,
                     )
 
-                coEvery { roomRepo.findById("room-1", includeDeleted = false) } returns room
-                coEvery { memberRepo.findMember("room-1", "owner-1") } returns member
-                coEvery { memberRepo.listActiveMembers("room-1") } returns listOf(member)
-                coEvery { cardRepo.listByRoom("room-1", includeDeleted = false) } returns listOf(card)
-                coEvery { settlementRepo.listByRoom("room-1", paymentStatus = null) } returns listOf(settlement)
+                every { roomRepo.findById("room-1", includeDeleted = false) } returns room
+                every { memberRepo.findMember("room-1", "owner-1") } returns member
+                every { memberRepo.listActiveMembers("room-1") } returns listOf(member)
+                every { cardRepo.listByRoom("room-1", includeDeleted = false) } returns listOf(card)
+                every { settlementRepo.listByRoom("room-1", paymentStatus = null) } returns listOf(settlement)
                 every { clock.nowEpochMillis() } returns 9_999L
 
                 val service =
@@ -202,7 +201,7 @@ class RoomSnapshotRoutesSpec :
                 result.snapshotSequence shouldBe 7L
                 result.serverTimeEpochMs shouldBe 9_999L
 
-                coVerify(exactly = 1) { memberRepo.findMember("room-1", "owner-1") }
+                verify(exactly = 1) { memberRepo.findMember("room-1", "owner-1") }
             }
         }
 
@@ -244,15 +243,15 @@ class RoomSnapshotRoutesSpec :
                         unauthErr.code shouldBe StandardErrorCodes.UNAUTHORIZED
                         unauthErr.category shouldBe ErrorCategory.AUTH
 
-                        // 2. Non-existent room -> 404 NOT_FOUND StandardErrorResponse
+                        // 2. Non-existent room -> 403 FORBIDDEN (membership-first anti-IDOR parity with getRoom, closing roomId oracle)
                         val missingRes =
                             client.get(ApiRoutes.ROOM_SNAPSHOT.replace("{roomId}", "non-existent-room")) {
                                 header(HttpHeaders.Authorization, "Bearer $ownerToken")
                             }
-                        missingRes.status shouldBe HttpStatusCode.NotFound
+                        missingRes.status shouldBe HttpStatusCode.Forbidden
                         val missingErr = json.decodeFromString<StandardErrorResponse>(missingRes.bodyAsText())
-                        missingErr.code shouldBe StandardErrorCodes.NOT_FOUND
-                        missingErr.category shouldBe ErrorCategory.NOT_FOUND
+                        missingErr.code shouldBe StandardErrorCodes.FORBIDDEN
+                        missingErr.category shouldBe ErrorCategory.AUTH
 
                         // 3. Create room, invite & redeem member-user, add 2 cards (delete 1), add 2 settlements
                         val createRoomRes =

@@ -16,9 +16,11 @@ import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 
-class DefaultMemberRepository : MemberRepository {
-    override suspend fun addMember(member: RoomMemberRecord): RoomMemberRecord =
-        SqlExceptionMapper.runMapped {
+class DefaultMemberRepository(
+    private val sqlExceptionMapper: SqlExceptionMapper,
+) : MemberRepository {
+    override fun addMember(member: RoomMemberRecord): RoomMemberRecord =
+        sqlExceptionMapper.runMapped {
             RoomMembersTable.insert {
                 it[roomId] = member.roomId
                 it[userId] = member.userId
@@ -35,12 +37,12 @@ class DefaultMemberRepository : MemberRepository {
             member
         }
 
-    override suspend fun findMember(
+    override fun findMember(
         roomId: String,
         userId: String,
         includeDeleted: Boolean,
     ): RoomMemberRecord? =
-        SqlExceptionMapper.runMapped {
+        sqlExceptionMapper.runMapped {
             RoomMembersTable
                 .selectAll()
                 .where {
@@ -50,8 +52,8 @@ class DefaultMemberRepository : MemberRepository {
                 ?.toMemberRecord()
         }
 
-    override suspend fun listActiveMembers(roomId: String): List<RoomMemberRecord> =
-        SqlExceptionMapper.runMapped {
+    override fun listActiveMembers(roomId: String): List<RoomMemberRecord> =
+        sqlExceptionMapper.runMapped {
             RoomMembersTable
                 .selectAll()
                 .where {
@@ -60,14 +62,14 @@ class DefaultMemberRepository : MemberRepository {
                 .map { it.toMemberRecord() }
         }
 
-    override suspend fun updateRoles(
+    override fun updateRoles(
         roomId: String,
         userId: String,
         permissionRole: RoomPermissionRole?,
         operationalRole: LiveOperationalRole?,
         updatedAtEpochMs: Long,
     ): RoomMemberRecord? =
-        SqlExceptionMapper.runMapped {
+        sqlExceptionMapper.runMapped {
             val updated =
                 RoomMembersTable.update({
                     (RoomMembersTable.roomId eq roomId) and
@@ -81,14 +83,14 @@ class DefaultMemberRepository : MemberRepository {
             if (updated == 0) null else findMember(roomId, userId, includeDeleted = false)
         }
 
-    override suspend fun updatePayment(
+    override fun updatePayment(
         roomId: String,
         userId: String,
         paymentStatus: MemberPaymentStatus,
         paymentProofBlobId: String?,
         updatedAtEpochMs: Long,
     ): RoomMemberRecord? =
-        SqlExceptionMapper.runMapped {
+        sqlExceptionMapper.runMapped {
             val updated =
                 RoomMembersTable.update({
                     (RoomMembersTable.roomId eq roomId) and
@@ -102,14 +104,14 @@ class DefaultMemberRepository : MemberRepository {
             if (updated == 0) null else findMember(roomId, userId, includeDeleted = false)
         }
 
-    override suspend fun updateMemberSecurity(
+    override fun updateMemberSecurity(
         roomId: String,
         userId: String,
         status: MemberStatus?,
         encryptedMemberKey: String?,
         updatedAtEpochMs: Long,
     ): RoomMemberRecord? =
-        SqlExceptionMapper.runMapped {
+        sqlExceptionMapper.runMapped {
             val updated =
                 RoomMembersTable.update({
                     (RoomMembersTable.roomId eq roomId) and
@@ -123,12 +125,12 @@ class DefaultMemberRepository : MemberRepository {
             if (updated == 0) null else findMember(roomId, userId, includeDeleted = false)
         }
 
-    override suspend fun softRemoveMember(
+    override fun softRemoveMember(
         roomId: String,
         userId: String,
         deletedAtEpochMs: Long,
     ): Boolean =
-        SqlExceptionMapper.runMapped {
+        sqlExceptionMapper.runMapped {
             val updated =
                 RoomMembersTable.update({
                     (RoomMembersTable.roomId eq roomId) and

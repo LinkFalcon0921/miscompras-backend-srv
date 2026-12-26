@@ -11,15 +11,18 @@ import com.miscompras.backend.infrastructure.db.repositories.DefaultInviteReposi
 import com.miscompras.backend.infrastructure.db.repositories.DefaultMemberRepository
 import com.miscompras.backend.infrastructure.db.repositories.DefaultRoomRepository
 import com.miscompras.backend.infrastructure.db.repositories.DefaultSettlementRepository
+import com.miscompras.backend.infrastructure.db.repositories.DefaultSqlExceptionMapper
 import com.miscompras.backend.infrastructure.db.repositories.DefaultTimelineRepository
+import com.miscompras.backend.infrastructure.db.repositories.SqlExceptionMapper
 import org.koin.dsl.module
 
 val repositoryModule =
     module {
-        single<RoomRepository> { DefaultRoomRepository() }
-        single<MemberRepository> { DefaultMemberRepository() }
-        single<InviteRepository> { DefaultInviteRepository() }
-        single<CardRepository> { DefaultCardRepository() }
-        single<TimelineRepository> { DefaultTimelineRepository() }
-        single<SettlementRepository> { DefaultSettlementRepository() }
+        single<SqlExceptionMapper> { DefaultSqlExceptionMapper() }
+        single<RoomRepository> { DefaultRoomRepository(sqlExceptionMapper = get()) }
+        single<MemberRepository> { DefaultMemberRepository(sqlExceptionMapper = get()) }
+        single<InviteRepository> { DefaultInviteRepository(sqlExceptionMapper = get()) }
+        single<CardRepository> { DefaultCardRepository(sqlExceptionMapper = get()) }
+        single<TimelineRepository> { DefaultTimelineRepository(sqlExceptionMapper = get()) }
+        single<SettlementRepository> { DefaultSettlementRepository(sqlExceptionMapper = get()) }
     }

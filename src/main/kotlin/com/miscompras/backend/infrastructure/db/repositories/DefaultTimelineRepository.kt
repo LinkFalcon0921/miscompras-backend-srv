@@ -19,10 +19,11 @@ import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 
 class DefaultTimelineRepository(
+    private val sqlExceptionMapper: SqlExceptionMapper,
     private val json: Json = createCoreJson(),
 ) : TimelineRepository {
-    override suspend fun append(event: TimelineEventRecord): TimelineEventRecord =
-        SqlExceptionMapper.runMapped {
+    override fun append(event: TimelineEventRecord): TimelineEventRecord =
+        sqlExceptionMapper.runMapped {
             TimelineEventsTable.insert {
                 it[id] = event.id
                 it[roomId] = event.roomId
@@ -36,13 +37,13 @@ class DefaultTimelineRepository(
             event
         }
 
-    override suspend fun listByRoom(
+    override fun listByRoom(
         roomId: String,
         page: SequencePageRequest,
         limits: PaginationLimitsConfig,
     ): SequencePageResult<TimelineEventRecord> {
         page.requireWithin(limits)
-        return SqlExceptionMapper.runMapped {
+        return sqlExceptionMapper.runMapped {
             val afterSequence = page.afterSequence
             val fetched =
                 TimelineEventsTable
@@ -68,8 +69,8 @@ class DefaultTimelineRepository(
         }
     }
 
-    override suspend fun latestSequence(roomId: String): Long =
-        SqlExceptionMapper.runMapped {
+    override fun latestSequence(roomId: String): Long =
+        sqlExceptionMapper.runMapped {
             TimelineEventsTable
                 .selectAll()
                 .where { TimelineEventsTable.roomId eq roomId }

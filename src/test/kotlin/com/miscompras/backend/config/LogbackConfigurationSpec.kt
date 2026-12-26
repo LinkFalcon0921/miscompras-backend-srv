@@ -1,5 +1,6 @@
 package com.miscompras.backend.config
 
+import ch.qos.logback.classic.AsyncAppender
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.LoggerContext
@@ -11,6 +12,8 @@ import ch.qos.logback.classic.spi.LoggingEvent
 import ch.qos.logback.core.ConsoleAppender
 import ch.qos.logback.core.status.Status
 import io.kotest.core.spec.style.DescribeSpec
+import io.kotest.matchers.booleans.shouldBeFalse
+import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -38,7 +41,7 @@ class LogbackConfigurationSpec :
         }
 
         describe("Logback XML configurations (logback.xml & logback-prod.xml)") {
-            it("loads logback.xml cleanly with zero warnings, STDOUT PatternLayoutEncoder, and DEBUG default") {
+            it("loads logback.xml cleanly with zero warnings, AsyncAppender -> STDOUT PatternLayoutEncoder, and DEBUG default") {
                 val context = loadLogbackResource("logback.xml")
                 try {
                     val problems =
@@ -47,14 +50,17 @@ class LogbackConfigurationSpec :
 
                     val root = context.getLogger(Slf4jLogger.ROOT_LOGGER_NAME)
                     root.level shouldBe Level.DEBUG
-                    val appender = root.getAppender("STDOUT").shouldBeInstanceOf<ConsoleAppender<ILoggingEvent>>()
-                    appender.encoder.shouldBeInstanceOf<PatternLayoutEncoder>()
+                    val asyncAppender = root.getAppender("ASYNC_STDOUT").shouldBeInstanceOf<AsyncAppender>()
+                    asyncAppender.queueSize shouldBe 1024
+                    asyncAppender.isIncludeCallerData.shouldBeFalse()
+                    val stdout = asyncAppender.getAppender("STDOUT").shouldBeInstanceOf<ConsoleAppender<ILoggingEvent>>()
+                    stdout.encoder.shouldBeInstanceOf<PatternLayoutEncoder>()
                 } finally {
                     context.stop()
                 }
             }
 
-            it("loads logback-prod.xml cleanly with INFO default and native JsonEncoder escaping newlines") {
+            it("loads logback-prod.xml cleanly with INFO default, neverBlock AsyncAppender, and native JsonEncoder preserving MDC") {
                 val context = loadLogbackResource("logback-prod.xml")
                 try {
                     val problems =
@@ -63,8 +69,12 @@ class LogbackConfigurationSpec :
 
                     val root = context.getLogger(Slf4jLogger.ROOT_LOGGER_NAME)
                     root.level shouldBe Level.INFO
-                    val appender = root.getAppender("STDOUT").shouldBeInstanceOf<ConsoleAppender<ILoggingEvent>>()
-                    val encoder = appender.encoder.shouldBeInstanceOf<JsonEncoder>()
+                    val asyncAppender = root.getAppender("ASYNC_STDOUT").shouldBeInstanceOf<AsyncAppender>()
+                    asyncAppender.queueSize shouldBe 1024
+                    asyncAppender.isIncludeCallerData.shouldBeFalse()
+                    asyncAppender.isNeverBlock.shouldBeTrue()
+                    val stdout = asyncAppender.getAppender("STDOUT").shouldBeInstanceOf<ConsoleAppender<ILoggingEvent>>()
+                    val encoder = stdout.encoder.shouldBeInstanceOf<JsonEncoder>()
 
                     val logger = context.getLogger("com.miscompras.test") as Logger
                     val event =
