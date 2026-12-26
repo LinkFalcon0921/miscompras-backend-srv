@@ -5,6 +5,13 @@ import com.miscompras.backend.contracts.cache.CacheStore
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.FeatureFlagProvider
+import com.miscompras.backend.contracts.domain.CardService
+import com.miscompras.backend.contracts.domain.IdempotencyCoordinator
+import com.miscompras.backend.contracts.domain.InviteService
+import com.miscompras.backend.contracts.domain.MemberService
+import com.miscompras.backend.contracts.domain.RoomService
+import com.miscompras.backend.contracts.domain.SettlementService
+import com.miscompras.backend.contracts.domain.TimelineService
 import com.miscompras.backend.contracts.persistence.DatabaseLifecycle
 import com.miscompras.backend.contracts.realtime.RoomEventBroadcaster
 import com.miscompras.backend.contracts.realtime.RoomRealtimeService
@@ -19,10 +26,17 @@ import com.miscompras.backend.plugins.configureSecurity
 import com.miscompras.backend.plugins.configureSerialization
 import com.miscompras.backend.plugins.configureSse
 import com.miscompras.backend.plugins.configureStatusPages
+import com.miscompras.backend.routes.DEFAULT_BODY_JSON_OVERHEAD_BYTES
 import com.miscompras.backend.routes.bootstrapRoutes
+import com.miscompras.backend.routes.cardRoutes
 import com.miscompras.backend.routes.healthRoutes
+import com.miscompras.backend.routes.inviteRoutes
+import com.miscompras.backend.routes.memberRoutes
+import com.miscompras.backend.routes.roomRoutes
 import com.miscompras.backend.routes.roomSseRoutes
+import com.miscompras.backend.routes.settlementRoutes
 import com.miscompras.backend.routes.systemRoutes
+import com.miscompras.backend.routes.timelineRoutes
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationStopped
 import io.ktor.server.cio.CIO
@@ -56,6 +70,13 @@ fun Application.module(
     val cacheStore: CacheStore by inject()
     val roomEventBroadcaster: RoomEventBroadcaster by inject()
     val roomRealtimeService: RoomRealtimeService by inject()
+    val roomService: RoomService by inject()
+    val memberService: MemberService by inject()
+    val inviteService: InviteService by inject()
+    val cardService: CardService by inject()
+    val timelineService: TimelineService by inject()
+    val settlementService: SettlementService by inject()
+    val idempotencyCoordinator: IdempotencyCoordinator by inject()
     val distributedRateLimitStore: DistributedRateLimitStore by inject()
     val jwtVerifierProvider: JwtVerifierProvider by inject()
 
@@ -116,6 +137,8 @@ fun Application.module(
     configureSecurity(jwtVerifierProvider)
     configureSse()
 
+    val maxBodyBytes = config.envelopePolicy.maxPayloadBytes + DEFAULT_BODY_JSON_OVERHEAD_BYTES
+
     routing {
         healthRoutes(
             databaseLifecycle = databaseLifecycle,
@@ -124,6 +147,35 @@ fun Application.module(
         bootstrapRoutes(
             appConfig = config,
             featureFlagProvider = featureFlagProvider,
+        )
+        roomRoutes(
+            roomService = roomService,
+            idempotencyCoordinator = idempotencyCoordinator,
+            maxBodyBytes = maxBodyBytes,
+        )
+        memberRoutes(
+            memberService = memberService,
+            idempotencyCoordinator = idempotencyCoordinator,
+            maxBodyBytes = maxBodyBytes,
+        )
+        inviteRoutes(
+            inviteService = inviteService,
+            idempotencyCoordinator = idempotencyCoordinator,
+            maxBodyBytes = maxBodyBytes,
+        )
+        cardRoutes(
+            cardService = cardService,
+            idempotencyCoordinator = idempotencyCoordinator,
+            maxBodyBytes = maxBodyBytes,
+        )
+        timelineRoutes(
+            timelineService = timelineService,
+            paginationLimits = config.pagination,
+        )
+        settlementRoutes(
+            settlementService = settlementService,
+            idempotencyCoordinator = idempotencyCoordinator,
+            maxBodyBytes = maxBodyBytes,
         )
         roomSseRoutes(roomRealtimeService = roomRealtimeService)
         systemRoutes()

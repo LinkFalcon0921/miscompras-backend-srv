@@ -45,7 +45,7 @@ class DefaultDatabaseFactory(
                 driverClassName = "org.postgresql.Driver"
                 maximumPoolSize = config.maxPoolSize
                 isAutoCommit = false
-                transactionIsolation = "TRANSACTION_REPEATABLE_READ"
+                transactionIsolation = "TRANSACTION_READ_COMMITTED"
                 poolName = "miscompras-hikari-pool"
                 validate()
             }

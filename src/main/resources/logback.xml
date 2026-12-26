@@ -2,23 +2,11 @@
     <property name="APP_ENV" value="${APP_ENV:-local}"/>
     <property name="LOG_LEVEL" value="${LOG_LEVEL:-INFO}"/>
 
-    <if condition='property("APP_ENV").equalsIgnoreCase("staging") || property("APP_ENV").equalsIgnoreCase("production")'>
-        <then>
-            <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
-                <encoder class="net.logstash.logback.encoder.LogstashEncoder">
-                    <includeMdcKeyName>requestId</includeMdcKeyName>
-                    <customFields>{"service":"miscompras-backend-srv","env":"${APP_ENV}"}</customFields>
-                </encoder>
-            </appender>
-        </then>
-        <else>
-            <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
-                <encoder>
-                    <pattern>%d{YYYY-MM-dd HH:mm:ss.SSS} [%thread] %-5level [%X{requestId:-no-req-id}] %logger{36} - %msg%n</pattern>
-                </encoder>
-            </appender>
-        </else>
-    </if>
+    <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [%X{requestId:-no-req-id}] %logger{36} - %msg%n</pattern>
+        </encoder>
+    </appender>
 
     <root level="${LOG_LEVEL}">
         <appender-ref ref="STDOUT"/>

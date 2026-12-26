@@ -32,10 +32,13 @@ object RateLimitNames {
     /** Moderate per-IP quota for public bootstrap endpoints (`/v1/bootstrap/config`). */
     val PUBLIC_BOOTSTRAP: RateLimitProfile = RateLimitProfile("public-bootstrap")
 
-    /** Strict per-IP quota reserved for authentication and invite endpoints (Phase 2.3 / 3). */
+    /** Strict per-user (or per-IP fallback) quota reserved for authentication and invite redemption endpoints. */
     val AUTH_STRICT: RateLimitProfile = RateLimitProfile("auth-strict")
 
-    /** Per-user quota keyed by authenticated JWT `userId` with fallback to client IP. */
+    /** Per-user quota for mutating REST endpoints (`POST`, `PATCH`, `DELETE`). */
+    val API_MUTATIONS: RateLimitProfile = RateLimitProfile("api-mutations")
+
+    /** Per-user quota keyed by authenticated JWT `userId` with fallback to client IP (reads & SSE). */
     val API_AUTHENTICATED: RateLimitProfile = RateLimitProfile("api-authenticated")
 }
 
@@ -52,11 +55,15 @@ private class RouteRateLimitPluginConfig {
 private val DistributedRateLimitSettingsKey =
     AttributeKey<DistributedRateLimitSettings>("DistributedRateLimitSettings")
 
-private object PassThroughRateLimitSelector : RouteSelector() {
+private class RateLimitRouteSelector(
+    private val profile: RateLimitProfile,
+) : RouteSelector() {
     override suspend fun evaluate(
         context: RoutingResolveContext,
         segmentIndex: Int,
     ): RouteSelectorEvaluation = RouteSelectorEvaluation.Transparent
+
+    override fun toString(): String = "(rateLimit:${profile.name})"
 }
 
 private val DistributedRateLimitRoutePlugin =
@@ -110,7 +117,7 @@ fun Route.rateLimit(
     name: RateLimitProfile,
     build: Route.() -> Unit,
 ): Route {
-    val scopedRoute = createChild(PassThroughRateLimitSelector)
+    val scopedRoute = createChild(RateLimitRouteSelector(name))
     scopedRoute.install(DistributedRateLimitRoutePlugin) {
         profile = name
     }
@@ -128,18 +135,22 @@ private fun resolveQuotaAndSubject(
             config.publicBootstrapRequestsPerMinute to "ip:${call.clientIpKey()}"
 
         RateLimitNames.AUTH_STRICT ->
-            config.authRequestsPerMinute to "ip:${call.clientIpKey()}"
+            config.authRequestsPerMinute to userOrIpSubject(call)
 
-        else -> {
-            val userId = call.principal<AuthenticatedUserPrincipal>()?.userId
-            val subject =
-                if (!userId.isNullOrBlank()) {
-                    "user:$userId"
-                } else {
-                    "ip:${call.clientIpKey()}"
-                }
-            config.defaultRequestsPerMinute to subject
-        }
+        RateLimitNames.API_MUTATIONS ->
+            config.mutationsRequestsPerMinute to userOrIpSubject(call)
+
+        else ->
+            config.defaultRequestsPerMinute to userOrIpSubject(call)
     }
+
+private fun userOrIpSubject(call: ApplicationCall): String {
+    val userId = call.principal<AuthenticatedUserPrincipal>()?.userId
+    return if (!userId.isNullOrBlank()) {
+        "user:$userId"
+    } else {
+        "ip:${call.clientIpKey()}"
+    }
+}
 
 private fun ApplicationCall.clientIpKey(): String = request.origin.remoteAddress.takeIf { it.isNotBlank() } ?: "unknown"

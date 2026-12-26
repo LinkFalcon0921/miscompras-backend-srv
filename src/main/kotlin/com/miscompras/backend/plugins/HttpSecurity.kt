@@ -81,6 +81,7 @@ fun Application.configureHttpSecurity(
 
         exposeHeader(REQUEST_ID_HEADER)
         exposeHeader(ApiHeaders.RETRY_AFTER)
+        exposeHeader(ApiHeaders.IDEMPOTENCY_REPLAYED)
         allowCredentials = true
     }
 }
