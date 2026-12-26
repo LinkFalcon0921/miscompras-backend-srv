@@ -10,9 +10,17 @@ import com.miscompras.core.models.FlagPlatform
 import com.miscompras.core.models.FlagValue
 
 /**
- * Default immutable [FeatureFlagProvider] unified with [FeatureFlagEvaluator] (or backed directly
- * by a resolved boolean map for isolated unit tests).
+ * Legacy [FeatureFlagProvider] adapter retained for `0.6.x` compatibility during the `0.7.x`
+ * migration window.
+ *
+ * Scheduled for removal in `0.8.x` / `0.9.x` once all BFF consumers migrate directly to
+ * [FeatureFlagEvaluator] / `ScopedFlagManager` backed by `EnvBootstrapFlagProviderLink` (`core:0.7.0`).
  */
+@Deprecated(
+    message =
+        "Replaced by FeatureFlagEvaluator / ScopedFlagManager backed by EnvBootstrapFlagProviderLink " +
+            "(com.miscompras.core:0.7.0). Scheduled for removal in 0.8.x/0.9.x.",
+)
 class DefaultFeatureFlagProvider private constructor(
     private val resolvedFlags: Map<String, Boolean>,
     private val evaluator: FeatureFlagEvaluator?,

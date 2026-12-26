@@ -1,5 +1,6 @@
 package com.miscompras.backend.flags
 
+import com.miscompras.backend.config.DefaultFeatureFlagProvider
 import com.miscompras.backend.config.DefaultHierarchicalConfigSource
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.AppEnvironment
@@ -30,6 +31,7 @@ import com.miscompras.core.models.FlagEntry
 import com.miscompras.core.models.FlagEnvironment
 import com.miscompras.core.models.FlagEvaluationContext
 import com.miscompras.core.models.FlagPlatform
+import com.miscompras.core.models.FlagValueType
 import com.miscompras.core.models.createCoreJson
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.DescribeSpec
@@ -130,26 +132,25 @@ class EnvBootstrapFlagsSpec :
             }
         }
 
-        describe("EnvBootstrapFlagProviderLink + DefaultFeatureFlagEvaluator + ScopedFlagManager") {
-            it("evaluates Boolean, String, Long, and Json action-prefixed flags and excludes secrets") {
+        describe("EnvBootstrapFlagProviderLink with exact flat keys, partial errors, and secret exclusion") {
+            it("resolves exact flat wireKeys, typed custom flags, per-flag FLAG_TYPE_MISMATCH, and excludes secrets") {
                 val envMap =
                     mapOf(
-                        "IS_CHECKOUT_V2" to "true",
-                        "TEXT_WELCOME_BANNER" to "Bienvenido",
-                        "MODE_SYNC_STRATEGY" to "differential",
-                        "SYSTEM_COUNT_MAX_ROOMS" to "25",
-                        "LIST_ALLOWED_REGIONS" to "co,mx,ar",
-                        "BODY_RETRY_POLICY" to """{"max_retries":3,"backoff_ms":250}""",
-                        "SYSTEM_COUNT_BROKEN" to "not-a-number",
-                        // Secrets & infra variables that MUST never leak into FlagSnapshot
+                        "FEATURE_SSE_ENABLED" to "true",
+                        "FEATURE_E2EE_STRICT_AAD_REQUIRED" to "not-a-bool",
+                        "FEATURE_CUSTOM_CHECKOUT_BANNER" to "Bienvenido",
+                        "FEATURE_CUSTOM_MAX_ROOMS" to "25",
+                        "FEATURE_CUSTOM_ALLOWED_REGIONS" to """["co","mx","ar"]""",
+                        "FEATURE_CUSTOM_RETRY_POLICY" to """{"max_retries":3,"backoff_ms":250}""",
+                        // Secrets & infra variables that MUST never appear in FlagSnapshot
                         "DATABASE_URL" to "jdbc:postgresql://db.internal:5432/prod",
                         "FLYWAY_DATABASE_URL" to "jdbc:postgresql://db.internal:5432/prod",
                         "JWT_JWKS_URL" to "https://auth.internal/certs",
-                        "IS_AUTH_TOKEN" to "true",
-                        "TEXT_DATABASE_SECRET" to "super-secret",
-                        "BODY_JWT_LEAK" to "eyJhbGciOiJIUzI1NiJ9.payload.sig",
-                        "BODY_ENVELOPE" to """{"ciphertext":"abc","nonce":"def"}""",
-                        "TEXT_BEARER" to "Bearer top-secret-token",
+                        "FEATURE_CUSTOM_AUTH_TOKEN" to "super-secret",
+                        "FEATURE_CUSTOM_DATABASE_SECRET" to "super-secret",
+                        "FEATURE_CUSTOM_JWT_LEAK" to "eyJhbGciOiJIUzI1NiJ9.payload.sig",
+                        "FEATURE_CUSTOM_ENVELOPE" to """{"ciphertext":"abc","nonce":"def"}""",
+                        "FEATURE_CUSTOM_BEARER" to "Bearer top-secret-token",
                     )
                 val configSource =
                     DefaultHierarchicalConfigSource(
@@ -173,20 +174,15 @@ class EnvBootstrapFlagsSpec :
                     val backendManager =
                         app.koin.get<ScopedFlagManager>(named(FlagQualifiers.BACKEND_SCOPED_FLAGS))
 
-                    val mobileCtx = FlagEvaluationContext(platform = FlagPlatform.MOBILE, environment = FlagEnvironment.DEV)
-                    evaluator.evaluateBoolean("is_checkout_v2", mobileCtx, false) shouldBe true
-                    evaluator.evaluateString("text_welcome_banner", mobileCtx, "") shouldBe "Bienvenido"
-                    evaluator.evaluateString("mode_sync_strategy", mobileCtx, "") shouldBe "differential"
-                    evaluator.evaluateLong("system_count_max_rooms", mobileCtx, 0L) shouldBe 25L
-                    evaluator.evaluateJson("list_allowed_regions", mobileCtx, JsonArray(emptyList())) shouldBe
-                        JsonArray(listOf(JsonPrimitive("co"), JsonPrimitive("mx"), JsonPrimitive("ar")))
-                    evaluator.evaluateJson("body_retry_policy", mobileCtx, JsonObject(emptyMap())) shouldBe
-                        JsonObject(mapOf("max_retries" to JsonPrimitive(3), "backoff_ms" to JsonPrimitive(250)))
-
-                    // Exact flat keys via ScopedFlagManager
+                    // Exact flat keys without forced prefixes
                     bootstrapManager.isEnabled("sse_realtime_enabled") shouldBe true
-                    bootstrapManager.isEnabled("is_checkout_v2") shouldBe true
                     backendManager.isEnabled("rate_limiting_enabled") shouldBe false
+                    backendManager.getString("checkout_banner") shouldBe "Bienvenido"
+                    backendManager.getLong("max_rooms") shouldBe 25L
+                    backendManager.getJson("allowed_regions", JsonArray(emptyList())) shouldBe
+                        JsonArray(listOf(JsonPrimitive("co"), JsonPrimitive("mx"), JsonPrimitive("ar")))
+                    backendManager.getJson("retry_policy", JsonObject(emptyMap())) shouldBe
+                        JsonObject(mapOf("max_retries" to JsonPrimitive(3), "backoff_ms" to JsonPrimitive(250)))
 
                     val mobileSnap = bootstrapManager.snapshot()
                     mobileSnap.source shouldBe EnvBootstrapFlagProviderLink.SOURCE_NAME
@@ -194,25 +190,37 @@ class EnvBootstrapFlagsSpec :
                     mobileSnap.environment shouldBe FlagEnvironment.DEV
                     mobileSnap.revision.startsWith("env-") shouldBe true
 
-                    // Per-flag parse failure does not break the snapshot
+                    // Mixed snapshot: valid flag Resolved + broken boolean Failed (FLAG_TYPE_MISMATCH)
+                    mobileSnap.flags["sse_realtime_enabled"].shouldBeInstanceOf<FlagEntry.Resolved>()
                     val brokenEntry =
-                        mobileSnap.flags["system_count_broken"].shouldBeInstanceOf<FlagEntry.Failed>()
+                        mobileSnap.flags["e2ee_strict_aad_required"].shouldBeInstanceOf<FlagEntry.Failed>()
                     brokenEntry.error.code shouldBe FlagErrorCodes.FLAG_TYPE_MISMATCH
-                    brokenEntry.error.details["expected_type"] shouldBe "long"
+                    brokenEntry.error.details["expected_type"] shouldBe "boolean"
+                    brokenEntry.error.details["actual_type"] shouldBe "string"
 
-                    // Mobile snapshot excludes internal backend flags and all secrets
+                    // Mobile allowlist excludes internal backend flags, unallowlisted custom flags, and all secrets
                     mobileSnap.flags shouldContainKey "sse_realtime_enabled"
                     mobileSnap.flags shouldNotContainKey "rate_limiting_enabled"
                     mobileSnap.flags shouldNotContainKey "cache_enabled"
                     mobileSnap.flags shouldNotContainKey "read_replica_routing_enabled"
+                    mobileSnap.flags shouldNotContainKey "checkout_banner"
                     mobileSnap.flags shouldNotContainKey "database_url"
                     mobileSnap.flags shouldNotContainKey "flyway_database_url"
                     mobileSnap.flags shouldNotContainKey "jwt_jwks_url"
-                    mobileSnap.flags shouldNotContainKey "is_auth_token"
-                    mobileSnap.flags shouldNotContainKey "text_database_secret"
-                    mobileSnap.flags shouldNotContainKey "body_jwt_leak"
-                    mobileSnap.flags shouldNotContainKey "body_envelope"
-                    mobileSnap.flags shouldNotContainKey "text_bearer"
+                    mobileSnap.flags shouldNotContainKey "auth_token"
+                    mobileSnap.flags shouldNotContainKey "database_secret"
+                    mobileSnap.flags shouldNotContainKey "jwt_leak"
+                    mobileSnap.flags shouldNotContainKey "envelope"
+                    mobileSnap.flags shouldNotContainKey "bearer"
+
+                    // Backend snapshot also excludes all secrets
+                    val backendSnap = backendManager.snapshot()
+                    backendSnap.flags shouldNotContainKey "database_url"
+                    backendSnap.flags shouldNotContainKey "auth_token"
+                    backendSnap.flags shouldNotContainKey "database_secret"
+                    backendSnap.flags shouldNotContainKey "jwt_leak"
+                    backendSnap.flags shouldNotContainKey "envelope"
+                    backendSnap.flags shouldNotContainKey "bearer"
 
                     // Mismatched context.environment is treated as descriptive metadata (non-blocking)
                     val prodCtxAgainstDevServer =
@@ -222,23 +230,24 @@ class EnvBootstrapFlagsSpec :
                     mismatchedSnap.revision shouldBe mobileSnap.revision
 
                     // DefaultFlagContextValidator rejects sensitive attributes with Ineligible
-                    val badCtx =
-                        mobileCtx.copy(attributes = mapOf("auth_token" to "secret-jwt"))
+                    val mobileCtx = FlagEvaluationContext(platform = FlagPlatform.MOBILE, environment = FlagEnvironment.DEV)
                     shouldThrow<FlagAccessException> {
-                        evaluator.evaluateSnapshot(badCtx)
+                        evaluator.evaluateSnapshot(mobileCtx.copy(attributes = mapOf("auth_token" to "secret-jwt")))
                     }.error.shouldBeInstanceOf<FlagAccessError.Ineligible>()
 
-                    val envelopeCtx =
-                        mobileCtx.copy(attributes = mapOf("payload" to """{"ciphertext":"x","nonce":"y"}"""))
                     shouldThrow<FlagAccessException> {
-                        evaluator.evaluateBoolean("is_checkout_v2", envelopeCtx, false)
+                        evaluator.evaluateBoolean(
+                            "sse_realtime_enabled",
+                            mobileCtx.copy(attributes = mapOf("payload" to """{"ciphertext":"x","nonce":"y"}""")),
+                            false,
+                        )
                     }.error.shouldBeInstanceOf<FlagAccessError.Ineligible>()
                 } finally {
                     app.close()
                 }
             }
 
-            it("computes deterministic revision that rotates when flag values change") {
+            it("preserves @Deprecated DefaultFeatureFlagProvider compatibility alongside deterministic revision") {
                 val source = DefaultHierarchicalConfigSource(emptyMap(), { null }, { emptyMap() })
                 val mapper = DefaultEnvEnvironmentKeyMapper()
                 val linkA = EnvBootstrapFlagProviderLink(baseConfig(), source, mapper)
@@ -246,10 +255,7 @@ class EnvBootstrapFlagsSpec :
                 val linkModified =
                     EnvBootstrapFlagProviderLink(
                         baseConfig(
-                            featureFlags =
-                                mapOf(
-                                    BackendFeatureFlag.SSE_REALTIME_ENABLED.wireKey to false,
-                                ),
+                            featureFlags = mapOf(BackendFeatureFlag.SSE_REALTIME_ENABLED.wireKey to false),
                         ),
                         source,
                         mapper,
@@ -258,11 +264,19 @@ class EnvBootstrapFlagsSpec :
                 val ctx = FlagEvaluationContext(platform = FlagPlatform.MOBILE, environment = FlagEnvironment.DEV)
                 linkA.evaluateSnapshot(ctx).revision shouldBe linkB.evaluateSnapshot(ctx).revision
                 linkA.evaluateSnapshot(ctx).revision shouldNotBe linkModified.evaluateSnapshot(ctx).revision
+
+                @Suppress("DEPRECATION")
+                val legacyProvider = DefaultFeatureFlagProvider(baseConfig().featureFlags)
+                legacyProvider.isEnabled(BackendFeatureFlag.SSE_REALTIME_ENABLED) shouldBe true
+                @Suppress("DEPRECATION")
+                val legacyConfig = legacyProvider.toCoreFeatureFlagsConfig()
+                legacyConfig.flagsMap shouldContainKey BackendFeatureFlag.SSE_REALTIME_ENABLED.wireKey
+                legacyConfig.flagsMap shouldNotContainKey BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey
             }
         }
 
-        describe("GET /v1/bootstrap/config additive flagSnapshot and StatusPages FlagAccessException mapping") {
-            it("serves additive flagSnapshot for MOBILE and guards BACKEND with secret verification") {
+        describe("GET /v1/bootstrap/config additive mixed flagSnapshot and StatusPages FlagAccessException mapping") {
+            it("returns 200 OK with legacy featureFlags and mixed Resolved/Failed flagSnapshot without failing globally") {
                 val tempDir = Files.createTempDirectory("miscompras-flags-bootstrap")
                 val dbFile = tempDir.resolve("flags_test.db").toAbsolutePath().toString()
                 val config =
@@ -271,26 +285,50 @@ class EnvBootstrapFlagsSpec :
                         dbPath = dbFile,
                         backendBootstrapSecret = "encrypted-backend-secret-v1",
                     )
+                val mixedEnvSource =
+                    DefaultHierarchicalConfigSource(
+                        propertiesMap = emptyMap(),
+                        envProvider = { key ->
+                            when (key) {
+                                "FEATURE_E2EE_STRICT_AAD_REQUIRED" -> "invalid-bool-value"
+                                else -> null
+                            }
+                        },
+                        allEnvProvider = { mapOf("DATABASE_URL" to "jdbc:postgresql://secret-host/db") },
+                    )
 
                 try {
                     testApplication {
                         application {
-                            module(appConfig = config, initializeInfrastructure = true)
+                            module(
+                                appConfig = config,
+                                overrideModules = listOf(module { single<ConfigSource> { mixedEnvSource } }),
+                                initializeInfrastructure = true,
+                            )
                         }
 
-                        // Default MOBILE request succeeds and hides internal backend flags
+                        // Default MOBILE request succeeds with 200 OK even when one flag has FLAG_TYPE_MISMATCH
                         val mobileRes = client.get(ApiRoutes.BOOTSTRAP_CONFIG)
                         mobileRes.status shouldBe HttpStatusCode.OK
                         val mobileBody = mobileRes.bodyAsText()
                         mobileBody shouldNotContain "event_type"
+                        mobileBody shouldNotContain "secret-host"
+
                         val mobileDto = json.decodeFromString<BootstrapConfigDto>(mobileBody)
+                        @Suppress("DEPRECATION")
                         mobileDto.featureFlags.flagsMap shouldContainKey BackendFeatureFlag.SSE_REALTIME_ENABLED.wireKey
+
                         val mobileSnapshot = mobileDto.flagSnapshot.shouldNotBeNull()
                         mobileSnapshot.platform shouldBe FlagPlatform.MOBILE
                         mobileSnapshot.environment shouldBe FlagEnvironment.STAGING
                         mobileSnapshot.source shouldBe EnvBootstrapFlagProviderLink.SOURCE_NAME
-                        mobileSnapshot.flags shouldContainKey BackendFeatureFlag.SSE_REALTIME_ENABLED.wireKey
+                        mobileSnapshot.flags["sse_realtime_enabled"].shouldBeInstanceOf<FlagEntry.Resolved>()
+                        val failedFlag =
+                            mobileSnapshot.flags["e2ee_strict_aad_required"].shouldBeInstanceOf<FlagEntry.Failed>()
+                        failedFlag.error.code shouldBe FlagErrorCodes.FLAG_TYPE_MISMATCH
+                        failedFlag.error.details["expected_type"] shouldBe FlagValueType.BOOLEAN.wireName
                         mobileSnapshot.flags shouldNotContainKey BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey
+                        mobileSnapshot.flags shouldNotContainKey "database_url"
 
                         // BACKEND without secret -> 401 Unauthorized StandardErrorResponse
                         val unauthRes = client.get("${ApiRoutes.BOOTSTRAP_CONFIG}?platform=BACKEND")
@@ -368,8 +406,7 @@ class EnvBootstrapFlagsSpec :
                     cases.forEachIndexed { idx, (error, expectedStatus, expectedCode) ->
                         val res = client.get("/test/flag-error/$idx")
                         res.status shouldBe expectedStatus
-                        val bodyText = res.bodyAsText()
-                        val parsed = json.decodeFromString<StandardErrorResponse>(bodyText)
+                        val parsed = json.decodeFromString<StandardErrorResponse>(res.bodyAsText())
                         parsed.code shouldBe expectedCode
                         parsed.category shouldBe error.category
                         parsed.retryAfterSeconds shouldBe error.retryAfterSeconds
@@ -385,7 +422,7 @@ class EnvBootstrapFlagsSpec :
                 val outcome =
                     chain
                         .handle(
-                            FlagAccessException(FlagAccessError.Timeout(flagKey = "k", retryAfterSeconds = 7L)),
+                            FlagAccessException(FlagAccessError.Timeout(flagKey = "sse_realtime_enabled", retryAfterSeconds = 7L)),
                             ErrorHandlingContext(requestId = "req-7", method = "GET", path = "/v1/bootstrap/config"),
                         ).shouldBeInstanceOf<ErrorHandlingOutcome.HttpError>()
 

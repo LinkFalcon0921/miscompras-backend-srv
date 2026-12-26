@@ -33,6 +33,7 @@ fun configModule(appConfig: AppConfig? = null) =
                 environmentKeyMapper = get<EnvEnvironmentKeyMapper>(),
             )
         }
+        @Suppress("DEPRECATION")
         single<FeatureFlagProvider> {
             DefaultFeatureFlagProvider(
                 evaluator = get<FeatureFlagEvaluator>(),

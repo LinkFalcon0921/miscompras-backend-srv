@@ -125,6 +125,12 @@ interface FeatureFlagProvider {
      * Bridges backend feature flags into `com.miscompras.core.models.FeatureFlagsConfig`
      * for client bootstrap responses (`GET /v1/bootstrap/config`), exposing only client-safe flags.
      */
+    @Deprecated(
+        message =
+            "Replaced by FlagSnapshot via FeatureFlagEvaluator / EnvBootstrapFlagProviderLink " +
+                "(com.miscompras.core:0.7.0). Scheduled for removal in 0.8.x/0.9.x.",
+    )
+    @Suppress("DEPRECATION")
     fun toCoreFeatureFlagsConfig(
         allowedInviteDurations: List<InviteDurationPreset> = InviteDurationPreset.DEFAULT_PRESETS,
     ): FeatureFlagsConfig {

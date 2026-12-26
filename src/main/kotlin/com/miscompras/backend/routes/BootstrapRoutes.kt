@@ -62,9 +62,11 @@ fun Route.bootstrapRoutes(
                     ),
                 )
 
+            @Suppress("DEPRECATION")
+            val legacyFeatureFlags = featureFlagProvider.toCoreFeatureFlagsConfig()
             val dto =
                 BootstrapConfigDto(
-                    featureFlags = featureFlagProvider.toCoreFeatureFlagsConfig(),
+                    featureFlags = legacyFeatureFlags,
                     routingConfig =
                         mapOf(
                             "service_version" to appConfig.versionInfo.serviceVersion,
