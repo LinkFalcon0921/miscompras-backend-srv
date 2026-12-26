@@ -6,6 +6,41 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.6.7] - 2026-12-26
+
+### Added
+- **Hardening `installDist` con BuildKit Secrets y publicación `linux/amd64` en GHCR (`3c496c7`):**
+  - Endurecido `.dockerignore` excluyendo `.env`, `.env.*`, `.git/`, `.github/`, `build/`, `proposals/`, `docs/`, `*.jks`, `*.p12`, `*.pem`, `*.key` y `local.properties`.
+  - Actualizado `Dockerfile` eliminando `ARG GPR_USER` / `ARG GPR_KEY` y montando credenciales Maven exclusivamente vía **BuildKit Secrets** (`--mount=type=secret,id=gpr_user,required=false` / `gpr_key`), permisos de solo lectura (`0444`/`0555`) sobre `/app/lib`, usuario no-root `appuser` (`10001`), `HEALTHCHECK` dinámico y etiquetas OCI (`org.opencontainers.image.*`).
+  - Actualizado `compose.yml` para pasar `gpr_user` y `gpr_key` vía `build.secrets` leyendo desde variables de entorno locales sin fricción.
+  - Nuevo workflow `.github/workflows/ghcr-publish.yml` (`push` en `main` y `docker/*`, `workflow_dispatch`, permisos `contents: read` + `packages: write`): construye `linux/amd64` localmente con BuildKit secrets, escanea con **Trivy** (`vuln,secret`, `CRITICAL`, `ignore-unfixed: true`, `exit-code: 1`) y solo publica en `ghcr.io/<owner>/miscompras-backend-srv` si el escaneo pasa (`:PROD`, `:<version>`, `:sha-<short>` en `main`; `:<branch-slug>`, `:sha-<short>` en `docker/*`).
+  - Documentado en `DEPLOYMENT.md` el despliegue desde GHCR público (y notas para modo privado/PAT), proxy **Caddy** con `flush_interval -1` para SSE + TLS (`JWT_JWKS_URL`) y auditoría local con `docker history --no-trunc`.
+
+### Changed
+- Cerrada la serie de hardening `0.6.x` en `docs/ROADMAP_AND_VERSIONING.md` (manteniendo `com.miscompras.core:0.6.1`) preparando la transición a Fase 4 (`0.7.x`).
+
+## [0.6.6] - 2026-12-25
+
+### Added
+- **Auditoría de paridad, brechas SQL y riesgo Turso/SQLite (`b572b43`):**
+  - Creado [`docs/adr/ADR-0.6.6-turso-sqlite-parity-assessment.md`](docs/adr/ADR-0.6.6-turso-sqlite-parity-assessment.md) auditando migraciones Flyway (`V1`/`V2`), `DefaultTursoDatabaseProvider`, `DefaultDatabaseFactory`, `SqlExceptionMapper`, `SqlPersistenceErrorHandler` y los 6 repositorios Exposed.
+  - **Decisión recomendada (Opción B):** operar PostgreSQL-only (PostgreSQL 17 / Supabase Pooler `:5432`/`:6543`) en Staging y Producción, mantener `TURSO_LIBSQL` acotado a SQLite local (`jdbc:sqlite:`) para dev/tests rápidos y pausar Turso remoto (`libsql://`) bajo compuerta Go/No-Go hasta `0.7.x`.
+  - Actualizado `docs/ROADMAP_AND_VERSIONING.md` con el cierre de `0.6.6` y dejando `0.6.7` listo para el hardening de `installDist` y Docker Hub público (sin modificar código `.kt`, Gradle, Docker ni migraciones SQL).
+
+## [0.6.5] - 2026-12-25
+
+### Added
+- **Manejo centralizado de errores con Chain of Responsibility sobre `com.miscompras.core:0.6.1` (`15e4f75`):**
+  - Actualizado `miscompras-core = "0.6.1"` en `gradle/libs.versions.toml` consumiendo `StandardErrorResponse`, `ErrorCategory`, `StandardErrorCodes`, `ApiErrorCode.toErrorCategory()` y `ErrorHandlerChainLink`.
+  - Nuevo paquete `errors/` con modelos (`ErrorLogSeverity`, `ErrorHandlingContext`, `ErrorHandlingOutcome`), 9 manejadores especializados ordenados (`SseClientDisconnectErrorHandler`, `RateLimitErrorHandler`, `AuthErrorHandler`, `ValidationErrorHandler`, `ConflictErrorHandler`, `NotFoundErrorHandler`, `SqlPersistenceErrorHandler`, `DependencyErrorHandler`, `DefaultFallbackErrorHandler`) y ensamblador `ErrorHandlerChainFactory` / `DefaultErrorHandlerChainFactory` registrado en `di/ErrorHandlingModule.kt`.
+  - Suite `ErrorHandlerChainSpec` verificando precedencia, cortocircuito, `SilentDisconnect`, fallback Zero-Knowledge `500` y serialización JSON `snake_case` (`request_id`, `retry_after_seconds`).
+- **Desconexión limpia condicional de clientes SSE (`f00aa58`):**
+  - Añadido `Throwable.isClientDisconnect()` y `sendSseEventHandlingDisconnect(...)` en `RoomSseRoutes.kt` (con cobertura en `RoomSseDisconnectSpec`) para cerrar el stream SSE en `DEBUG` ante `ClosedWriteChannelException`/`ChannelWriteException`/`IOException` de socket sin enmascarar errores reales ni `CancellationException`.
+
+### Changed
+- `StatusPages.kt` refactorizado para delegar todas las excepciones y códigos HTTP a `errorHandlerChain.handle(cause, context)` emitiendo `StandardErrorResponse` uniforme y relanzando `CancellationException` antes de entrar a la cadena.
+- Alineado el roadmap `0.6.x` en `docs/ROADMAP_AND_VERSIONING.md` (`0.6.5` CoR de errores, `0.6.6` evaluación Turso/SQLite y `0.6.7` hardening Docker Hub).
+
 ## [0.6.4] - 2026-12-25
 
 ### Added

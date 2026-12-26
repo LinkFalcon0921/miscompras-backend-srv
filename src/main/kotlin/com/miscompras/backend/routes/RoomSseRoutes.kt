@@ -25,9 +25,23 @@ import io.ktor.server.routing.route
 import io.ktor.server.sse.sse
 import io.ktor.sse.ServerSentEvent
 import io.ktor.util.AttributeKey
+import io.ktor.util.cio.ChannelWriteException
+import io.ktor.utils.io.ClosedWriteChannelException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.serialization.encodeToString
+import org.slf4j.LoggerFactory
+import java.io.IOException
 
+private val logger = LoggerFactory.getLogger("com.miscompras.backend.routes.RoomSseRoutes")
 private val AuthorizedSseSessionKey = AttributeKey<AuthorizedSseSession>("AuthorizedSseSession")
+private val CLIENT_DISCONNECT_MESSAGES =
+    listOf(
+        "Channel was cancelled",
+        "Broken pipe",
+        "Connection reset",
+    )
 
 private class RoomSseAdmissionConfig {
     lateinit var roomRealtimeService: RoomRealtimeService
@@ -78,38 +92,38 @@ fun Route.roomSseRoutes(roomRealtimeService: RoomRealtimeService) {
                 }
                 sse {
                     val session = call.attributes[AuthorizedSseSessionKey]
-                    roomRealtimeService.streamEvents(session).collect { frame ->
-                        when (frame) {
-                            is SseStreamFrame.TimelineEvent -> {
-                                send(
-                                    ServerSentEvent(
-                                        data = json.encodeToString(frame.envelope),
-                                        event = SseEventNames.TIMELINE_EVENT,
-                                        id = frame.envelope.sequenceNumber.toString(),
-                                    ),
-                                )
-                            }
+                    roomRealtimeService
+                        .streamEvents(session)
+                        .takeWhile { frame ->
+                            val event =
+                                when (frame) {
+                                    is SseStreamFrame.TimelineEvent ->
+                                        ServerSentEvent(
+                                            data = json.encodeToString(frame.envelope),
+                                            event = SseEventNames.TIMELINE_EVENT,
+                                            id = frame.envelope.sequenceNumber.toString(),
+                                        )
 
-                            is SseStreamFrame.ResyncRequired -> {
-                                send(
-                                    ServerSentEvent(
-                                        data = json.encodeToString(frame.payload),
-                                        event = SseEventNames.RESYNC_REQUIRED,
-                                        id = frame.payload.latestSequence.toString(),
-                                    ),
-                                )
-                            }
+                                    is SseStreamFrame.ResyncRequired ->
+                                        ServerSentEvent(
+                                            data = json.encodeToString(frame.payload),
+                                            event = SseEventNames.RESYNC_REQUIRED,
+                                            id = frame.payload.latestSequence.toString(),
+                                        )
 
-                            is SseStreamFrame.Heartbeat -> {
-                                send(
-                                    ServerSentEvent(
-                                        data = json.encodeToString(frame.payload),
-                                        event = SseEventNames.HEARTBEAT,
-                                    ),
-                                )
+                                    is SseStreamFrame.Heartbeat ->
+                                        ServerSentEvent(
+                                            data = json.encodeToString(frame.payload),
+                                            event = SseEventNames.HEARTBEAT,
+                                        )
+                                }
+                            sendSseEventHandlingDisconnect(
+                                roomId = session.roomId,
+                                userId = session.actorUserId,
+                            ) {
+                                send(event)
                             }
-                        }
-                    }
+                        }.collect()
                 }
             }
         }
@@ -134,4 +148,41 @@ private fun parseSseCursor(
         )
     }
     return parsed
+}
+
+internal fun Throwable.isClientDisconnect(): Boolean =
+    generateSequence(this) { it.cause }
+        .take(16)
+        .any { cause ->
+            cause is ClosedWriteChannelException ||
+                cause is ChannelWriteException ||
+                (cause is IOException && cause.message.isDisconnectMessage())
+        }
+
+internal suspend fun sendSseEventHandlingDisconnect(
+    roomId: String,
+    userId: String,
+    sendBlock: suspend () -> Unit,
+): Boolean =
+    try {
+        sendBlock()
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        if (e.isClientDisconnect()) {
+            logger.debug(
+                "SSE client disconnected gracefully [roomId={}, userId={}].",
+                roomId,
+                userId,
+            )
+            false
+        } else {
+            throw e
+        }
+    }
+
+private fun String?.isDisconnectMessage(): Boolean {
+    val msg = this ?: return false
+    return CLIENT_DISCONNECT_MESSAGES.any { marker -> msg.contains(marker, ignoreCase = true) }
 }

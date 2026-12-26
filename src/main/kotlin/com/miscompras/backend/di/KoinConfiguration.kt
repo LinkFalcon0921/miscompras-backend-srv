@@ -16,6 +16,7 @@ fun allAppModules(appConfig: AppConfig? = null): List<Module> =
         domainModule,
         redisModule,
         securityModule,
+        errorHandlingModule,
     )
 
 fun Application.configureKoin(

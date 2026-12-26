@@ -1,23 +1,28 @@
 # Git & CI
-.git
-.github
+.git/
+.github/
 
 # Gradle & Build Outputs
-.gradle
+.gradle/
 build/
 contracts/build/
 build-logic/.gradle/
 build-logic/build/
 out/
+local.properties
 
 # IDE
-.idea
-.vscode
+.idea/
+.vscode/
 *.iml
 
-# Environment & Secrets
+# Environment, Secrets & Keys
 .env
 .env.*
+*.jks
+*.p12
+*.pem
+*.key
 
 # Documentation & Proposals
 docs/
