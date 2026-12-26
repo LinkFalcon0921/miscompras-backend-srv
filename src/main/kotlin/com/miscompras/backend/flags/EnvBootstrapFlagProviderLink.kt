@@ -3,8 +3,10 @@ package com.miscompras.backend.flags
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.ConfigSource
+import com.miscompras.core.contracts.flags.FlagEnvironmentKeyMapper
 import com.miscompras.core.contracts.flags.FlagErrorCodes
 import com.miscompras.core.contracts.flags.FlagProviderLink
+import com.miscompras.core.contracts.flags.FlagValueParser
 import com.miscompras.core.models.CoreJson
 import com.miscompras.core.models.FlagEntry
 import com.miscompras.core.models.FlagEntryError
@@ -22,20 +24,14 @@ import java.security.MessageDigest
  * canonical [BackendFeatureFlag] keys and optional custom runtime flags as **exact flat keys**
  * (e.g., `"sse_realtime_enabled"`) without forced action or scope prefixes and without external SDKs.
  *
- * Security & resilience invariants:
- * - Strictly excludes secrets, connection URLs, tokens, and `EncryptedEnvelope` payloads.
- * - Filters [FlagPlatform.MOBILE] snapshots through an explicit public allowlist
- *   ([PUBLIC_BOOTSTRAP_ALLOWLIST] + optional [extraPublicKeys]), never exposing backend-internal
- *   infrastructure flags (`exposeInBootstrap = false`).
- * - Treats mismatched `context.environment` as descriptive metadata rather than failing with
- *   `ProviderUnavailable`.
- * - Records invalid/mismatched flag values per-flag as [FlagEntry.Failed] (`FLAG_TYPE_MISMATCH`)
- *   so one broken flag never fails the entire snapshot with `403`.
+ * Delegates environment mapping to `core:0.7.1` [FlagEnvironmentKeyMapper] and typed value parsing
+ * to `core:0.7.1` [FlagValueParser].
  */
 class EnvBootstrapFlagProviderLink(
     private val appConfig: AppConfig,
     private val configSource: ConfigSource,
-    private val environmentKeyMapper: EnvEnvironmentKeyMapper,
+    private val environmentKeyMapper: FlagEnvironmentKeyMapper,
+    private val flagValueParser: FlagValueParser,
     private val expectedTypes: Map<String, FlagValueType> = emptyMap(),
     private val extraPublicKeys: Set<String> = emptySet(),
 ) : FlagProviderLink {
@@ -62,7 +58,7 @@ class EnvBootstrapFlagProviderLink(
             val rawOverride = configSource.get(flag.propertyKey, flag.envKey)
             val entry =
                 if (rawOverride != null) {
-                    parseTypedEntry(rawOverride, FlagValueType.BOOLEAN)
+                    flagValueParser.parse(rawOverride, FlagValueType.BOOLEAN, sourceName)
                 } else {
                     val enabled = appConfig.featureFlags[flag.wireKey] ?: flag.defaultEnabled
                     FlagEntry.Resolved(FlagValue.BooleanValue(enabled))
@@ -82,7 +78,18 @@ class EnvBootstrapFlagProviderLink(
                 val expected = expectedTypes[normalized]
                 val entry =
                     if (expected != null && expected != FlagValueType.BOOLEAN) {
-                        mismatchEntry(expectedType = expected, actualType = FlagValueType.BOOLEAN)
+                        FlagEntry.Failed(
+                            FlagEntryError(
+                                code = FlagErrorCodes.FLAG_TYPE_MISMATCH,
+                                reason = "Configured flag value does not match expected type.",
+                                details =
+                                    mapOf(
+                                        "expected_type" to expected.wireName,
+                                        "actual_type" to FlagValueType.BOOLEAN.wireName,
+                                        "source" to sourceName,
+                                    ),
+                            ),
+                        )
                     } else {
                         FlagEntry.Resolved(FlagValue.BooleanValue(enabled))
                     }
@@ -103,7 +110,7 @@ class EnvBootstrapFlagProviderLink(
                 val expected = expectedTypes[normalizedKey]
                 val entry =
                     if (expected != null) {
-                        parseTypedEntry(rawValue, expected)
+                        flagValueParser.parse(rawValue, expected, sourceName)
                     } else {
                         inferFlatEntry(rawValue)
                     }
@@ -115,8 +122,8 @@ class EnvBootstrapFlagProviderLink(
 
         backendEntries = loadedBackend.toSortedMap()
         mobileEntries = loadedMobile.toSortedMap()
-        backendRevision = computeDeterministicRevision(backendEntries)
-        mobileRevision = computeDeterministicRevision(mobileEntries)
+        backendRevision = computeDeterministicRevision(backendEntries, prefix = "env")
+        mobileRevision = computeDeterministicRevision(mobileEntries, prefix = "env")
     }
 
     override fun evaluate(
@@ -146,44 +153,6 @@ class EnvBootstrapFlagProviderLink(
             FlagPlatform.BACKEND -> backendEntries
         }
 
-    private fun parseTypedEntry(
-        rawValue: String,
-        expectedType: FlagValueType,
-    ): FlagEntry {
-        val trimmed = rawValue.trim()
-        return when (expectedType) {
-            FlagValueType.BOOLEAN ->
-                when (trimmed.lowercase()) {
-                    "true", "1", "yes", "on" -> FlagEntry.Resolved(FlagValue.BooleanValue(true))
-                    "false", "0", "no", "off" -> FlagEntry.Resolved(FlagValue.BooleanValue(false))
-                    else -> mismatchEntry(expectedType = FlagValueType.BOOLEAN, actualType = inferValueType(trimmed))
-                }
-
-            FlagValueType.LONG -> {
-                val parsed = trimmed.toLongOrNull()
-                if (parsed != null) {
-                    FlagEntry.Resolved(FlagValue.LongValue(parsed))
-                } else {
-                    mismatchEntry(expectedType = FlagValueType.LONG, actualType = inferValueType(trimmed))
-                }
-            }
-
-            FlagValueType.STRING -> FlagEntry.Resolved(FlagValue.StringValue(trimmed))
-
-            FlagValueType.JSON -> {
-                if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-                    runCatching {
-                        FlagEntry.Resolved(FlagValue.JsonValue(CoreJson.parseToJsonElement(trimmed)))
-                    }.getOrElse {
-                        mismatchEntry(expectedType = FlagValueType.JSON, actualType = FlagValueType.STRING)
-                    }
-                } else {
-                    mismatchEntry(expectedType = FlagValueType.JSON, actualType = inferValueType(trimmed))
-                }
-            }
-        }
-    }
-
     private fun inferFlatEntry(rawValue: String): FlagEntry {
         val trimmed = rawValue.trim()
         when (trimmed.lowercase()) {
@@ -197,36 +166,6 @@ class EnvBootstrapFlagProviderLink(
         }
         return FlagEntry.Resolved(FlagValue.StringValue(trimmed))
     }
-
-    private fun inferValueType(trimmed: String): FlagValueType =
-        when {
-            trimmed.equals("true", ignoreCase = true) || trimmed.equals("false", ignoreCase = true) ->
-                FlagValueType.BOOLEAN
-
-            trimmed.toLongOrNull() != null -> FlagValueType.LONG
-
-            (trimmed.startsWith("{") || trimmed.startsWith("[")) &&
-                runCatching { CoreJson.parseToJsonElement(trimmed) }.isSuccess -> FlagValueType.JSON
-
-            else -> FlagValueType.STRING
-        }
-
-    private fun mismatchEntry(
-        expectedType: FlagValueType,
-        actualType: FlagValueType,
-    ): FlagEntry.Failed =
-        FlagEntry.Failed(
-            FlagEntryError(
-                code = FlagErrorCodes.FLAG_TYPE_MISMATCH,
-                reason = "Configured flag value does not match expected type.",
-                details =
-                    mapOf(
-                        "expected_type" to expectedType.wireName,
-                        "actual_type" to actualType.wireName,
-                        "source" to sourceName,
-                    ),
-            ),
-        )
 
     companion object {
         const val SOURCE_NAME: String = "env-bootstrap"
@@ -254,12 +193,15 @@ class EnvBootstrapFlagProviderLink(
                 "gpr_key",
                 "gpr_user",
                 "bootstrap_backend_secret",
+                "bootstrap_backend_secrets",
+                "flags_remote_api_token",
             )
 
         private val PROHIBITED_KEY_TOKENS: Set<String> =
             setOf(
                 "token",
                 "secret",
+                "secrets",
                 "password",
                 "passwd",
                 "pwd",
@@ -286,9 +228,13 @@ class EnvBootstrapFlagProviderLink(
                 "turso",
             )
 
+        private val CANONICAL_WIRE_KEYS: Set<String> =
+            BackendFeatureFlag.entries.map { it.wireKey }.toSet()
+
         internal fun isProhibitedKey(rawKey: String): Boolean {
             val normalized = rawKey.trim().lowercase()
             if (normalized.isEmpty()) return true
+            if (normalized in CANONICAL_WIRE_KEYS) return false
             if (normalized in PROHIBITED_EXACT_KEYS) return true
             val tokens = normalized.split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
             return tokens.any { it in PROHIBITED_KEY_TOKENS }
@@ -314,7 +260,10 @@ class EnvBootstrapFlagProviderLink(
             return false
         }
 
-        internal fun computeDeterministicRevision(entries: Map<String, FlagEntry>): String {
+        internal fun computeDeterministicRevision(
+            entries: Map<String, FlagEntry>,
+            prefix: String = "env",
+        ): String {
             val digest = MessageDigest.getInstance("SHA-256")
             entries.toSortedMap().forEach { (key, entry) ->
                 digest.update(key.toByteArray(Charsets.UTF_8))
@@ -323,7 +272,7 @@ class EnvBootstrapFlagProviderLink(
                 digest.update('\n'.code.toByte())
             }
             val hex = digest.digest().joinToString(separator = "") { "%02x".format(it) }
-            return "env-${hex.take(16)}"
+            return "$prefix-${hex.take(16)}"
         }
     }
 }

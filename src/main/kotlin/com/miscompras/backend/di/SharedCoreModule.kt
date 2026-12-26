@@ -1,10 +1,11 @@
 package com.miscompras.backend.di
 
 import com.miscompras.backend.contracts.config.AppConfig
+import com.miscompras.backend.contracts.config.ConfigSource
 import com.miscompras.backend.errors.ErrorHandlingContext
-import com.miscompras.backend.flags.EnvEnvironmentKeyMapper
 import com.miscompras.backend.flags.FlagQualifiers
-import com.miscompras.backend.flags.ScopedFlagManagerFactory
+import com.miscompras.backend.flags.loadEnvironmentMapperOverrides
+import com.miscompras.backend.flags.toFlagEnvironment
 import com.miscompras.core.contracts.ErrorHandlerChainLink
 import com.miscompras.core.contracts.StandardErrorResponse
 import com.miscompras.core.contracts.domain.AccessPolicy
@@ -24,8 +25,11 @@ import com.miscompras.core.contracts.domain.SettlementCalculator
 import com.miscompras.core.contracts.domain.TextSanitizer
 import com.miscompras.core.contracts.flags.FeatureFlagEvaluator
 import com.miscompras.core.contracts.flags.FlagContextValidator
+import com.miscompras.core.contracts.flags.FlagEnvironmentKeyMapper
 import com.miscompras.core.contracts.flags.FlagProviderLink
+import com.miscompras.core.contracts.flags.FlagValueParser
 import com.miscompras.core.contracts.flags.ScopedFlagManager
+import com.miscompras.core.contracts.flags.ScopedFlagManagerFactory
 import com.miscompras.core.domain.DefaultAccessPolicy
 import com.miscompras.core.domain.DefaultCacheEvictionPolicy
 import com.miscompras.core.domain.DefaultCardStateMachine
@@ -35,6 +39,8 @@ import com.miscompras.core.domain.DefaultEnvelopeValidator
 import com.miscompras.core.domain.DefaultFeatureFlagEvaluator
 import com.miscompras.core.domain.DefaultFlagAccessErrorHandlerLink
 import com.miscompras.core.domain.DefaultFlagContextValidator
+import com.miscompras.core.domain.DefaultFlagEnvironmentKeyMapper
+import com.miscompras.core.domain.DefaultFlagValueParser
 import com.miscompras.core.domain.DefaultGalleryClassifier
 import com.miscompras.core.domain.DefaultInvitePolicy
 import com.miscompras.core.domain.DefaultLifecyclePolicyValidator
@@ -42,31 +48,13 @@ import com.miscompras.core.domain.DefaultModerationPolicy
 import com.miscompras.core.domain.DefaultOfflineReconciler
 import com.miscompras.core.domain.DefaultRoomMetricsCalculator
 import com.miscompras.core.domain.DefaultRoomStateMachine
-import com.miscompras.core.domain.DefaultScopedFlagManager
+import com.miscompras.core.domain.DefaultScopedFlagManagerFactory
 import com.miscompras.core.domain.DefaultSettlementCalculator
 import com.miscompras.core.domain.DefaultTextSanitizer
 import com.miscompras.core.models.FlagEvaluationContext
 import com.miscompras.core.models.FlagPlatform
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
-
-private class DefaultScopedFlagManagerFactory(
-    private val evaluator: FeatureFlagEvaluator,
-) : ScopedFlagManagerFactory {
-    override fun create(
-        scope: String,
-        context: FlagEvaluationContext,
-        separator: String?,
-        allowedKeys: Set<String>,
-    ): ScopedFlagManager =
-        DefaultScopedFlagManager(
-            scope = scope,
-            context = context,
-            evaluator = evaluator,
-            separator = separator,
-            allowedKeys = allowedKeys,
-        )
-}
 
 /**
  * Composition Root module exclusively responsible for binding `:shared-domain`
@@ -92,7 +80,19 @@ val sharedCoreModule =
         single<RoomStateMachine> { DefaultRoomStateMachine() }
         single<SettlementCalculator> { DefaultSettlementCalculator() }
 
-        // Feature Flags (`com.miscompras.core:0.7.0`)
+        // Feature Flags (`com.miscompras.core:0.7.1`)
+        single<FlagValueParser> { DefaultFlagValueParser() }
+        single<FlagEnvironmentKeyMapper> {
+            val overrides =
+                loadEnvironmentMapperOverrides(
+                    configSource = get<ConfigSource>(),
+                    parseEnvironment = DefaultFlagEnvironmentKeyMapper::parseFlagEnvironmentOrNull,
+                )
+            DefaultFlagEnvironmentKeyMapper(
+                customAliases = overrides.customAliases,
+                customKeysByEnvironment = overrides.customKeysByEnvironment,
+            )
+        }
         single<FlagContextValidator> { DefaultFlagContextValidator() }
         single<FeatureFlagEvaluator> {
             DefaultFeatureFlagEvaluator(
@@ -102,14 +102,14 @@ val sharedCoreModule =
         }
         single<ScopedFlagManagerFactory> { DefaultScopedFlagManagerFactory(get<FeatureFlagEvaluator>()) }
         single<ScopedFlagManager>(named(FlagQualifiers.BOOTSTRAP_SCOPED_FLAGS)) {
-            val env = get<EnvEnvironmentKeyMapper>().toFlagEnvironment(get<AppConfig>().environment)
+            val env = get<FlagEnvironmentKeyMapper>().toFlagEnvironment(get<AppConfig>().environment)
             get<ScopedFlagManagerFactory>().create(
                 scope = "bootstrap",
                 context = FlagEvaluationContext(platform = FlagPlatform.MOBILE, environment = env),
             )
         }
         single<ScopedFlagManager>(named(FlagQualifiers.BACKEND_SCOPED_FLAGS)) {
-            val env = get<EnvEnvironmentKeyMapper>().toFlagEnvironment(get<AppConfig>().environment)
+            val env = get<FlagEnvironmentKeyMapper>().toFlagEnvironment(get<AppConfig>().environment)
             get<ScopedFlagManagerFactory>().create(
                 scope = "backend",
                 context = FlagEvaluationContext(platform = FlagPlatform.BACKEND, environment = env),

@@ -10,6 +10,8 @@ import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.DatabaseEngine
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
 import com.miscompras.backend.contracts.config.EnvConfigLoader
+import com.miscompras.backend.contracts.config.FeatureFlagRuntimeConfig
+import com.miscompras.backend.contracts.config.FlagProviderMode
 import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.config.JwtMode
 import com.miscompras.backend.contracts.config.PaginationLimitsConfig
@@ -522,6 +524,58 @@ class DefaultEnvConfigLoader(
 
         val backendBootstrapSecret =
             configSource.get("bootstrap.backendSecret", "BOOTSTRAP_BACKEND_SECRET")
+        val backendBootstrapSecrets =
+            configSource
+                .get("bootstrap.backendSecrets", "BOOTSTRAP_BACKEND_SECRETS")
+                ?.split(',')
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                .orEmpty()
+
+        val flagProviderModeRaw = configSource.get("flags.provider.mode", "FLAGS_PROVIDER_MODE") ?: "env"
+        val flagProviderMode =
+            runCatching { FlagProviderMode.fromString(flagProviderModeRaw) }
+                .onFailure { errors += it.message ?: "Invalid FLAGS_PROVIDER_MODE" }
+                .getOrDefault(FlagProviderMode.ENV_ONLY)
+        val remoteApiUrl = configSource.get("flags.remote.apiUrl", "FLAGS_REMOTE_API_URL")
+        val remoteApiToken = configSource.get("flags.remote.apiToken", "FLAGS_REMOTE_API_TOKEN")
+        val remoteAppName =
+            configSource.get("flags.remote.appName", "FLAGS_REMOTE_APP_NAME")
+                ?: FeatureFlagRuntimeConfig.DEFAULT_APP_NAME
+        val remoteConnectTimeoutMs =
+            parseLong(
+                "flags.remote.connectTimeoutMs",
+                "FLAGS_REMOTE_CONNECT_TIMEOUT_MS",
+                default = FeatureFlagRuntimeConfig.DEFAULT_CONNECT_TIMEOUT_MS,
+                min = 100L,
+            )
+        val remoteRequestTimeoutMs =
+            parseLong(
+                "flags.remote.requestTimeoutMs",
+                "FLAGS_REMOTE_REQUEST_TIMEOUT_MS",
+                default = FeatureFlagRuntimeConfig.DEFAULT_REQUEST_TIMEOUT_MS,
+                min = 100L,
+            )
+        val flagCacheEnabled = parseBoolean("flags.cache.enabled", "FLAGS_CACHE_ENABLED", default = true)
+        val flagCacheTtlSeconds =
+            parseLong(
+                "flags.cache.ttlSeconds",
+                "FLAGS_CACHE_TTL_SECONDS",
+                default = FeatureFlagRuntimeConfig.DEFAULT_CACHE_TTL_SECONDS,
+                min = 1L,
+            )
+        if (flagProviderMode == FlagProviderMode.UNLEASH) {
+            if (remoteApiUrl.isNullOrBlank()) {
+                errors +=
+                    "Missing required configuration: flags.remote.apiUrl (or env FLAGS_REMOTE_API_URL) when FLAGS_PROVIDER_MODE=unleash."
+            } else if (!remoteApiUrl.startsWith("https://") && !remoteApiUrl.startsWith("http://")) {
+                errors += "Invalid flags.remote.apiUrl / FLAGS_REMOTE_API_URL: must start with 'https://' or 'http://'."
+            }
+            if (remoteApiToken.isNullOrBlank()) {
+                errors +=
+                    "Missing required configuration: flags.remote.apiToken (or env FLAGS_REMOTE_API_TOKEN) when FLAGS_PROVIDER_MODE=unleash."
+            }
+        }
 
         val serviceVersion = configSource.get("app.version", "APP_VERSION") ?: VersionInfo.DEFAULT_SERVICE_VERSION
         val coreVersion = configSource.get("core.version", "CORE_VERSION") ?: VersionInfo.DEFAULT_CORE_VERSION
@@ -589,6 +643,18 @@ class DefaultEnvConfigLoader(
                 ),
             featureFlags = resolvedFlags.toMap(),
             backendBootstrapSecret = backendBootstrapSecret,
+            featureFlagRuntime =
+                FeatureFlagRuntimeConfig(
+                    providerMode = flagProviderMode,
+                    remoteApiUrl = remoteApiUrl,
+                    remoteApiToken = remoteApiToken,
+                    remoteAppName = remoteAppName,
+                    remoteConnectTimeoutMs = remoteConnectTimeoutMs,
+                    remoteRequestTimeoutMs = remoteRequestTimeoutMs,
+                    cacheEnabled = flagCacheEnabled,
+                    cacheTtlSeconds = flagCacheTtlSeconds,
+                    backendBootstrapSecrets = backendBootstrapSecrets,
+                ),
             versionInfo =
                 VersionInfo(
                     serviceVersion = serviceVersion,

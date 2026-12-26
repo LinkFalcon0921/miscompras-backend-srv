@@ -9,6 +9,8 @@ import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.DatabaseEngine
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
 import com.miscompras.backend.contracts.config.FeatureFlagProvider
+import com.miscompras.backend.contracts.config.FeatureFlagRuntimeConfig
+import com.miscompras.backend.contracts.config.FlagProviderMode
 import com.miscompras.backend.contracts.config.PaginationLimitsConfig
 import com.miscompras.backend.contracts.config.RedisConfig
 import com.miscompras.backend.contracts.config.ServerConfig
@@ -210,6 +212,63 @@ class Ring0ContractsSpec :
                         .validateMetadataKeys(mapOf("room_id" to "r1", "Room_Key" to "leak", "plaintext" to "x"))
                         .shouldBeInstanceOf<ValidationResult.Invalid>()
                 invalid.violations shouldHaveSize 2
+            }
+        }
+
+        describe("FlagProviderMode and FeatureFlagRuntimeConfig fail-fast validation") {
+            it("parses valid provider modes and rejects invalid modes") {
+                FlagProviderMode.fromString("env") shouldBe FlagProviderMode.ENV_ONLY
+                FlagProviderMode.fromString("env-bootstrap") shouldBe FlagProviderMode.ENV_ONLY
+                FlagProviderMode.fromString("UNLEASH") shouldBe FlagProviderMode.UNLEASH
+                shouldThrow<IllegalArgumentException> { FlagProviderMode.fromString("unknown-sdk") }
+            }
+
+            it("validates remote URL, token, timeouts, cache TTL, and secret list") {
+                val envDefault = FeatureFlagRuntimeConfig()
+                envDefault.providerMode shouldBe FlagProviderMode.ENV_ONLY
+
+                val validUnleash =
+                    FeatureFlagRuntimeConfig(
+                        providerMode = FlagProviderMode.UNLEASH,
+                        remoteApiUrl = "https://flags.miscompras.example.com/api/frontend",
+                        remoteApiToken = "default:production.token123",
+                        backendBootstrapSecrets = listOf("s1", "s2"),
+                    )
+                validUnleash.providerMode shouldBe FlagProviderMode.UNLEASH
+
+                shouldThrow<IllegalArgumentException> {
+                    FeatureFlagRuntimeConfig(
+                        providerMode = FlagProviderMode.UNLEASH,
+                        remoteApiUrl = "",
+                        remoteApiToken = "tok",
+                    )
+                }
+                shouldThrow<IllegalArgumentException> {
+                    FeatureFlagRuntimeConfig(
+                        providerMode = FlagProviderMode.UNLEASH,
+                        remoteApiUrl = "ftp://bad",
+                        remoteApiToken = "tok",
+                    )
+                }
+                shouldThrow<IllegalArgumentException> {
+                    FeatureFlagRuntimeConfig(
+                        providerMode = FlagProviderMode.UNLEASH,
+                        remoteApiUrl = "https://flags.example.com",
+                        remoteApiToken = " ",
+                    )
+                }
+                shouldThrow<IllegalArgumentException> {
+                    FeatureFlagRuntimeConfig(remoteConnectTimeoutMs = 0L)
+                }
+                shouldThrow<IllegalArgumentException> {
+                    FeatureFlagRuntimeConfig(remoteRequestTimeoutMs = 0L)
+                }
+                shouldThrow<IllegalArgumentException> {
+                    FeatureFlagRuntimeConfig(cacheTtlSeconds = 0L)
+                }
+                shouldThrow<IllegalArgumentException> {
+                    FeatureFlagRuntimeConfig(backendBootstrapSecrets = listOf("valid", " "))
+                }
             }
         }
     })

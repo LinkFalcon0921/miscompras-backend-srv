@@ -2,63 +2,64 @@ package com.miscompras.backend.routes
 
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.FeatureFlagProvider
-import com.miscompras.backend.flags.DefaultEnvEnvironmentKeyMapper
-import com.miscompras.backend.flags.EnvEnvironmentKeyMapper
+import com.miscompras.backend.flags.security.BackendBootstrapSecretVerifier
+import com.miscompras.backend.flags.security.DefaultBackendBootstrapSecretVerifier
+import com.miscompras.backend.flags.toFlagEnvironment
 import com.miscompras.backend.plugins.RateLimitNames
 import com.miscompras.backend.plugins.rateLimit
+import com.miscompras.core.contracts.ApiHeaders
+import com.miscompras.core.contracts.ApiQueryParams
 import com.miscompras.core.contracts.ApiRoutes
 import com.miscompras.core.contracts.flags.FeatureFlagEvaluator
 import com.miscompras.core.contracts.flags.FlagAccessError
 import com.miscompras.core.contracts.flags.FlagAccessException
+import com.miscompras.core.contracts.flags.FlagEnvironmentKeyMapper
 import com.miscompras.core.models.BootstrapConfigDto
+import com.miscompras.core.models.FlagEnvironment
 import com.miscompras.core.models.FlagEvaluationContext
 import com.miscompras.core.models.FlagPlatform
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
-import java.security.MessageDigest
-
-private const val PLATFORM_QUERY_PARAM = "platform"
-private const val PLATFORM_HEADER = "X-Flag-Platform"
-private const val BACKEND_BOOTSTRAP_SECRET_HEADER = "X-Backend-Bootstrap-Secret"
 
 /**
  * Exposes `GET /v1/bootstrap/config` (`ApiRoutes.BOOTSTRAP_CONFIG`) returning client-safe
  * feature flags, additive `flagSnapshot`, and active operational quotas loaded from
- * `.properties` / environment variables.
+ * `.properties` / environment variables (or remote runtime provider chain).
  *
  * Platform filtering:
- * - Defaults safely to [FlagPlatform.MOBILE], exposing only bootstrap-safe flags.
- * - Requesting [FlagPlatform.BACKEND] requires a valid `X-Backend-Bootstrap-Secret` header
- *   matching `AppConfig.backendBootstrapSecret` in constant time; otherwise throws
- *   [FlagAccessException] (`Unauthorized` -> `401`).
+ * - Reads `ApiQueryParams.PLATFORM` (`"platform"`) or `ApiHeaders.FLAG_PLATFORM` (`"X-Flag-Platform"`),
+ *   defaulting safely to [FlagPlatform.MOBILE].
+ * - Requesting [FlagPlatform.BACKEND] requires a valid `ApiHeaders.BACKEND_BOOTSTRAP_SECRET`
+ *   verified in constant time by [BackendBootstrapSecretVerifier] (supporting multi-token rotation).
  */
 fun Route.bootstrapRoutes(
     appConfig: AppConfig,
     featureFlagProvider: FeatureFlagProvider,
     featureFlagEvaluator: FeatureFlagEvaluator? = null,
-    environmentKeyMapper: EnvEnvironmentKeyMapper = DefaultEnvEnvironmentKeyMapper(),
+    environmentKeyMapper: FlagEnvironmentKeyMapper? = null,
+    backendSecretVerifier: BackendBootstrapSecretVerifier =
+        DefaultBackendBootstrapSecretVerifier(appConfig.effectiveBackendBootstrapSecrets),
 ) {
     rateLimit(RateLimitNames.PUBLIC_BOOTSTRAP) {
         get(ApiRoutes.BOOTSTRAP_CONFIG) {
             val rawPlatform =
-                call.request.queryParameters[PLATFORM_QUERY_PARAM]
-                    ?: call.request.headers[PLATFORM_HEADER]
+                call.request.queryParameters[ApiQueryParams.PLATFORM]
+                    ?: call.request.headers[ApiHeaders.FLAG_PLATFORM]
             val requestedPlatform = resolvePlatform(rawPlatform)
 
             if (requestedPlatform == FlagPlatform.BACKEND) {
-                verifyBackendSecretOrThrow(
-                    expectedSecret = appConfig.backendBootstrapSecret,
-                    providedSecret = call.request.headers[BACKEND_BOOTSTRAP_SECRET_HEADER],
-                )
+                backendSecretVerifier.verifyOrThrow(call.request.headers[ApiHeaders.BACKEND_BOOTSTRAP_SECRET])
             }
 
+            val mappedEnvironment =
+                environmentKeyMapper?.toFlagEnvironment(appConfig.environment) ?: FlagEnvironment.DEV
             val flagSnapshot =
                 featureFlagEvaluator?.evaluateSnapshot(
                     FlagEvaluationContext(
                         platform = requestedPlatform,
-                        environment = environmentKeyMapper.toFlagEnvironment(appConfig.environment),
+                        environment = mappedEnvironment,
                     ),
                 )
 
@@ -91,38 +92,11 @@ fun Route.bootstrapRoutes(
 }
 
 private fun resolvePlatform(rawPlatform: String?): FlagPlatform {
-    val normalized = rawPlatform?.trim().orEmpty()
-    if (normalized.isEmpty()) return FlagPlatform.MOBILE
-    return when (normalized.uppercase()) {
-        "MOBILE" -> FlagPlatform.MOBILE
-        "BACKEND" -> FlagPlatform.BACKEND
-        else ->
-            throw FlagAccessException(
-                FlagAccessError.Ineligible(
-                    safeMessage = "Unsupported flag platform requested.",
-                ),
-            )
-    }
-}
-
-private fun verifyBackendSecretOrThrow(
-    expectedSecret: String?,
-    providedSecret: String?,
-) {
-    val expected = expectedSecret?.trim().orEmpty()
-    val provided = providedSecret?.trim().orEmpty()
-    val valid =
-        expected.isNotEmpty() &&
-            provided.isNotEmpty() &&
-            MessageDigest.isEqual(
-                expected.toByteArray(Charsets.UTF_8),
-                provided.toByteArray(Charsets.UTF_8),
-            )
-    if (!valid) {
-        throw FlagAccessException(
-            FlagAccessError.Unauthorized(
-                safeMessage = "Backend bootstrap access requires valid credentials.",
+    if (rawPlatform.isNullOrBlank()) return FlagPlatform.MOBILE
+    return FlagPlatform.fromWireOrNull(rawPlatform)
+        ?: throw FlagAccessException(
+            FlagAccessError.Ineligible(
+                safeMessage = "Unsupported flag platform requested.",
             ),
         )
-    }
 }

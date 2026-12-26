@@ -6,6 +6,21 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-26
+
+### Added
+- **Adopción de `com.miscompras.core:0.7.1` y cadena CoR Runtime de Feature Flags (`Unleash` → `CacheStore` → `EnvBootstrap`):**
+  - Actualizada dependencia `miscompras-core = "0.7.1"` en `gradle/libs.versions.toml` y versión del servicio a `0.7.2` (`gradle.properties` y `VersionInfo`).
+  - Nueva configuración fail-fast `FlagProviderMode` (`ENV_ONLY`, `UNLEASH`) y `FeatureFlagRuntimeConfig` en `:contracts` (`ConfigContracts.kt` + `DefaultEnvConfigLoader.kt`) con variables `FLAGS_PROVIDER_MODE`, `FLAGS_REMOTE_API_URL`, `FLAGS_REMOTE_API_TOKEN`, `FLAGS_REMOTE_APP_NAME`, `FLAGS_REMOTE_CONNECT_TIMEOUT_MS`, `FLAGS_REMOTE_REQUEST_TIMEOUT_MS`, `FLAGS_CACHE_ENABLED`, `FLAGS_CACHE_TTL_SECONDS` y `BOOTSTRAP_BACKEND_SECRETS`.
+  - Nuevo cliente HTTP cero-SDK `RemoteFlagClient` / `DefaultUnleashHttpFlagClient` y eslabón `UnleashFlagProviderLink` (`flags/remote/`) compatibles con Unleash Frontend/Edge (`/api/frontend`) y Client API (`/api/client/features`), aplicando `PUBLIC_BOOTSTRAP_ALLOWLIST`, filtro anti-secretos y traducción tipada a `FlagAccessException`.
+  - Nuevo `CachedFlagProviderLink` (`flags/cache/`) respaldado por `CacheStore` (Valkey/InMemory) para degradación resiliente cuando el proveedor remoto sufre `Offline` o `Timeout`, manteniendo `EnvBootstrapFlagProviderLink` como fallback determinista final.
+  - Nuevo `BackendBootstrapSecretVerifier` / `DefaultBackendBootstrapSecretVerifier` (`flags/security/`) con verificación multi-token en tiempo constante para rotación sin downtime de `X-Backend-Bootstrap-Secret` (`BOOTSTRAP_BACKEND_SECRETS` + retrocompatibilidad con `BOOTSTRAP_BACKEND_SECRET`).
+  - Ampliadas suites `Ring0ContractsSpec`, `KoinModulesVerificationSpec` y `EnvBootstrapFlagsSpec`.
+
+### Changed
+- **Deduplicación *Shared-Core First* (`core:0.7.1`):** eliminados `EnvEnvironmentKeyMapper.kt` y `ScopedFlagManagerFactory.kt` locales; `SharedCoreModule.kt`, `ConfigModule.kt`, `EnvBootstrapFlagProviderLink` y `BootstrapRoutes.kt` consumen directamente `FlagEnvironmentKeyMapper`, `ScopedFlagManagerFactory`, `FlagValueParser`, `FlagPlatform.fromWireOrNull`, `ApiHeaders.FLAG_PLATFORM`, `ApiHeaders.BACKEND_BOOTSTRAP_SECRET` y `ApiQueryParams.PLATFORM` de `com.miscompras.core:0.7.1`.
+- Actualizado `docs/ROADMAP_AND_VERSIONING.md` registrando la subfase `4.1.2` (`0.7.2`).
+
 ## [0.7.1] - 2026-12-26
 
 ### Added

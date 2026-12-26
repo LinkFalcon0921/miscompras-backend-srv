@@ -40,9 +40,8 @@ import com.miscompras.backend.contracts.validation.ZeroKnowledgeGuard
 import com.miscompras.backend.errors.ErrorHandlerChainFactory
 import com.miscompras.backend.errors.ErrorHandlingContext
 import com.miscompras.backend.errors.ErrorHandlingOutcome
-import com.miscompras.backend.flags.EnvEnvironmentKeyMapper
 import com.miscompras.backend.flags.FlagQualifiers
-import com.miscompras.backend.flags.ScopedFlagManagerFactory
+import com.miscompras.backend.flags.security.BackendBootstrapSecretVerifier
 import com.miscompras.backend.infrastructure.redis.InMemoryCacheStore
 import com.miscompras.backend.infrastructure.redis.InMemoryIdempotencyStore
 import com.miscompras.backend.infrastructure.redis.InMemoryRateLimitStore
@@ -59,8 +58,11 @@ import com.miscompras.core.contracts.domain.OfflineReconciler
 import com.miscompras.core.contracts.domain.RoomStateMachine
 import com.miscompras.core.contracts.flags.FeatureFlagEvaluator
 import com.miscompras.core.contracts.flags.FlagContextValidator
+import com.miscompras.core.contracts.flags.FlagEnvironmentKeyMapper
 import com.miscompras.core.contracts.flags.FlagProviderLink
+import com.miscompras.core.contracts.flags.FlagValueParser
 import com.miscompras.core.contracts.flags.ScopedFlagManager
+import com.miscompras.core.contracts.flags.ScopedFlagManagerFactory
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.shouldBe
@@ -105,7 +107,9 @@ class KoinModulesVerificationSpec :
 
                 koin.get<ClockProvider>()
                 koin.get<IdGenerator>()
-                koin.get<EnvEnvironmentKeyMapper>()
+                koin.get<FlagValueParser>()
+                koin.get<FlagEnvironmentKeyMapper>()
+                koin.get<BackendBootstrapSecretVerifier>()
                 koin.get<FlagProviderLink>()
                 koin.get<FlagContextValidator>()
                 koin.get<FeatureFlagEvaluator>()
