@@ -21,7 +21,12 @@ object SqlExceptionMapper {
     private const val PG_FOREIGN_KEY_VIOLATION = "23503"
     private const val PG_CHECK_VIOLATION = "23514"
     private const val PG_NOT_NULL_VIOLATION = "23502"
+    private const val PG_SERIALIZATION_FAILURE = "40001"
+    private const val PG_DEADLOCK_DETECTED = "40P01"
 
+    private const val SQLITE_BUSY = 5
+    private const val SQLITE_LOCKED = 6
+    private const val SQLITE_BUSY_SNAPSHOT = 517
     private const val SQLITE_CONSTRAINT = 19
     private const val SQLITE_CONSTRAINT_CHECK = 275
     private const val SQLITE_CONSTRAINT_FOREIGNKEY = 787
@@ -68,6 +73,17 @@ object SqlExceptionMapper {
         rawMessage: String = "",
     ): AppError =
         when {
+            sqlState == PG_SERIALIZATION_FAILURE ||
+                sqlState == PG_DEADLOCK_DETECTED ||
+                isSqliteContention(errorCode = errorCode, rawMessage = rawMessage) ->
+                AppError.Infrastructure(
+                    cause =
+                        InfrastructureError.Unavailable(
+                            component = "database",
+                            message = "Database contention detected; please retry.",
+                        ),
+                )
+
             sqlState == PG_UNIQUE_VIOLATION ||
                 errorCode == SQLITE_CONSTRAINT_UNIQUE ||
                 errorCode == SQLITE_CONSTRAINT_PRIMARYKEY ->
@@ -140,6 +156,19 @@ object SqlExceptionMapper {
                     message = "A database constraint conflict occurred.",
                 )
         }
+    }
+
+    private fun isSqliteContention(
+        errorCode: Int,
+        rawMessage: String,
+    ): Boolean {
+        if (errorCode == SQLITE_BUSY || errorCode == SQLITE_LOCKED || errorCode == SQLITE_BUSY_SNAPSHOT) {
+            return true
+        }
+        val upper = rawMessage.uppercase()
+        return upper.contains("SQLITE_BUSY") ||
+            upper.contains("SQLITE_LOCKED") ||
+            upper.contains("DATABASE IS LOCKED")
     }
 
     private fun unwrapSqlException(ex: Throwable): SQLException? =

@@ -44,10 +44,10 @@ En este modo `/health/ready` reporta `200 OK` sin requerir Valkey.
 
 ## 3. Escenario B — Desarrollo Local con Valkey en Docker
 
-Levanta una instancia local aislada con [`deploy/docker-compose.valkey.local.yml`](../../deploy/docker-compose.valkey.local.yml) (`valkey/valkey:8-alpine`):
+Levanta una instancia local aislada con [`deploy/compose.valkey.local.yml`](../../deploy/compose.valkey.local.yml) (`valkey/valkey:9.2.2-alpine`):
 
 ```bash
-docker compose -f deploy/docker-compose.valkey.local.yml up -d
+docker compose -f deploy/compose.valkey.local.yml up -d
 ```
 
 Archivo `.env` local para conectar `miscompras-backend-srv`:

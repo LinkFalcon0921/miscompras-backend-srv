@@ -6,6 +6,47 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-25
+
+### Changed
+- **`DatabaseEngine.fromEnv` (`:contracts`):** ampliados los alias aceptados y documentados en `.env.example` a `POSTGRESQL | TURSO (TURSOSQL) | SQLITE`, manteniendo compatibilidad con `TURSO_LIBSQL` y actualización de versión de servicio a `0.6.2` (consumiendo `com.miscompras.core:0.6.0`).
+
+## [0.6.1] - 2026-12-25
+
+### Changed
+- **Empaquetado Docker Multi-Stage con BuildKit y `installDist` en capas (`Dockerfile`, `.dockerignore`):**
+  - Reemplazado el empaquetado monolítico por un `Dockerfile` (`# syntax=docker/dockerfile:1.7`) de 2 etapas con BuildKit cache mounts (`/root/.gradle/caches` y `/root/.gradle/wrapper`) y separación de capas `/dist/libs-deps/` (dependencias estables) y `/dist/libs-app/` (`contracts` + `miscompras-backend-srv`, ~1.07 MB), ejecutando `java` como PID 1 con usuario no-root `appuser` (UID `10001`) y `JAVA_OPTS` optimizado para `< 150 MB RAM`.
+  - `.dockerignore` ampliado excluyendo tests, docs, `proposals/`, `compose.yml` y `deploy/` para no invalidar la caché de imagen.
+- **Estándar moderno `compose.yml` (Compose Specification sin `version:`) y paridad Testcontainers `2.0.5`:**
+  - Renombrado `docker-compose.yml` → `compose.yml` y `deploy/docker-compose.valkey.local.yml` → `deploy/compose.valkey.local.yml` con `name: miscompras`, red bridge auto-creable `${COMPOSE_PROJECT_NAME:-miscompras}-net`, volumen único `${COMPOSE_PROJECT_NAME:-miscompras}-postgres-data`, `postgres:17-alpine` (arranque ligero `shared_buffers=128MB`, `max_connections=100`), `valkey/valkey:9.2.2-alpine` efímero (`--save "" --appendonly no`, servicio `valkey:`), servicio `app:` (`container_name: miscompras-bff-app`) con `REDIS_URI=redis://valkey:6379/0` y `JAVA_OPTS` configurables.
+  - `IntegrationContainersSupport.kt` alineado 1:1 a `postgres:17-alpine` y `valkey/valkey:9.2.2-alpine`.
+- **Unificación de `DatabaseEngine` + fixes de contenedor (`logback.xml`, `compose.yml`):**
+  - Añadido `DatabaseEngine.fromEnv(...)` (fail-fast sobre `POSTGRESQL`/`TURSO_LIBSQL`/`sqlite`) y `typealias DatabaseConfig = DatabaseEngineConfig` en `:contracts`; `DefaultEnvConfigLoader` soporta `DATABASE_ENGINE` (con fallback a `DB_ENGINE`).
+  - Eliminado el bloque `<if>` deprecado de `src/main/resources/logback.xml` para garantizar salida de logs `STDOUT` en Docker Desktop, y parametrizados los `container_name` en `compose.yml` (`${COMPOSE_PROJECT_NAME:-miscompras}-bff-app`, `-postgres`, `-valkey`) con puerto dinámico `${PORT:-8080}:${PORT:-8080}`.
+  - Documentado el plan `0.6.2+` (Runtime Config & Feature Flag Manager preparado para **Unleash** / **GrowthBook**) en `docs/ROADMAP_AND_VERSIONING.md`.
+
+### Added
+- Plantilla completa [`.env.example`](.env.example) sincronizada 1:1 con `DefaultEnvConfigLoader.kt`, `FeatureFlagContracts.kt` y `compose.yml`.
+- Guía operativa lineal paso a paso [`docs/how-to/LOCAL_DOCKER_DESKTOP_TESTING.md`](docs/how-to/LOCAL_DOCKER_DESKTOP_TESTING.md) (Modo A/B en Docker Desktop, generación de JWT `HMAC256`, smoke test `curl` REST + SSE, catálogo de los 25 endpoints y troubleshooting), enlazada desde `README.md` y `TESTING.md`.
+
+## [0.6.0] - 2026-12-25
+
+### Added
+- **Fase 3.3 — API REST Core Zero-Knowledge (25 endpoints), Idempotencia HTTP Canónica, Rate Limiting de 3 Niveles e Integración Testcontainers `2.0.5`:**
+  - Actualizado `miscompras-core = "0.6.0"` en `gradle/libs.versions.toml` consumiendo todos los DTOs REST, rutas (`ApiRoutes.*`), headers (`ApiHeaders.*`), query params (`ApiQueryParams.*`) y códigos de error (`ApiErrorCode.*`) directamente desde GitHub Packages.
+  - **Idempotencia HTTP canónica (`routes/IdempotencyRouteSupport.kt`):** exige `ApiHeaders.IDEMPOTENCY_KEY` (`<= 128` chars sin caracteres de control → `422`), acota el tamaño de lectura del cuerpo (`envelopePolicy.maxPayloadBytes` + margen JSON → `413`), deserializa con `createCoreJson()` antes de tocar Valkey (`400 INVALID_PAYLOAD`), calcula `routeKey` y `requestHash` (SHA-256) sobre `método HTTP + path concreto resuelto + query string ordenada lexicográficamente + rawRequestBody`, soporta `200`/`201` JSON y `204 No Content`, y agrega `ApiHeaders.IDEMPOTENCY_REPLAYED = "true"` en replays (expuesto también en CORS en `HttpSecurity.kt`).
+  - **6 módulos de rutas REST delgadas (25 endpoints) + mappers Zero-Knowledge (`routes/mappers/DomainDtoMappers.kt`):**
+    - `RoomRoutes.kt` (6), `MemberRoutes.kt` (4), `InviteRoutes.kt` (4, con TTL corto de `90s` en `POST /v1/rooms/{roomId}/invites` para no retener `rawToken` 24h en Valkey), `CardRoutes.kt` (6), `TimelineRoutes.kt` (1, validando `afterSequence` y `limit` contra `PaginationLimitsConfig` → `422`), `SettlementRoutes.kt` (4, validando `paymentStatus` → `422`), registrados en `Application.kt` sin exponer `tokenHash` ni `encryptedMemberKey`.
+  - **Rate Limiting distribuido en 3 perfiles (`RateLimiting.kt`):** `API_AUTHENTICATED` (`120 rpm`, `GET` + SSE), `API_MUTATIONS` (`60 rpm`, `POST`/`PATCH`/`DELETE`) y `AUTH_STRICT` (`20 rpm`, `POST /v1/invites/redeem` por `userId` con fallback a IP).
+  - **Suite de rutas y unidad (`src/test/kotlin`):** `RestApiRoutesSpec` (flujo E2E de los 25 endpoints, idempotencia real, conflicto `DELETE` por query `expectedVersion`, `4xx` release, anti-IDOR y no-fuga de secretos), `SqlExceptionMapperSpec`, ampliación de `IdempotencyCoordinatorSpec` y `SecurityPluginsSpec`.
+  - **Suite de integración real con Testcontainers `2.0.5` (`src/integrationTest/kotlin`):** `IntegrationContainersSupport`, `ValkeyAdaptersIntegrationSpec` (`valkey/valkey:8-alpine` validando Lua CAS/CAD, `INCR`+`PEXPIRE`, caché y Pub/Sub) y `PostgresAndE2eRestSseIntegrationSpec` (`postgres:16-alpine` + `valkey/valkey:8-alpine` validando `/health/ready`, flujo E2E REST → Pub/Sub → SSE, timeline replay y mutaciones concurrentes sobre `rooms.current_sequence`).
+  - Workflow de CI `.github/workflows/ci.yml` en `ubuntu-latest` ejecutando verificación offline y luego `./gradlew integrationTest` con Docker.
+
+### Changed
+- **Política de idempotencia en `DefaultIdempotencyCoordinator.kt`:** solo persiste respuestas `2xx` en `COMPLETED`; ante cualquier `4xx`, `5xx`, excepción inesperada o cancelación de corrutina ejecuta `release(...)` dentro de `withContext(NonCancellable) { runCatching { ... } }`; añadido `completedTtlSecondsOverride: Long? = null` en `IdempotencyCoordinator.execute(...)`.
+- **Concurrencia dual PostgreSQL + SQLite/Turso:** `DefaultDatabaseFactory.kt` (PostgreSQL) actualizado a `TRANSACTION_READ_COMMITTED` (conservando `WAL` + `busy_timeout` en SQLite/Turso) y `SqlExceptionMapper.kt` mapeando contención de PostgreSQL (`40001`, `40P01`) y SQLite (`5`, `6`, `517`, `SQLITE_BUSY`/`SQLITE_LOCKED`/`database is locked`) a `503 SERVICE_UNAVAILABLE` (`retryable = true`).
+- Corregidas coordenadas de Testcontainers `2.0.5` en `gradle/libs.versions.toml` (`org.testcontainers:testcontainers-postgresql`, `org.testcontainers:testcontainers-junit-jupiter`), desacoplado `./gradlew check` (100% offline) de `./gradlew integrationTest` en `build.gradle.kts`, alineado `compose.yml` a `valkey/valkey:8-alpine` + `GPR_OWNER=linkfalcon0921` y actualizados `DEFAULT_SERVICE_VERSION` / `DEFAULT_CORE_VERSION` a `"0.6.0"`.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added
@@ -179,4 +220,4 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
   - Infraestructura de persistencia y caché: `DatabaseFactory` / `DefaultDatabaseFactory` (HikariCP + Flyway + Exposed + `V1__init_health_check.sql`) y `CacheStore` / `DefaultRedisCacheStore` (Lettuce).
   - Rutas de infraestructura: `/health/live`, `/health/ready`, `/api/v1/system/ping` y `/api/v1/system/sse-ping`.
 - Configuración de logging con Logback + Logstash encoder (texto en `local`, JSON estructurado en `staging`/`production`).
-- Infraestructura de contenedores y CI/CD: `Dockerfile` multi-etapa, `.dockerignore`, `docker-compose.yml` y workflows de GitHub Actions (`auto-pr-to-develop`, `promote-to-staging`, `promote-to-master`, `ci`, `prepare-release-tag`, `auto-tag-on-merge`, `.github/release.yml`).
+- Infraestructura de contenedores y CI/CD: `Dockerfile` multi-etapa, `.dockerignore`, `compose.yml` y workflows de GitHub Actions (`auto-pr-to-develop`, `promote-to-staging`, `promote-to-master`, `ci`, `prepare-release-tag`, `auto-tag-on-merge`, `.github/release.yml`).

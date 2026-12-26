@@ -6,7 +6,7 @@ Backend oficial de **MisCompras** construido en **Kotlin 2.5.0**, **Java 21** y 
 
 - [GEMINI.md](GEMINI.md): estatuto normativo obligatorio (SOLID/DIP, Zero-Knowledge E2EE, versionado `MAJOR.MINOR.HOTFIX`, secretos).
 - [ARCHITECTURE.md](ARCHITECTURE.md): capas del servicio, integración con `miscompras-shared-core`, Exposed + Flyway + HikariCP, Lettuce Redis y `StatusPages`.
-- [DEPLOYMENT.md](DEPLOYMENT.md): ejecución local con `docker-compose.yml` y guía paso a paso para Dokploy.
+- [DEPLOYMENT.md](DEPLOYMENT.md): ejecución local con `compose.yml` y guía paso a paso para Dokploy.
 - [TESTING.md](TESTING.md): estrategia de pruebas (Kotest, MockK, `testApplication`, Koin `verify()`, Testcontainers) y comandos Gradle.
 - [docs/ROADMAP_AND_VERSIONING.md](docs/ROADMAP_AND_VERSIONING.md): mapeo oficial de Fases ↔ Versiones (`0.1.x` a `1.0.0`) y regla de incremento `MAJOR.MINOR.HOTFIX`.
 - [docs/BUILD_AND_PLUGIN_PHASES.md](docs/BUILD_AND_PLUGIN_PHASES.md): evolución por fases (0.1–0.3) del stack, acceso a GitHub Packages, `build-logic` y jerarquía DSL de `miscompras-shared-core`.
@@ -20,6 +20,7 @@ Backend oficial de **MisCompras** construido en **Kotlin 2.5.0**, **Java 21** y 
 - [docs/how-to/VALKEY_STATELESS_SETUP.md](docs/how-to/VALKEY_STATELESS_SETUP.md): guía práctica para configurar Valkey o modo `InMemory` en local, Docker y Dokploy.
 - [docs/how-to/TRAEFIK_EDGE_RATELIMIT_DOKPLOY.md](docs/how-to/TRAEFIK_EDGE_RATELIMIT_DOKPLOY.md): guía práctica para configurar rate limiting Capa 1 en Traefik/Dokploy (`dynamic/miscompras-middlewares.yml`).
 - [docs/how-to/RAUTHY_OIDC_JWKS_DOKPLOY.md](docs/how-to/RAUTHY_OIDC_JWKS_DOKPLOY.md): guía paso a paso para desplegar Rauthy OIDC (`RS256`/JWKS, Passkeys y upstream OIDC) en Dokploy y verificar `0.5.0` E2E.
+- [docs/how-to/LOCAL_DOCKER_DESKTOP_TESTING.md](docs/how-to/LOCAL_DOCKER_DESKTOP_TESTING.md): guía lineal paso a paso (con `.env.example`, `docker compose`, JWT local y smoke test `curl` REST + SSE) para levantar y probar `0.6.0` en Docker Desktop.
 - [CONTRIBUTING.md](CONTRIBUTING.md): guía de contribución, convención de ramas y Conventional Commits.
 - [CHANGELOG.md](CHANGELOG.md): historial de versiones.
 

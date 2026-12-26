@@ -118,10 +118,12 @@ class DefaultEnvConfigLoader(
             errors += "Invalid LOG_LEVEL='$logLevel'. Expected one of: ${VALID_LOG_LEVELS.joinToString()}"
         }
 
-        val dbEngineRaw = configSource.get("db.engine", "DB_ENGINE") ?: DatabaseEngine.POSTGRESQL.value
+        val dbEngineRaw =
+            configSource.get("db.engine", "DATABASE_ENGINE")
+                ?: configSource.get("db.engine", "DB_ENGINE")
         val dbEngine =
-            runCatching { DatabaseEngine.fromString(dbEngineRaw) }
-                .onFailure { errors += it.message ?: "Invalid DB_ENGINE" }
+            runCatching { DatabaseEngine.fromEnv(dbEngineRaw) }
+                .onFailure { errors += it.message ?: "Invalid DATABASE_ENGINE" }
                 .getOrNull()
 
         val databaseUrl = requireNonBlank("db.url", "DATABASE_URL")
@@ -568,8 +570,8 @@ class DefaultEnvConfigLoader(
     }
 
     private companion object {
-        const val DEFAULT_SERVICE_VERSION = "0.5.0"
-        const val DEFAULT_CORE_VERSION = "0.5.0"
+        const val DEFAULT_SERVICE_VERSION = "0.6.2"
+        const val DEFAULT_CORE_VERSION = "0.6.0"
         val VALID_LOG_LEVELS = setOf("TRACE", "DEBUG", "INFO", "WARN", "ERROR")
     }
 }

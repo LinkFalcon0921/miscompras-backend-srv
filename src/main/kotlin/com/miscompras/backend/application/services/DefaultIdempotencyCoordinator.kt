@@ -11,6 +11,8 @@ import com.miscompras.backend.contracts.domain.IdempotencyRecord
 import com.miscompras.backend.contracts.domain.IdempotencyState
 import com.miscompras.backend.contracts.domain.IdempotencyStore
 import com.miscompras.backend.contracts.domain.IdempotentResponse
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 
 /**
@@ -28,8 +30,12 @@ class DefaultIdempotencyCoordinator(
         actorId: String,
         routeKey: String,
         rawRequestBody: String,
+        completedTtlSecondsOverride: Long?,
         block: suspend () -> IdempotentResponse,
     ): IdempotentResponse {
+        require(completedTtlSecondsOverride == null || completedTtlSecondsOverride > 0L) {
+            "completedTtlSecondsOverride must be > 0 when provided, got $completedTtlSecondsOverride."
+        }
         val requestHash = sha256Hex("$routeKey\n$rawRequestBody")
         val ownerToken = idGenerator.nextId()
 
@@ -69,6 +75,7 @@ class DefaultIdempotencyCoordinator(
                     routeKey = routeKey,
                     requestHash = requestHash,
                     ownerToken = acquireResult.ownerToken,
+                    completedTtlSecondsOverride = completedTtlSecondsOverride,
                     block = block,
                 )
         }
@@ -80,12 +87,13 @@ class DefaultIdempotencyCoordinator(
         routeKey: String,
         requestHash: String,
         ownerToken: String,
+        completedTtlSecondsOverride: Long?,
         block: suspend () -> IdempotentResponse,
     ): IdempotentResponse {
         try {
             val response = block()
-            if (response.status >= 500) {
-                idempotencyStore.release(
+            if (response.status !in 200..299) {
+                releaseSafely(
                     idempotencyKey = idempotencyKey,
                     actorId = actorId,
                     routeKey = routeKey,
@@ -95,7 +103,7 @@ class DefaultIdempotencyCoordinator(
             }
 
             val now = clockProvider.nowEpochMillis()
-            val completedTtlSeconds = redisConfig.idempotencyCompletedTtlSeconds
+            val completedTtlSeconds = completedTtlSecondsOverride ?: redisConfig.idempotencyCompletedTtlSeconds
             val record =
                 IdempotencyRecord(
                     idempotencyKey = idempotencyKey,
@@ -118,8 +126,25 @@ class DefaultIdempotencyCoordinator(
                 completedTtlSeconds = completedTtlSeconds,
             )
             return response
-        } catch (ex: BackendDomainException) {
-            if (ex.httpStatus >= 500) {
+        } catch (ex: Throwable) {
+            releaseSafely(
+                idempotencyKey = idempotencyKey,
+                actorId = actorId,
+                routeKey = routeKey,
+                ownerToken = ownerToken,
+            )
+            throw ex
+        }
+    }
+
+    private suspend fun releaseSafely(
+        idempotencyKey: String,
+        actorId: String,
+        routeKey: String,
+        ownerToken: String,
+    ) {
+        withContext(NonCancellable) {
+            runCatching {
                 idempotencyStore.release(
                     idempotencyKey = idempotencyKey,
                     actorId = actorId,
@@ -127,15 +152,6 @@ class DefaultIdempotencyCoordinator(
                     ownerToken = ownerToken,
                 )
             }
-            throw ex
-        } catch (ex: Throwable) {
-            idempotencyStore.release(
-                idempotencyKey = idempotencyKey,
-                actorId = actorId,
-                routeKey = routeKey,
-                ownerToken = ownerToken,
-            )
-            throw ex
         }
     }
 
