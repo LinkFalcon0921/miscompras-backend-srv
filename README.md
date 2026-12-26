@@ -21,6 +21,7 @@ Backend oficial de **MisCompras** construido en **Kotlin 2.5.0**, **Java 21** y 
 - [docs/how-to/TRAEFIK_EDGE_RATELIMIT_DOKPLOY.md](docs/how-to/TRAEFIK_EDGE_RATELIMIT_DOKPLOY.md): guía práctica para configurar rate limiting Capa 1 en Traefik/Dokploy (`dynamic/miscompras-middlewares.yml`).
 - [docs/how-to/RAUTHY_OIDC_JWKS_DOKPLOY.md](docs/how-to/RAUTHY_OIDC_JWKS_DOKPLOY.md): guía paso a paso para desplegar Rauthy OIDC (`RS256`/JWKS, Passkeys y upstream OIDC) en Dokploy y verificar `0.5.0` E2E.
 - [docs/how-to/LOCAL_DOCKER_DESKTOP_TESTING.md](docs/how-to/LOCAL_DOCKER_DESKTOP_TESTING.md): guía lineal paso a paso (con `.env.example`, `docker compose`, JWT local y smoke test `curl` REST + SSE) para levantar y probar `0.6.0` en Docker Desktop.
+- [docs/testing/SMOKE_TEST_GUIDE.md](docs/testing/SMOKE_TEST_GUIDE.md): checklist formal Pass/Fail de Smoke Test local (Docker Desktop + PostgreSQL 17 + Valkey 9.2.2 + Postman) y plantilla de evidencia para PRs.
 - [CONTRIBUTING.md](CONTRIBUTING.md): guía de contribución, convención de ramas y Conventional Commits.
 - [CHANGELOG.md](CHANGELOG.md): historial de versiones.
 

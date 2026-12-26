@@ -91,10 +91,18 @@ En este modo no necesitas ejecutar Gradle manualmente: Docker construye y levant
    docker compose ps
    ```
    *(Nota: dentro de `compose.yml`, el contenedor `app` (`miscompras-bff-app`) apunta automáticamente a `jdbc:postgresql://postgres:5432/miscompras` y `REDIS_URI=redis://valkey:6379/0` usando la red `${COMPOSE_PROJECT_NAME:-miscompras}-net`).*
-3. **Si quieres ver los logs del servidor en vivo:**
+3. **Si quieres ver los logs del servidor en vivo o diagnosticar el stack rápidamente:**
    ```bash
    docker compose logs -f app
+   docker compose exec valkey valkey-cli ping
+   docker compose exec postgres pg_isready -U miscompras -d miscompras
    ```
+
+> **Puerto personalizado (ej. `7777` en lugar de `8080`):** si `8080` ya está ocupado en tu PC, define `PORT=7777` en tu `.env`. `compose.yml` mapea dinámicamente `${PORT:-8080}:${PORT:-8080}` y el `HEALTHCHECK` consulta `http://127.0.0.1:${PORT:-8080}/health/live`. Recuerda actualizar también `baseUrl` en Postman (`http://localhost:7777`).
+
+> **Pruebas con Postman (alternativa visual a `curl`):** puedes importar [`docs/postman/miscompras-backend-0.6.1.postman_collection.json`](../postman/miscompras-backend-0.6.1.postman_collection.json) y [`docs/postman/miscompras-local.postman_environment.json`](../postman/miscompras-local.postman_environment.json) (sincronizando `baseUrl`, `jwtIssuer`, `jwtAudience` y `jwtSecret` con tu `.env`), y seguir el checklist formal Pass/Fail en [`docs/testing/SMOKE_TEST_GUIDE.md`](../testing/SMOKE_TEST_GUIDE.md).
+
+> **Logging local vs JSON (`logback.xml` vs `logback-prod.xml`):** actualmente `src/main/resources/logback.xml` emite texto legible en `STDOUT` (respetando `LOG_LEVEL=DEBUG`). En el corte `0.6.3` se añadirá `logback-prod.xml` (JSON estructurado sin `<if>`), que podrá activarse también en local con `LOG_LEVEL=DEBUG` pasando `-Dlogback.configurationFile=logback-prod.xml` dentro de `JAVA_OPTS` para inspeccionar logs JSON en Docker Desktop.
 
 > **Nota para producción con Supabase Transaction Pooler:** cuando conectes `DATABASE_URL` al Transaction Pooler de Supabase (PgBouncer en modo transaction), añade `?prepareThreshold=0` al final de la URL JDBC (ej. `jdbc:postgresql://<pooler-host>:6543/postgres?prepareThreshold=0`) para evitar colisiones de prepared statements entre conexiones multiplexadas.
 

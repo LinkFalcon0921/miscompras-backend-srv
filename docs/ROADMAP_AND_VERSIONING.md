@@ -25,9 +25,13 @@ Este documento establece el mapeo oficial entre las **Fases de Desarrollo** del 
 | **Fase 2** | `2.3` | `0.3.2`–`0.3.4` | Repositorios Exposed y servicios de dominio (Anillo 2). |
 | **Fase 3** | `3.1` | `0.4.0` | Estado distribuido con Valkey (caché, idempotencia atómica `SET NX EX`, Pub/Sub dedicado y rate limit por `userId`) + fallback `InMemory`. |
 | **Fase 3** | `3.2` | `0.5.0` | Delegación de identidad a Rauthy (OIDC/JWKS dual `HMAC256`/`RS256`) y streaming Ktor SSE Zero-Knowledge (`ApiRoutes.ROOM_STREAM`). |
-| **Fase 3** | `3.3` | `0.6.0`–`0.6.1` | API REST Core Zero-Knowledge (25 endpoints sobre los 6 servicios de dominio), idempotencia HTTP canónica, rate limiting de 3 niveles, integración Testcontainers `2.0.5` (PostgreSQL 17 + Valkey 9.2.2), Docker BuildKit `installDist` en capas y unificación de `DatabaseEngine`. |
-| **Fase 3** | `3.4` | `0.6.2+` | **Runtime Config & Feature Flag Manager** desacoplado en `:contracts` (preparado para integración con **Unleash** o **GrowthBook** vía API/SDK) para gobernar valores operativos, switches de comportamiento y feature flags activos sin redeploy, manteniendo el cambio de motor de BD gobernado por `DatabaseEngine`. |
-| **Fase 4** | `4.x` | `0.7.x` → `1.0.0` | Dominio extendido (`Snapshot`, `Reconcile` offline, `Decision Pings`, `Media`, `Checkout` adicional, `Account`, paridad SQLite), hardening de observabilidad, CI/CD de Docker/Dokploy y release `v1.0.0`. |
+| **Fase 3** | `3.3` | `0.6.0`–`0.6.1` | API REST Core Zero-Knowledge (25 endpoints sobre los 6 servicios de dominio), idempotencia HTTP canónica, rate limiting de 3 niveles, integración Testcontainers `2.0.5` (PostgreSQL 17 + Valkey 9.2.2), Docker BuildKit `installDist` en capas, estándar `compose.yml` y fix de `STDOUT` en `logback.xml`. |
+| **Fase 3** | `3.3.2` | `0.6.2` | Ajuste de `DatabaseEngine` en `ConfigContracts.kt` (mantiene los 2 miembros `POSTGRESQL` y `TURSO_LIBSQL`; `DatabaseEngine.fromEnv` acepta `POSTGRESQL`/`postgres`, `TURSO`/`TURSOSQL`/`TURSO_LIBSQL` y `SQLITE`/`sqlite` case-insensitive) + guías de Smoke Test y realineación de cortes `0.6.x`. |
+| **Fase 3** | `3.3.3` | `0.6.3` | Observabilidad y logging: `logback-prod.xml` en JSON activable sin `<if>`, soporte de `DEBUG` + salida JSON opcional en local y política de rotación de logs. |
+| **Fase 3** | `3.3.4` | `0.6.4` | Pruebas de regresión contra infraestructura real: Rauthy (`JWT_MODE=jwks` RS256) y Supabase Pooler (`5432`/`6543` con `?prepareThreshold=0`). |
+| **Fase 3** | `3.3.5` | `0.6.5` | Revisión acotada de alcance y riesgo de paridad Turso/SQLite (evaluación técnica previa antes de comprometer implementación). |
+| **Fase 3** | `3.3.6` | `0.6.6` | Cierre de `0.6.x`: hardening de capas `installDist` y diseño seguro del workflow de publicación a Docker Hub público (cuenta gratuita, variables protegidas y auditoría de secretos en capas). |
+| **Fase 4** | `4.x` | `0.7.x` → `1.0.0` | **Shared-Core First (`com.miscompras.core` primero):** Runtime Config & Feature Flag Manager desacoplado en `:contracts` (preparado para **Unleash** o **GrowthBook**), evolución de contratos/bootstrap config, dominios extendidos (`Snapshot`, `Reconcile` offline, `Decision Pings`, `Media`, `Checkout` adicional, `Account`), CI/CD de Dokploy y release `v1.0.0`. |
 
 ---
 

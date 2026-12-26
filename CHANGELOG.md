@@ -23,7 +23,7 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - **Unificación de `DatabaseEngine` + fixes de contenedor (`logback.xml`, `compose.yml`):**
   - Añadido `DatabaseEngine.fromEnv(...)` (fail-fast sobre `POSTGRESQL`/`TURSO_LIBSQL`/`sqlite`) y `typealias DatabaseConfig = DatabaseEngineConfig` en `:contracts`; `DefaultEnvConfigLoader` soporta `DATABASE_ENGINE` (con fallback a `DB_ENGINE`).
   - Eliminado el bloque `<if>` deprecado de `src/main/resources/logback.xml` para garantizar salida de logs `STDOUT` en Docker Desktop, y parametrizados los `container_name` en `compose.yml` (`${COMPOSE_PROJECT_NAME:-miscompras}-bff-app`, `-postgres`, `-valkey`) con puerto dinámico `${PORT:-8080}:${PORT:-8080}`.
-  - Documentado el plan `0.6.2+` (Runtime Config & Feature Flag Manager preparado para **Unleash** / **GrowthBook**) en `docs/ROADMAP_AND_VERSIONING.md`.
+  - Documentada la realineación de cortes atómicos `0.6.x` (`0.6.2`–`0.6.6`) y el plan `0.7.x` (*Shared-Core First*: Runtime Config & Feature Flag Manager preparado para **Unleash** / **GrowthBook**) en `docs/ROADMAP_AND_VERSIONING.md`.
 
 ### Added
 - Plantilla completa [`.env.example`](.env.example) sincronizada 1:1 con `DefaultEnvConfigLoader.kt`, `FeatureFlagContracts.kt` y `compose.yml`.

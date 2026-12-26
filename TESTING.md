@@ -60,7 +60,9 @@ flowchart TB
    ```bash
    ./gradlew integrationTest
    ```
-3. Para levantar el stack completo y ejecutar el recorrido de humo REST + SSE paso a paso, consulta la guía [docs/how-to/LOCAL_DOCKER_DESKTOP_TESTING.md](docs/how-to/LOCAL_DOCKER_DESKTOP_TESTING.md).
+3. Para levantar el stack completo en Docker Desktop y ejecutar pruebas manuales:
+   - Guía paso a paso (Modo A/B, `.env`, `curl` y troubleshooting): [docs/how-to/LOCAL_DOCKER_DESKTOP_TESTING.md](docs/how-to/LOCAL_DOCKER_DESKTOP_TESTING.md).
+   - Checklist formal Pass/Fail con Postman, Valkey TTL y evidencia de PR: [docs/testing/SMOKE_TEST_GUIDE.md](docs/testing/SMOKE_TEST_GUIDE.md).
 
 ### Desarrollo con `miscompras-shared-core` local
 Si tienes el repositorio `../miscompras-shared-core` en tu máquina, puedes añadir `-PuseLocalCore=true` a cualquier comando:
