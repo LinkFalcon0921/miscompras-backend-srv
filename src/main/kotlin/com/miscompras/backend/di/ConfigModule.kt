@@ -10,17 +10,16 @@ import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.ConfigSource
 import com.miscompras.backend.contracts.config.EnvConfigLoader
 import com.miscompras.backend.contracts.config.FeatureFlagProvider
-import com.miscompras.backend.contracts.config.FlagProviderMode
 import com.miscompras.backend.contracts.validation.StandardZeroKnowledgeGuard
 import com.miscompras.backend.contracts.validation.ZeroKnowledgeGuard
 import com.miscompras.backend.flags.EnvBootstrapFlagProviderLink
 import com.miscompras.backend.flags.cache.CachedFlagProviderLink
-import com.miscompras.backend.flags.remote.DefaultUnleashHttpFlagClient
-import com.miscompras.backend.flags.remote.RemoteFlagClient
 import com.miscompras.backend.flags.remote.UnleashFlagProviderLink
 import com.miscompras.backend.flags.security.BackendBootstrapSecretVerifier
 import com.miscompras.backend.flags.security.DefaultBackendBootstrapSecretVerifier
 import com.miscompras.backend.flags.toFlagEnvironment
+import com.miscompras.backend.flags.unleash.DefaultUnleashSdkClient
+import com.miscompras.backend.flags.unleash.UnleashSdkClient
 import com.miscompras.backend.infrastructure.common.DefaultClockProvider
 import com.miscompras.backend.infrastructure.common.DefaultIdGenerator
 import com.miscompras.core.contracts.flags.FeatureFlagEvaluator
@@ -45,10 +44,15 @@ fun configModule(appConfig: AppConfig? = null) =
                 flagValueParser = get<FlagValueParser>(),
             )
         }
-        single<RemoteFlagClient> {
-            DefaultUnleashHttpFlagClient(
-                config = get<AppConfig>().featureFlagRuntime,
+        single<UnleashSdkClient> {
+            val runtime = get<AppConfig>().featureFlagRuntime
+            check(runtime.isUnleashActive) {
+                "UnleashSdkClient is unavailable when Unleash is disabled (UNLEASH_ENABLED=false, FLAGS_PROVIDER_MODE=env)."
+            }
+            DefaultUnleashSdkClient(
+                config = runtime.unleash,
                 flagValueParser = get<FlagValueParser>(),
+                environmentKeyMapper = get<FlagEnvironmentKeyMapper>(),
             )
         }
         single<CachedFlagProviderLink> {
@@ -60,28 +64,24 @@ fun configModule(appConfig: AppConfig? = null) =
         single<FlagProviderLink> {
             val runtime = get<AppConfig>().featureFlagRuntime
             val envFallback = get<EnvBootstrapFlagProviderLink>()
-            when (runtime.providerMode) {
-                FlagProviderMode.ENV_ONLY -> envFallback
-
-                FlagProviderMode.UNLEASH -> {
-                    if (runtime.cacheEnabled) {
-                        val cacheLink = get<CachedFlagProviderLink>()
-                        val remoteLink =
-                            UnleashFlagProviderLink(
-                                remoteClient = get<RemoteFlagClient>(),
-                                environmentKeyMapper = get<FlagEnvironmentKeyMapper>(),
-                                onSnapshotFetched = { ctx, snap -> cacheLink.store(ctx, snap) },
-                            )
-                        FlagProviderLink.link(remoteLink, cacheLink, envFallback)
-                    } else {
-                        val remoteLink =
-                            UnleashFlagProviderLink(
-                                remoteClient = get<RemoteFlagClient>(),
-                                environmentKeyMapper = get<FlagEnvironmentKeyMapper>(),
-                            )
-                        FlagProviderLink.link(remoteLink, envFallback)
-                    }
-                }
+            if (!runtime.isUnleashActive) {
+                envFallback
+            } else if (runtime.cacheEnabled) {
+                val cacheLink = get<CachedFlagProviderLink>()
+                val remoteLink =
+                    UnleashFlagProviderLink(
+                        unleashClient = get<UnleashSdkClient>(),
+                        environmentKeyMapper = get<FlagEnvironmentKeyMapper>(),
+                        onSnapshotFetched = { ctx, snap -> cacheLink.store(ctx, snap) },
+                    )
+                FlagProviderLink.link(remoteLink, cacheLink, envFallback)
+            } else {
+                val remoteLink =
+                    UnleashFlagProviderLink(
+                        unleashClient = get<UnleashSdkClient>(),
+                        environmentKeyMapper = get<FlagEnvironmentKeyMapper>(),
+                    )
+                FlagProviderLink.link(remoteLink, envFallback)
             }
         }
         @Suppress("DEPRECATION")

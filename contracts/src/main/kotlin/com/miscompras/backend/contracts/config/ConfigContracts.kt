@@ -424,7 +424,7 @@ enum class FlagProviderMode(
     /** Uses only the deterministic local [EnvBootstrapFlagProviderLink] without outbound network calls. */
     ENV_ONLY("env"),
 
-    /** Enables remote Unleash HTTP provider -> CacheStore -> EnvBootstrap fallback chain. */
+    /** Enables official Unleash JVM SDK provider -> optional CacheStore -> EnvBootstrap fallback chain. */
     UNLEASH("unleash"),
     ;
 
@@ -442,38 +442,88 @@ enum class FlagProviderMode(
 }
 
 /**
+ * Server-only fail-fast configuration for the official Unleash JVM SDK (`io.getunleash:unleash-client-java`).
+ *
+ * Masks [apiToken] in [toString] so credentials can never leak into logs or error reports.
+ */
+data class UnleashSdkConfig(
+    val enabled: Boolean = false,
+    val apiUrl: String? = null,
+    val apiToken: String? = null,
+    val appName: String = DEFAULT_APP_NAME,
+    val instanceId: String = DEFAULT_INSTANCE_ID,
+    val fetchIntervalSeconds: Long = DEFAULT_FETCH_INTERVAL_SECONDS,
+    val connectTimeoutMs: Long = DEFAULT_CONNECT_TIMEOUT_MS,
+    val readTimeoutMs: Long = DEFAULT_READ_TIMEOUT_MS,
+) {
+    init {
+        if (enabled) {
+            validateCredentials()
+        }
+        require(appName.isNotBlank()) { "UnleashSdkConfig.appName must not be blank." }
+        require(instanceId.isNotBlank()) { "UnleashSdkConfig.instanceId must not be blank." }
+        require(fetchIntervalSeconds > 0L) {
+            "UnleashSdkConfig.fetchIntervalSeconds must be > 0, got $fetchIntervalSeconds."
+        }
+        require(connectTimeoutMs > 0L) {
+            "UnleashSdkConfig.connectTimeoutMs must be > 0, got $connectTimeoutMs."
+        }
+        require(readTimeoutMs > 0L) {
+            "UnleashSdkConfig.readTimeoutMs must be > 0, got $readTimeoutMs."
+        }
+    }
+
+    internal fun validateCredentials() {
+        require(!apiUrl.isNullOrBlank()) {
+            "UnleashSdkConfig.apiUrl must not be blank when Unleash is enabled."
+        }
+        require(apiUrl.startsWith("https://") || apiUrl.startsWith("http://")) {
+            "UnleashSdkConfig.apiUrl must start with 'https://' or 'http://'."
+        }
+        require(!apiToken.isNullOrBlank()) {
+            "UnleashSdkConfig.apiToken must not be blank when Unleash is enabled."
+        }
+    }
+
+    override fun toString(): String =
+        "UnleashSdkConfig(" +
+            "enabled=$enabled, " +
+            "apiUrl=$apiUrl, " +
+            "apiToken=${if (apiToken.isNullOrBlank()) "<empty>" else "***"}, " +
+            "appName=$appName, " +
+            "instanceId=$instanceId, " +
+            "fetchIntervalSeconds=$fetchIntervalSeconds, " +
+            "connectTimeoutMs=$connectTimeoutMs, " +
+            "readTimeoutMs=$readTimeoutMs" +
+            ")"
+
+    companion object {
+        const val DEFAULT_APP_NAME: String = VersionInfo.DEFAULT_SERVICE_NAME
+        const val DEFAULT_INSTANCE_ID: String = "miscompras-bff-default"
+        const val DEFAULT_FETCH_INTERVAL_SECONDS: Long = 15L
+        const val DEFAULT_CONNECT_TIMEOUT_MS: Long = 2_000L
+        const val DEFAULT_READ_TIMEOUT_MS: Long = 3_000L
+    }
+}
+
+/**
  * Server-only fail-fast configuration for the runtime feature flag provider chain, snapshot cache,
  * and rotatable backend bootstrap secrets. Never exported to `miscompras-shared-core` or clients.
  */
 data class FeatureFlagRuntimeConfig(
     val providerMode: FlagProviderMode = FlagProviderMode.ENV_ONLY,
-    val remoteApiUrl: String? = null,
-    val remoteApiToken: String? = null,
-    val remoteAppName: String = DEFAULT_APP_NAME,
-    val remoteConnectTimeoutMs: Long = DEFAULT_CONNECT_TIMEOUT_MS,
-    val remoteRequestTimeoutMs: Long = DEFAULT_REQUEST_TIMEOUT_MS,
+    val unleash: UnleashSdkConfig = UnleashSdkConfig(),
     val cacheEnabled: Boolean = true,
     val cacheTtlSeconds: Long = DEFAULT_CACHE_TTL_SECONDS,
     val backendBootstrapSecrets: List<String> = emptyList(),
 ) {
+    /** True when Unleash SDK should be initialized either via `UNLEASH_ENABLED=true` or `FLAGS_PROVIDER_MODE=unleash`. */
+    val isUnleashActive: Boolean
+        get() = unleash.enabled || providerMode == FlagProviderMode.UNLEASH
+
     init {
-        if (providerMode == FlagProviderMode.UNLEASH) {
-            require(!remoteApiUrl.isNullOrBlank()) {
-                "FeatureFlagRuntimeConfig.remoteApiUrl must not be blank when providerMode=UNLEASH."
-            }
-            require(remoteApiUrl.startsWith("https://") || remoteApiUrl.startsWith("http://")) {
-                "FeatureFlagRuntimeConfig.remoteApiUrl must start with 'https://' or 'http://'."
-            }
-            require(!remoteApiToken.isNullOrBlank()) {
-                "FeatureFlagRuntimeConfig.remoteApiToken must not be blank when providerMode=UNLEASH."
-            }
-        }
-        require(remoteAppName.isNotBlank()) { "FeatureFlagRuntimeConfig.remoteAppName must not be blank." }
-        require(remoteConnectTimeoutMs > 0L) {
-            "FeatureFlagRuntimeConfig.remoteConnectTimeoutMs must be > 0, got $remoteConnectTimeoutMs."
-        }
-        require(remoteRequestTimeoutMs > 0L) {
-            "FeatureFlagRuntimeConfig.remoteRequestTimeoutMs must be > 0, got $remoteRequestTimeoutMs."
+        if (isUnleashActive) {
+            unleash.validateCredentials()
         }
         require(cacheTtlSeconds > 0L) {
             "FeatureFlagRuntimeConfig.cacheTtlSeconds must be > 0, got $cacheTtlSeconds."
@@ -484,9 +534,6 @@ data class FeatureFlagRuntimeConfig(
     }
 
     companion object {
-        const val DEFAULT_APP_NAME: String = VersionInfo.DEFAULT_SERVICE_NAME
-        const val DEFAULT_CONNECT_TIMEOUT_MS: Long = 2_000L
-        const val DEFAULT_REQUEST_TIMEOUT_MS: Long = 3_000L
         const val DEFAULT_CACHE_TTL_SECONDS: Long = 30L
     }
 }

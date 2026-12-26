@@ -14,6 +14,7 @@ import com.miscompras.backend.contracts.config.FlagProviderMode
 import com.miscompras.backend.contracts.config.PaginationLimitsConfig
 import com.miscompras.backend.contracts.config.RedisConfig
 import com.miscompras.backend.contracts.config.ServerConfig
+import com.miscompras.backend.contracts.config.UnleashSdkConfig
 import com.miscompras.backend.contracts.domain.RoomRecord
 import com.miscompras.backend.contracts.domain.RoomSnapshotResult
 import com.miscompras.backend.contracts.validation.StandardZeroKnowledgeGuard
@@ -227,45 +228,55 @@ class Ring0ContractsSpec :
                 shouldThrow<IllegalArgumentException> { FlagProviderMode.fromString("unknown-sdk") }
             }
 
-            it("validates remote URL, token, timeouts, cache TTL, and secret list") {
+            it("validates UnleashSdkConfig URL, token, timeouts, fetch interval, token masking, and secret list") {
                 val envDefault = FeatureFlagRuntimeConfig()
                 envDefault.providerMode shouldBe FlagProviderMode.ENV_ONLY
+                envDefault.isUnleashActive.shouldBeFalse()
 
                 val validUnleash =
                     FeatureFlagRuntimeConfig(
                         providerMode = FlagProviderMode.UNLEASH,
-                        remoteApiUrl = "https://flags.miscompras.example.com/api/frontend",
-                        remoteApiToken = "default:production.token123",
+                        unleash =
+                            UnleashSdkConfig(
+                                enabled = true,
+                                apiUrl = "https://flags.miscompras.example.com/api/",
+                                apiToken = "default:production.super-secret-token",
+                            ),
                         backendBootstrapSecrets = listOf("s1", "s2"),
                     )
-                validUnleash.providerMode shouldBe FlagProviderMode.UNLEASH
+                validUnleash.isUnleashActive.shouldBeTrue()
+                validUnleash.unleash
+                    .toString()
+                    .contains("super-secret-token")
+                    .shouldBeFalse()
+                validUnleash.unleash
+                    .toString()
+                    .contains("***")
+                    .shouldBeTrue()
 
                 shouldThrow<IllegalArgumentException> {
-                    FeatureFlagRuntimeConfig(
-                        providerMode = FlagProviderMode.UNLEASH,
-                        remoteApiUrl = "",
-                        remoteApiToken = "tok",
-                    )
+                    UnleashSdkConfig(enabled = true, apiUrl = "", apiToken = "tok")
+                }
+                shouldThrow<IllegalArgumentException> {
+                    UnleashSdkConfig(enabled = true, apiUrl = "ftp://bad", apiToken = "tok")
+                }
+                shouldThrow<IllegalArgumentException> {
+                    UnleashSdkConfig(enabled = true, apiUrl = "https://flags.example.com", apiToken = " ")
+                }
+                shouldThrow<IllegalArgumentException> {
+                    UnleashSdkConfig(fetchIntervalSeconds = 0L)
+                }
+                shouldThrow<IllegalArgumentException> {
+                    UnleashSdkConfig(connectTimeoutMs = 0L)
+                }
+                shouldThrow<IllegalArgumentException> {
+                    UnleashSdkConfig(readTimeoutMs = 0L)
                 }
                 shouldThrow<IllegalArgumentException> {
                     FeatureFlagRuntimeConfig(
                         providerMode = FlagProviderMode.UNLEASH,
-                        remoteApiUrl = "ftp://bad",
-                        remoteApiToken = "tok",
+                        unleash = UnleashSdkConfig(enabled = false),
                     )
-                }
-                shouldThrow<IllegalArgumentException> {
-                    FeatureFlagRuntimeConfig(
-                        providerMode = FlagProviderMode.UNLEASH,
-                        remoteApiUrl = "https://flags.example.com",
-                        remoteApiToken = " ",
-                    )
-                }
-                shouldThrow<IllegalArgumentException> {
-                    FeatureFlagRuntimeConfig(remoteConnectTimeoutMs = 0L)
-                }
-                shouldThrow<IllegalArgumentException> {
-                    FeatureFlagRuntimeConfig(remoteRequestTimeoutMs = 0L)
                 }
                 shouldThrow<IllegalArgumentException> {
                     FeatureFlagRuntimeConfig(cacheTtlSeconds = 0L)

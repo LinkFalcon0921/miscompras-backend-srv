@@ -19,6 +19,7 @@ import com.miscompras.backend.contracts.config.RateLimitConfig
 import com.miscompras.backend.contracts.config.RedisConfig
 import com.miscompras.backend.contracts.config.ServerConfig
 import com.miscompras.backend.contracts.config.SseConfig
+import com.miscompras.backend.contracts.config.UnleashSdkConfig
 import com.miscompras.core.contracts.ApiLimits
 import com.miscompras.core.contracts.domain.EnvelopePolicyConfig
 import com.miscompras.core.models.DefaultEncryptionAlgorithms
@@ -537,23 +538,35 @@ class DefaultEnvConfigLoader(
             runCatching { FlagProviderMode.fromString(flagProviderModeRaw) }
                 .onFailure { errors += it.message ?: "Invalid FLAGS_PROVIDER_MODE" }
                 .getOrDefault(FlagProviderMode.ENV_ONLY)
-        val remoteApiUrl = configSource.get("flags.remote.apiUrl", "FLAGS_REMOTE_API_URL")
-        val remoteApiToken = configSource.get("flags.remote.apiToken", "FLAGS_REMOTE_API_TOKEN")
-        val remoteAppName =
-            configSource.get("flags.remote.appName", "FLAGS_REMOTE_APP_NAME")
-                ?: FeatureFlagRuntimeConfig.DEFAULT_APP_NAME
-        val remoteConnectTimeoutMs =
+
+        val unleashEnabled = parseBoolean("unleash.enabled", "UNLEASH_ENABLED", default = false)
+        val unleashApiUrl = configSource.get("unleash.apiUrl", "UNLEASH_API_URL")
+        val unleashApiToken = configSource.get("unleash.apiToken", "UNLEASH_API_TOKEN")
+        val unleashAppName =
+            configSource.get("unleash.appName", "UNLEASH_APP_NAME")
+                ?: UnleashSdkConfig.DEFAULT_APP_NAME
+        val unleashInstanceId =
+            configSource.get("unleash.instanceId", "UNLEASH_INSTANCE_ID")
+                ?: "$unleashAppName-${environment?.value ?: "default"}"
+        val unleashFetchIntervalSeconds =
             parseLong(
-                "flags.remote.connectTimeoutMs",
-                "FLAGS_REMOTE_CONNECT_TIMEOUT_MS",
-                default = FeatureFlagRuntimeConfig.DEFAULT_CONNECT_TIMEOUT_MS,
+                "unleash.fetchIntervalSeconds",
+                "UNLEASH_FETCH_INTERVAL_SECONDS",
+                default = UnleashSdkConfig.DEFAULT_FETCH_INTERVAL_SECONDS,
+                min = 1L,
+            )
+        val unleashConnectTimeoutMs =
+            parseLong(
+                "unleash.connectTimeoutMs",
+                "UNLEASH_CONNECT_TIMEOUT_MS",
+                default = UnleashSdkConfig.DEFAULT_CONNECT_TIMEOUT_MS,
                 min = 100L,
             )
-        val remoteRequestTimeoutMs =
+        val unleashReadTimeoutMs =
             parseLong(
-                "flags.remote.requestTimeoutMs",
-                "FLAGS_REMOTE_REQUEST_TIMEOUT_MS",
-                default = FeatureFlagRuntimeConfig.DEFAULT_REQUEST_TIMEOUT_MS,
+                "unleash.readTimeoutMs",
+                "UNLEASH_READ_TIMEOUT_MS",
+                default = UnleashSdkConfig.DEFAULT_READ_TIMEOUT_MS,
                 min = 100L,
             )
         val flagCacheEnabled = parseBoolean("flags.cache.enabled", "FLAGS_CACHE_ENABLED", default = true)
@@ -564,16 +577,17 @@ class DefaultEnvConfigLoader(
                 default = FeatureFlagRuntimeConfig.DEFAULT_CACHE_TTL_SECONDS,
                 min = 1L,
             )
-        if (flagProviderMode == FlagProviderMode.UNLEASH) {
-            if (remoteApiUrl.isNullOrBlank()) {
+        val unleashActive = unleashEnabled || flagProviderMode == FlagProviderMode.UNLEASH
+        if (unleashActive) {
+            if (unleashApiUrl.isNullOrBlank()) {
                 errors +=
-                    "Missing required configuration: flags.remote.apiUrl (or env FLAGS_REMOTE_API_URL) when FLAGS_PROVIDER_MODE=unleash."
-            } else if (!remoteApiUrl.startsWith("https://") && !remoteApiUrl.startsWith("http://")) {
-                errors += "Invalid flags.remote.apiUrl / FLAGS_REMOTE_API_URL: must start with 'https://' or 'http://'."
+                    "Missing required configuration: unleash.apiUrl (or env UNLEASH_API_URL) when Unleash is enabled."
+            } else if (!unleashApiUrl.startsWith("https://") && !unleashApiUrl.startsWith("http://")) {
+                errors += "Invalid unleash.apiUrl / UNLEASH_API_URL: must start with 'https://' or 'http://'."
             }
-            if (remoteApiToken.isNullOrBlank()) {
+            if (unleashApiToken.isNullOrBlank()) {
                 errors +=
-                    "Missing required configuration: flags.remote.apiToken (or env FLAGS_REMOTE_API_TOKEN) when FLAGS_PROVIDER_MODE=unleash."
+                    "Missing required configuration: unleash.apiToken (or env UNLEASH_API_TOKEN) when Unleash is enabled."
             }
         }
 
@@ -646,11 +660,17 @@ class DefaultEnvConfigLoader(
             featureFlagRuntime =
                 FeatureFlagRuntimeConfig(
                     providerMode = flagProviderMode,
-                    remoteApiUrl = remoteApiUrl,
-                    remoteApiToken = remoteApiToken,
-                    remoteAppName = remoteAppName,
-                    remoteConnectTimeoutMs = remoteConnectTimeoutMs,
-                    remoteRequestTimeoutMs = remoteRequestTimeoutMs,
+                    unleash =
+                        UnleashSdkConfig(
+                            enabled = unleashActive,
+                            apiUrl = unleashApiUrl,
+                            apiToken = unleashApiToken,
+                            appName = unleashAppName,
+                            instanceId = unleashInstanceId,
+                            fetchIntervalSeconds = unleashFetchIntervalSeconds,
+                            connectTimeoutMs = unleashConnectTimeoutMs,
+                            readTimeoutMs = unleashReadTimeoutMs,
+                        ),
                     cacheEnabled = flagCacheEnabled,
                     cacheTtlSeconds = flagCacheTtlSeconds,
                     backendBootstrapSecrets = backendBootstrapSecrets,
