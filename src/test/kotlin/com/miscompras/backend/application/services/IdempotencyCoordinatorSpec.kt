@@ -8,6 +8,7 @@ import com.miscompras.backend.contracts.common.InfrastructureError
 import com.miscompras.backend.contracts.config.AppEnvironment
 import com.miscompras.backend.contracts.config.RedisConfig
 import com.miscompras.backend.contracts.domain.IdempotentResponse
+import com.miscompras.backend.infrastructure.redis.DefaultCacheKeyBuilder
 import com.miscompras.backend.infrastructure.redis.InMemoryIdempotencyStore
 import com.miscompras.core.contracts.ApiErrorCode
 import io.kotest.assertions.throwables.shouldThrow
@@ -34,7 +35,7 @@ class IdempotencyCoordinatorSpec :
         }
 
         fun createCoordinator(clock: TestClock = TestClock()): Pair<DefaultIdempotencyCoordinator, InMemoryIdempotencyStore> {
-            val keyBuilder = CacheKeyBuilder(keyPrefix = "mc", environment = AppEnvironment.LOCAL)
+            val keyBuilder = DefaultCacheKeyBuilder(keyPrefix = "mc", environment = AppEnvironment.LOCAL)
             val store = InMemoryIdempotencyStore(keyBuilder = keyBuilder, clockProvider = clock)
             val coordinator =
                 DefaultIdempotencyCoordinator(

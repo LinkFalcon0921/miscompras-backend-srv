@@ -1,7 +1,7 @@
 package com.miscompras.backend.di
 
-import com.miscompras.backend.application.services.CacheKeyBuilder
 import com.miscompras.backend.application.services.DefaultIdempotencyCoordinator
+import com.miscompras.backend.contracts.cache.CacheKeyBuilder
 import com.miscompras.backend.contracts.cache.CacheStore
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.domain.IdempotencyCoordinator
@@ -11,6 +11,7 @@ import com.miscompras.backend.contracts.persistence.DatabaseLifecycle
 import com.miscompras.backend.contracts.realtime.RoomEventBroadcaster
 import com.miscompras.backend.contracts.security.DistributedRateLimitStore
 import com.miscompras.backend.infrastructure.health.DefaultHealthCheckPort
+import com.miscompras.backend.infrastructure.redis.DefaultCacheKeyBuilder
 import com.miscompras.backend.infrastructure.redis.DefaultValkeyCacheStore
 import com.miscompras.backend.infrastructure.redis.DefaultValkeyClientProvider
 import com.miscompras.backend.infrastructure.redis.DefaultValkeyIdempotencyStore
@@ -25,9 +26,9 @@ import org.koin.dsl.module
 
 val redisModule =
     module {
-        single {
+        single<CacheKeyBuilder> {
             val appConfig = get<AppConfig>()
-            CacheKeyBuilder(
+            DefaultCacheKeyBuilder(
                 redisConfig = appConfig.redis,
                 environment = appConfig.environment,
             )

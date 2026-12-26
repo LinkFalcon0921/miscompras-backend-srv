@@ -17,10 +17,11 @@ import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 
 class DefaultSettlementRepository(
+    private val sqlExceptionMapper: SqlExceptionMapper,
     private val json: Json = createCoreJson(),
 ) : SettlementRepository {
-    override suspend fun create(settlement: SettlementRecord): SettlementRecord =
-        SqlExceptionMapper.runMapped {
+    override fun create(settlement: SettlementRecord): SettlementRecord =
+        sqlExceptionMapper.runMapped {
             SettlementsTable.insert {
                 it[id] = settlement.id
                 it[roomId] = settlement.roomId
@@ -37,11 +38,11 @@ class DefaultSettlementRepository(
             settlement
         }
 
-    override suspend fun findById(
+    override fun findById(
         roomId: String,
         settlementId: String,
     ): SettlementRecord? =
-        SqlExceptionMapper.runMapped {
+        sqlExceptionMapper.runMapped {
             SettlementsTable
                 .selectAll()
                 .where { (SettlementsTable.roomId eq roomId) and (SettlementsTable.id eq settlementId) }
@@ -49,11 +50,11 @@ class DefaultSettlementRepository(
                 ?.toSettlementRecord()
         }
 
-    override suspend fun listByRoom(
+    override fun listByRoom(
         roomId: String,
         paymentStatus: MemberPaymentStatus?,
     ): List<SettlementRecord> =
-        SqlExceptionMapper.runMapped {
+        sqlExceptionMapper.runMapped {
             SettlementsTable
                 .selectAll()
                 .where {
@@ -67,7 +68,7 @@ class DefaultSettlementRepository(
                 .map { it.toSettlementRecord() }
         }
 
-    override suspend fun update(
+    override fun update(
         roomId: String,
         settlementId: String,
         expectedVersion: Long,
@@ -77,7 +78,7 @@ class DefaultSettlementRepository(
         settledAtEpochMs: Long?,
         updatedAtEpochMs: Long,
     ): SettlementRecord? =
-        SqlExceptionMapper.runMapped {
+        sqlExceptionMapper.runMapped {
             val updated =
                 SettlementsTable.update({
                     (SettlementsTable.roomId eq roomId) and

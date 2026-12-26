@@ -18,6 +18,12 @@ Este documento es de **cumplimiento obligatorio** para todo agente de IA y desar
 4. **Catálogos de dependencias:**
    - Todas las dependencias y plugins de Ktor se resuelven a través de `ktorLibs` (`io.ktor:ktor-version-catalog` en `settings.gradle.kts`).
    - El resto de dependencias del proyecto se declaran exclusivamente en `gradle/libs.versions.toml` utilizando BOMs cuando existan.
+5. **Validación y Verificación SOLID obligatoria:**
+   - Antes de cerrar cualquier PR o versión, verificar cumplimiento de **SRP, OCP, LSP, ISP y DIP** sobre clases nuevas o modificadas:
+     - Cero implementaciones concretas (`class` con lógica de negocio o estado) dentro de `:contracts` (solo interfaces, DTOs/records inmutables, enums y `sealed interface`).
+     - Cero acoplamiento estático hacia `companion object` o implementaciones concretas de clases hermanas (extraer políticas/helpers detrás de interfaces).
+     - Segregar interfaces cuando una implementación lance `UnsupportedOperationException` (LSP/ISP) y evitar `when` cerrados sobre tipos abiertos (OCP).
+   - **Límite estricto de tamaño:** ningún archivo en `src/main` ni `contracts/src/main` puede superar las **600 líneas** (verificable en auditoría/test de fronteras).
 
 ---
 
@@ -63,6 +69,9 @@ En cada nueva versión o iteración que introduzca o modifique contratos, modelo
    - Definir primero los contratos compartidos nuevos en `miscompras-shared-core` (bump `MINOR` si añade contratos públicos nuevos; `HOTFIX` para ajustes/reglas internos sin nuevos contratos).
    - Retrocompatibilidad: en `0.x` se permiten ajustes limpios documentados en `CHANGELOG.md`; desde `1.0.0` en adelante, cambios aditivos + `@Deprecated` o `MAJOR` con versión de ruta (`/v2`).
    - `-PuseLocalCore=true` está permitido únicamente en desarrollo local; **prohibido abrir PR o promover a `develop`/`staging`/`main`** sin que la versión requerida de `com.miscompras.core` resuelva desde GitHub Packages.
+5. **Clases Kotlin planas / POJOs con lógica pura compartida:**
+   - Toda clase Kotlin plana (POJO/record, value object, mapper, validador o política pura) cuya lógica y contrato **sean compartidos (o estén diseñados para compartirse en red) con Mobile u otros clientes** y no dependan de infraestructura ni secretos del backend **debe** residir en `miscompras-shared-core` (`:shared-models`, `:shared-contracts` o `:shared-domain`) y consumirse desde allí en lugar de duplicarse en el BFF.
+   - Las utilidades o políticas Kotlin puras estrictamente internas del BFF (p. ej. parsers de `.env`, `VersionInfo` del servicio, `FlagRevisionHasher`) permanecen en el BFF.
 
 ---
 
@@ -98,3 +107,28 @@ En cada nueva versión o iteración que introduzca o modifique contratos, modelo
 - Cobertura mínima verificada con **Kover** (`./gradlew koverVerify` >= 80%).
 - Pirámide de tests definida en `TESTING.md` (Kotest + MockK, `testApplication` + `ktor-client-sse`, Koin `verify()`, Testcontainers para PostgreSQL y Redis).
 - Ningún endpoint de negocio debe omitir autenticación JWT ni rate limiting cuando aplique.
+
+---
+
+## 7. Concurrencia, Coroutines y Prohibición de `runBlocking`
+
+1. **Prohibición estricta de `runBlocking` en código base:**
+   - **`runBlocking` está permitido únicamente en tests** (`src/test`, `src/integrationTest`, `contracts/src/test`).
+   - **Prohibido** usar `runBlocking` en código de producción (`src/main`, `contracts/src/main`). Si una API o lifecycle síncrono parece requerir bloqueo, **detenerse y consultar el approach asíncrono** con el usuario antes de implementar.
+2. **Asincronía nativa (`suspend`, `Flow`, `Channel`) sobre código bloqueante:**
+   - Cuando una librería o driver cuente con soporte asíncrono/reactivo/no bloqueante (Lettuce `async().await()`, Ktor CIO, coroutines `Flow` / `Channel` acotados), **debe** usarse la API asíncrona en lugar de wrappers bloqueantes.
+   - En lecturas de hot path sobre el event loop de Ktor CIO donde el contrato sea síncrono, usar estructuras lock-free en memoria (ej. `ConcurrentHashMap` L1) con *write-behind* asíncrono en `CoroutineScope` supervisado y acotado.
+   - Para I/O **JDBC** inherentemente bloqueante, aislar en un `CoroutineDispatcher` acotado al tamaño del pool (`Dispatchers.IO.limitedParallelism(maxPoolSize)`) propagando `MDCContext()`, con bloques transaccionales no-`suspend` en el adaptador JDBC (dejando abierta la futura fábrica JDBC ↔ R2DBC) y relanzando siempre `CancellationException`.
+3. **Lifecycle y Shutdown seguro:**
+   - Drenar scopes y streams activos en `ApplicationStopping` antes de cerrar clientes y pools en `ApplicationStopped`.
+   - **Nunca** acceder a propiedades `by lazy` durante `close()` sin comprobar `Lazy.isInitialized()`.
+
+---
+
+## 8. Baseline de Toolchain: Gradle 9.8.1 y Kotlin 2.5.0
+
+1. **Gradle 9.8.1:**
+   - Todas las tareas custom deben usar `tasks.register(...)`, ser 100 % compatibles con Configuration Cache y no usar APIs removidas en Gradle 9 (`project.exec`/`project.javaexec` ni referencias a `project` dentro de `doLast`; usar tareas `Exec` o `ExecOperations` + `Provider`/`Property`).
+   - Dependencias y plugins declarados únicamente vía `gradle/libs.versions.toml`.
+2. **Kotlin 2.5.0 (K2):**
+   - Exhaustividad en `sealed interface`/`enum`, `AutoCloseable` de stdlib para teardown uniforme, y cero warnings de compilación nuevos (parámetros o imports sin usar).

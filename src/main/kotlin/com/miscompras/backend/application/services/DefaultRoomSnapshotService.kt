@@ -35,6 +35,13 @@ class DefaultRoomSnapshotService(
             mode = TransactionMode.ReadOnlyReplica(),
             isolation = TransactionIsolation.REPEATABLE_READ,
         ) {
+            memberRepository.findMember(roomId = roomId, userId = actorUserId)
+                ?: throw BackendDomainException(
+                    errorCode = ApiErrorCode.FORBIDDEN,
+                    httpStatus = 403,
+                    message = "You are not an active member of this room.",
+                )
+
             val room =
                 roomRepository.findById(roomId = roomId, includeDeleted = false)
                     ?: throw BackendDomainException(
@@ -42,13 +49,6 @@ class DefaultRoomSnapshotService(
                         httpStatus = 404,
                         message = "Room not found.",
                     )
-
-            memberRepository.findMember(roomId = roomId, userId = actorUserId)
-                ?: throw BackendDomainException(
-                    errorCode = ApiErrorCode.FORBIDDEN,
-                    httpStatus = 403,
-                    message = "You are not an active member of this room.",
-                )
 
             val members = memberRepository.listActiveMembers(roomId = roomId)
             val cards = cardRepository.listByRoom(roomId = roomId, includeDeleted = includeDeleted)

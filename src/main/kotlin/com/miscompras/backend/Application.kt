@@ -4,7 +4,6 @@ import com.miscompras.backend.config.DefaultEnvConfigLoader
 import com.miscompras.backend.contracts.cache.CacheStore
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.BackendFeatureFlag
-import com.miscompras.backend.contracts.config.FeatureFlagProvider
 import com.miscompras.backend.contracts.domain.CardService
 import com.miscompras.backend.contracts.domain.IdempotencyCoordinator
 import com.miscompras.backend.contracts.domain.InviteService
@@ -20,7 +19,10 @@ import com.miscompras.backend.contracts.security.DistributedRateLimitStore
 import com.miscompras.backend.di.configureKoin
 import com.miscompras.backend.errors.ErrorHandlingContext
 import com.miscompras.backend.errors.ErrorHandlingOutcome
+import com.miscompras.backend.flags.FlagQualifiers
+import com.miscompras.backend.flags.cache.FlagSnapshotCache
 import com.miscompras.backend.flags.security.BackendBootstrapSecretVerifier
+import com.miscompras.backend.flags.toFlagEnvironment
 import com.miscompras.backend.flags.unleash.UnleashSdkClient
 import com.miscompras.backend.infrastructure.redis.ValkeyClientProvider
 import com.miscompras.backend.infrastructure.security.JwtVerifierProvider
@@ -46,12 +48,17 @@ import com.miscompras.backend.routes.timelineRoutes
 import com.miscompras.core.contracts.ErrorHandlerChainLink
 import com.miscompras.core.contracts.flags.FeatureFlagEvaluator
 import com.miscompras.core.contracts.flags.FlagEnvironmentKeyMapper
+import com.miscompras.core.models.FlagEvaluationContext
+import com.miscompras.core.models.FlagPlatform
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationStopped
+import io.ktor.server.application.ApplicationStopping
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.routing.routing
+import kotlinx.coroutines.runBlocking
 import org.koin.core.module.Module
+import org.koin.core.qualifier.named
 import org.koin.ktor.ext.inject
 import org.slf4j.LoggerFactory
 
@@ -74,7 +81,6 @@ fun Application.module(
     configureKoin(appConfig = appConfig, overrideModules = overrideModules)
 
     val config: AppConfig by inject()
-    val featureFlagProvider: FeatureFlagProvider by inject()
     val featureFlagEvaluator: FeatureFlagEvaluator by inject()
     val environmentKeyMapper: FlagEnvironmentKeyMapper by inject()
     val backendSecretVerifier: BackendBootstrapSecretVerifier by inject()
@@ -106,6 +112,57 @@ fun Application.module(
         } else {
             null
         }
+    val flagSnapshotCache: FlagSnapshotCache? =
+        if (config.featureFlagRuntime.isUnleashActive && config.featureFlagRuntime.cacheEnabled) {
+            inject<FlagSnapshotCache>(named(FlagQualifiers.CACHED_FLAG_PROVIDER)).value
+        } else {
+            null
+        }
+
+    // Subscribe lifecycle shutdown hooks BEFORE initializing infrastructure or starting
+    // background threads (Unleash polling / flag cache warm-up) so failed startups never leak resources.
+    val closeablesOnStopped: List<Pair<String, AutoCloseable>> =
+        buildList {
+            add("roomEventBroadcaster" to roomEventBroadcaster)
+            add("cacheStore" to cacheStore)
+            add("distributedRateLimitStore" to distributedRateLimitStore)
+            add("databaseLifecycle" to databaseLifecycle)
+            if (valkeyClientProvider != null) {
+                add("valkeyClientProvider" to valkeyClientProvider)
+            }
+        }
+
+    monitor.subscribe(ApplicationStopping) {
+        try {
+            roomRealtimeService.close()
+        } catch (ex: Exception) {
+            logger.debug("Error draining active SSE streams: {}", ex.message)
+        }
+        if (flagSnapshotCache != null) {
+            try {
+                runBlocking { flagSnapshotCache.flushAndClose() }
+            } catch (ex: Exception) {
+                logger.debug("Error flushing flag snapshot cache: {}", ex.message)
+            }
+        }
+        if (unleashSdkClient != null) {
+            try {
+                unleashSdkClient.shutdown()
+            } catch (ex: Exception) {
+                logger.debug("Error shutting down UnleashSdkClient: {}", ex.message)
+            }
+        }
+    }
+
+    monitor.subscribe(ApplicationStopped) {
+        closeablesOnStopped.forEach { (name, closeable) ->
+            try {
+                closeable.close()
+            } catch (ex: Exception) {
+                logger.debug("Error closing {}: {}", name, ex.message)
+            }
+        }
+    }
 
     if (initializeInfrastructure) {
         val migrationReport = databaseLifecycle.init()
@@ -117,42 +174,20 @@ fun Application.module(
         )
     }
 
-    monitor.subscribe(ApplicationStopped) {
-        try {
-            roomEventBroadcaster.close()
-        } catch (ex: Exception) {
-            logger.debug("Error closing broadcaster: {}", ex.message)
-        }
-        try {
-            cacheStore.close()
-        } catch (ex: Exception) {
-            logger.debug("Error closing cacheStore: {}", ex.message)
-        }
-        try {
-            distributedRateLimitStore.close()
-        } catch (ex: Exception) {
-            logger.debug("Error closing distributedRateLimitStore: {}", ex.message)
-        }
-        try {
-            databaseLifecycle.close()
-        } catch (ex: Exception) {
-            logger.debug("Error closing databaseLifecycle: {}", ex.message)
-        }
-        if (valkeyClientProvider != null) {
-            try {
-                valkeyClientProvider.close()
-            } catch (ex: Exception) {
-                logger.debug("Error closing ValkeyClientProvider: {}", ex.message)
-            }
-        }
-        if (unleashSdkClient != null) {
-            try {
-                unleashSdkClient.shutdown()
-            } catch (ex: Exception) {
-                logger.debug("Error shutting down UnleashSdkClient: {}", ex.message)
-            }
-        }
-    }
+    val activeFlagEnvironment = environmentKeyMapper.toFlagEnvironment(config.environment)
+    val backendFlagContext =
+        FlagEvaluationContext(
+            platform = FlagPlatform.BACKEND,
+            environment = activeFlagEnvironment,
+        )
+    val mobileFlagContext =
+        FlagEvaluationContext(
+            platform = FlagPlatform.MOBILE,
+            environment = activeFlagEnvironment,
+        )
+
+    unleashSdkClient?.start()
+    flagSnapshotCache?.warmUp(listOf(mobileFlagContext, backendFlagContext))
 
     configureLogging()
     configureHttpSecurity(
@@ -165,7 +200,13 @@ fun Application.module(
     configureRateLimiting(
         rateLimitConfig = config.rateLimit,
         rateLimitStore = distributedRateLimitStore,
-        isEnabled = { featureFlagProvider.isEnabled(BackendFeatureFlag.RATE_LIMITING_ENABLED) },
+        isEnabled = {
+            featureFlagEvaluator.evaluateBoolean(
+                key = BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey,
+                context = backendFlagContext,
+                defaultValue = BackendFeatureFlag.RATE_LIMITING_ENABLED.defaultEnabled,
+            )
+        },
     )
     configureSecurity(jwtVerifierProvider)
     configureSse()
@@ -179,7 +220,6 @@ fun Application.module(
         )
         bootstrapRoutes(
             appConfig = config,
-            featureFlagProvider = featureFlagProvider,
             featureFlagEvaluator = featureFlagEvaluator,
             environmentKeyMapper = environmentKeyMapper,
             backendSecretVerifier = backendSecretVerifier,
@@ -216,7 +256,13 @@ fun Application.module(
         )
         roomSseRoutes(
             roomRealtimeService = roomRealtimeService,
-            isRealtimeEnabled = { featureFlagProvider.isEnabled(BackendFeatureFlag.SSE_REALTIME_ENABLED) },
+            isRealtimeEnabled = {
+                featureFlagEvaluator.evaluateBoolean(
+                    key = BackendFeatureFlag.SSE_REALTIME_ENABLED.wireKey,
+                    context = backendFlagContext,
+                    defaultValue = BackendFeatureFlag.SSE_REALTIME_ENABLED.defaultEnabled,
+                )
+            },
         )
         systemRoutes()
     }

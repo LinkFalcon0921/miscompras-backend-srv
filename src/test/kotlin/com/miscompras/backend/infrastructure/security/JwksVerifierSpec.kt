@@ -6,6 +6,8 @@ import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.config.JwtMode
 import com.miscompras.backend.contracts.security.TokenVerificationResult
+import com.miscompras.backend.errors.DefaultErrorHandlerChainFactory
+import com.miscompras.backend.infrastructure.db.repositories.DefaultSqlExceptionMapper
 import com.miscompras.backend.plugins.configureSecurity
 import com.miscompras.backend.plugins.configureSerialization
 import com.miscompras.backend.plugins.configureSse
@@ -188,7 +190,7 @@ class JwksVerifierSpec :
                 testApplication {
                     application {
                         configureSerialization()
-                        configureStatusPages()
+                        configureStatusPages(DefaultErrorHandlerChainFactory(DefaultSqlExceptionMapper()).create())
                         configureSecurity(verifierProvider)
                         configureSse()
                         routing {

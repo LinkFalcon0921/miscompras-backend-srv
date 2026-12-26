@@ -114,19 +114,19 @@ data class SettlementRecord(
  * Zero-Knowledge persistence port for collaborative shopping rooms.
  */
 interface RoomRepository {
-    suspend fun create(room: RoomRecord): RoomRecord
+    fun create(room: RoomRecord): RoomRecord
 
-    suspend fun findById(
+    fun findById(
         roomId: String,
         includeDeleted: Boolean = false,
     ): RoomRecord?
 
-    suspend fun listByUserId(
+    fun listByUserId(
         userId: String,
         includeDeleted: Boolean = false,
     ): List<RoomRecord>
 
-    suspend fun update(
+    fun update(
         roomId: String,
         expectedVersion: Long,
         status: RoomState? = null,
@@ -135,37 +135,37 @@ interface RoomRepository {
         updatedAtEpochMs: Long,
     ): RoomRecord?
 
-    suspend fun softDelete(
+    fun softDelete(
         roomId: String,
         expectedVersion: Long,
         deletedAtEpochMs: Long,
         restoreCooldownUntilEpochMs: Long,
     ): RoomRecord?
 
-    suspend fun restore(
+    fun restore(
         roomId: String,
         expectedVersion: Long,
         updatedAtEpochMs: Long,
     ): RoomRecord?
 
-    suspend fun incrementAndGetSequence(roomId: String): Long
+    fun incrementAndGetSequence(roomId: String): Long
 }
 
 /**
  * Persistence port for room memberships, permission/operational roles, and payment status.
  */
 interface MemberRepository {
-    suspend fun addMember(member: RoomMemberRecord): RoomMemberRecord
+    fun addMember(member: RoomMemberRecord): RoomMemberRecord
 
-    suspend fun findMember(
+    fun findMember(
         roomId: String,
         userId: String,
         includeDeleted: Boolean = false,
     ): RoomMemberRecord?
 
-    suspend fun listActiveMembers(roomId: String): List<RoomMemberRecord>
+    fun listActiveMembers(roomId: String): List<RoomMemberRecord>
 
-    suspend fun updateRoles(
+    fun updateRoles(
         roomId: String,
         userId: String,
         permissionRole: RoomPermissionRole? = null,
@@ -173,7 +173,7 @@ interface MemberRepository {
         updatedAtEpochMs: Long,
     ): RoomMemberRecord?
 
-    suspend fun updatePayment(
+    fun updatePayment(
         roomId: String,
         userId: String,
         paymentStatus: MemberPaymentStatus,
@@ -181,7 +181,7 @@ interface MemberRepository {
         updatedAtEpochMs: Long,
     ): RoomMemberRecord?
 
-    suspend fun updateMemberSecurity(
+    fun updateMemberSecurity(
         roomId: String,
         userId: String,
         status: MemberStatus? = null,
@@ -189,7 +189,7 @@ interface MemberRepository {
         updatedAtEpochMs: Long,
     ): RoomMemberRecord?
 
-    suspend fun softRemoveMember(
+    fun softRemoveMember(
         roomId: String,
         userId: String,
         deletedAtEpochMs: Long,
@@ -200,20 +200,20 @@ interface MemberRepository {
  * Persistence port for room invitation tokens (storing exclusively `tokenHash`).
  */
 interface InviteRepository {
-    suspend fun create(invite: RoomInviteRecord): RoomInviteRecord
+    fun create(invite: RoomInviteRecord): RoomInviteRecord
 
-    suspend fun findById(inviteId: String): RoomInviteRecord?
+    fun findById(inviteId: String): RoomInviteRecord?
 
-    suspend fun findByTokenHash(tokenHash: String): RoomInviteRecord?
+    fun findByTokenHash(tokenHash: String): RoomInviteRecord?
 
-    suspend fun listByRoom(roomId: String): List<RoomInviteRecord>
+    fun listByRoom(roomId: String): List<RoomInviteRecord>
 
-    suspend fun incrementUsageIfAvailable(
+    fun incrementUsageIfAvailable(
         inviteId: String,
         nowEpochMs: Long,
     ): RoomInviteRecord?
 
-    suspend fun revoke(
+    fun revoke(
         inviteId: String,
         revokedAtEpochMs: Long,
     ): Boolean
@@ -223,20 +223,20 @@ interface InviteRepository {
  * Zero-Knowledge persistence port for room cards/items scoped by `(roomId, cardId)` to prevent IDOR.
  */
 interface CardRepository {
-    suspend fun create(card: CardRecord): CardRecord
+    fun create(card: CardRecord): CardRecord
 
-    suspend fun findById(
+    fun findById(
         roomId: String,
         cardId: String,
         includeDeleted: Boolean = false,
     ): CardRecord?
 
-    suspend fun listByRoom(
+    fun listByRoom(
         roomId: String,
         includeDeleted: Boolean = false,
     ): List<CardRecord>
 
-    suspend fun update(
+    fun update(
         roomId: String,
         cardId: String,
         expectedVersion: Long,
@@ -244,7 +244,7 @@ interface CardRepository {
         updatedAtEpochMs: Long,
     ): CardRecord?
 
-    suspend fun softDelete(
+    fun softDelete(
         roomId: String,
         cardId: String,
         expectedVersion: Long,
@@ -252,7 +252,7 @@ interface CardRepository {
         restoreCooldownUntilEpochMs: Long,
     ): CardRecord?
 
-    suspend fun restore(
+    fun restore(
         roomId: String,
         cardId: String,
         expectedVersion: Long,
@@ -264,34 +264,34 @@ interface CardRepository {
  * Append-only persistence port for monotonic room timeline events and cursor-based sync.
  */
 interface TimelineRepository {
-    suspend fun append(event: TimelineEventRecord): TimelineEventRecord
+    fun append(event: TimelineEventRecord): TimelineEventRecord
 
-    suspend fun listByRoom(
+    fun listByRoom(
         roomId: String,
         page: SequencePageRequest,
         limits: PaginationLimitsConfig = PaginationLimitsConfig(),
     ): SequencePageResult<TimelineEventRecord>
 
-    suspend fun latestSequence(roomId: String): Long
+    fun latestSequence(roomId: String): Long
 }
 
 /**
  * Zero-Knowledge persistence port for checkout settlements and per-member balances.
  */
 interface SettlementRepository {
-    suspend fun create(settlement: SettlementRecord): SettlementRecord
+    fun create(settlement: SettlementRecord): SettlementRecord
 
-    suspend fun findById(
+    fun findById(
         roomId: String,
         settlementId: String,
     ): SettlementRecord?
 
-    suspend fun listByRoom(
+    fun listByRoom(
         roomId: String,
         paymentStatus: MemberPaymentStatus? = null,
     ): List<SettlementRecord>
 
-    suspend fun update(
+    fun update(
         roomId: String,
         settlementId: String,
         expectedVersion: Long,

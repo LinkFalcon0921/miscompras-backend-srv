@@ -8,6 +8,7 @@ import io.lettuce.core.RedisURI
 import io.lettuce.core.SocketOptions
 import io.lettuce.core.api.StatefulRedisConnection
 import io.lettuce.core.pubsub.StatefulRedisPubSubConnection
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.future.await
 import org.slf4j.LoggerFactory
 import java.time.Duration
@@ -29,57 +30,81 @@ class DefaultValkeyClientProvider(
 ) : ValkeyClientProvider {
     private val logger = LoggerFactory.getLogger(DefaultValkeyClientProvider::class.java)
 
-    private val redisClient: RedisClient by lazy {
-        val baseUri = RedisURI.create(redisConfig.uri)
-        val uri =
-            RedisURI
-                .builder(baseUri)
-                .withTimeout(Duration.ofMillis(redisConfig.commandTimeoutMs))
-                .build()
-        val clientOptions =
-            ClientOptions
-                .builder()
-                .autoReconnect(true)
-                .socketOptions(
-                    SocketOptions
-                        .builder()
-                        .connectTimeout(Duration.ofMillis(redisConfig.connectTimeoutMs))
-                        .build(),
-                ).build()
-        RedisClient.create(uri).apply {
-            options = clientOptions
+    private val redisClientLazy: Lazy<RedisClient> =
+        lazy {
+            val baseUri = RedisURI.create(redisConfig.uri)
+            val uri =
+                RedisURI
+                    .builder(baseUri)
+                    .withTimeout(Duration.ofMillis(redisConfig.commandTimeoutMs))
+                    .build()
+            val clientOptions =
+                ClientOptions
+                    .builder()
+                    .autoReconnect(true)
+                    .socketOptions(
+                        SocketOptions
+                            .builder()
+                            .connectTimeout(Duration.ofMillis(redisConfig.connectTimeoutMs))
+                            .build(),
+                    ).build()
+            RedisClient.create(uri).apply {
+                options = clientOptions
+            }
         }
-    }
 
-    override val commandConnection: StatefulRedisConnection<String, String> by lazy {
-        redisClient.connect()
-    }
+    private val commandConnectionLazy: Lazy<StatefulRedisConnection<String, String>> =
+        lazy {
+            redisClientLazy.value.connect()
+        }
 
-    override val pubSubConnection: StatefulRedisPubSubConnection<String, String> by lazy {
-        redisClient.connectPubSub()
-    }
+    private val pubSubConnectionLazy: Lazy<StatefulRedisPubSubConnection<String, String>> =
+        lazy {
+            redisClientLazy.value.connectPubSub()
+        }
+
+    override val commandConnection: StatefulRedisConnection<String, String>
+        get() = commandConnectionLazy.value
+
+    override val pubSubConnection: StatefulRedisPubSubConnection<String, String>
+        get() = pubSubConnectionLazy.value
 
     override fun addConnectionStateListener(listener: RedisConnectionStateListener) {
-        redisClient.addListener(listener)
+        redisClientLazy.value.addListener(listener)
     }
 
     override suspend fun ping(): Boolean =
-        runCatching {
+        try {
             commandConnection
                 .async()
                 .ping()
                 .await()
                 .equals("PONG", ignoreCase = true)
-        }.onFailure { ex ->
+        } catch (ex: CancellationException) {
+            throw ex
+        } catch (ex: Exception) {
             logger.warn("Valkey readiness ping failed: {}", ex.javaClass.simpleName)
-        }.getOrDefault(false)
+            false
+        }
 
     override fun close() {
-        runCatching { pubSubConnection.close() }
-            .onFailure { ex -> logger.debug("Ignoring error closing Valkey Pub/Sub connection: {}", ex.javaClass.simpleName) }
-        runCatching { commandConnection.close() }
-            .onFailure { ex -> logger.debug("Ignoring error closing Valkey command connection: {}", ex.javaClass.simpleName) }
-        runCatching { redisClient.shutdown() }
-            .onFailure { ex -> logger.debug("Ignoring error shutting down Valkey client: {}", ex.javaClass.simpleName) }
+        if (pubSubConnectionLazy.isInitialized()) {
+            runCatching { pubSubConnectionLazy.value.close() }
+                .onFailure { ex ->
+                    logger.debug("Ignoring error closing Valkey Pub/Sub connection: {}", ex.javaClass.simpleName)
+                }
+        }
+        if (commandConnectionLazy.isInitialized()) {
+            runCatching { commandConnectionLazy.value.close() }
+                .onFailure { ex ->
+                    logger.debug("Ignoring error closing Valkey command connection: {}", ex.javaClass.simpleName)
+                }
+        }
+        if (redisClientLazy.isInitialized()) {
+            runCatching { redisClientLazy.value.shutdown() }
+                .onFailure { ex ->
+                    logger.debug("Ignoring error shutting down Valkey client: {}", ex.javaClass.simpleName)
+                }
+        }
     }
 }

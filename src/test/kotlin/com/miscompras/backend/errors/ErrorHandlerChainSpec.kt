@@ -1,6 +1,7 @@
 package com.miscompras.backend.errors
 
 import com.miscompras.backend.contracts.common.BackendDomainException
+import com.miscompras.backend.infrastructure.db.repositories.DefaultSqlExceptionMapper
 import com.miscompras.core.contracts.ApiErrorCode
 import com.miscompras.core.contracts.ApiHeaders
 import com.miscompras.core.contracts.ErrorCategory
@@ -27,7 +28,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 class ErrorHandlerChainSpec :
     DescribeSpec({
-        val chain = DefaultErrorHandlerChainFactory().create()
+        val chain = DefaultErrorHandlerChainFactory(DefaultSqlExceptionMapper()).create()
         val json = createCoreJson()
         val ctx = ErrorHandlingContext(requestId = "req-cor-123", method = "POST", path = "/v1/rooms")
 

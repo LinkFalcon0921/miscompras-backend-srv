@@ -195,7 +195,7 @@ class DefaultSettlementService(
         return updatedSettlement
     }
 
-    private suspend fun requireActiveMember(
+    private fun requireActiveMember(
         roomId: String,
         userId: String,
     ) {

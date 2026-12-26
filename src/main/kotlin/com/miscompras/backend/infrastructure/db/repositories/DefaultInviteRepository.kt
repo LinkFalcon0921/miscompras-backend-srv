@@ -15,9 +15,11 @@ import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 
-class DefaultInviteRepository : InviteRepository {
-    override suspend fun create(invite: RoomInviteRecord): RoomInviteRecord =
-        SqlExceptionMapper.runMapped {
+class DefaultInviteRepository(
+    private val sqlExceptionMapper: SqlExceptionMapper,
+) : InviteRepository {
+    override fun create(invite: RoomInviteRecord): RoomInviteRecord =
+        sqlExceptionMapper.runMapped {
             RoomInvitesTable.insert {
                 it[id] = invite.id
                 it[roomId] = invite.roomId
@@ -32,8 +34,8 @@ class DefaultInviteRepository : InviteRepository {
             invite
         }
 
-    override suspend fun findById(inviteId: String): RoomInviteRecord? =
-        SqlExceptionMapper.runMapped {
+    override fun findById(inviteId: String): RoomInviteRecord? =
+        sqlExceptionMapper.runMapped {
             RoomInvitesTable
                 .selectAll()
                 .where { RoomInvitesTable.id eq inviteId }
@@ -41,8 +43,8 @@ class DefaultInviteRepository : InviteRepository {
                 ?.toInviteRecord()
         }
 
-    override suspend fun findByTokenHash(tokenHash: String): RoomInviteRecord? =
-        SqlExceptionMapper.runMapped {
+    override fun findByTokenHash(tokenHash: String): RoomInviteRecord? =
+        sqlExceptionMapper.runMapped {
             RoomInvitesTable
                 .selectAll()
                 .where { RoomInvitesTable.tokenHash eq tokenHash }
@@ -50,8 +52,8 @@ class DefaultInviteRepository : InviteRepository {
                 ?.toInviteRecord()
         }
 
-    override suspend fun listByRoom(roomId: String): List<RoomInviteRecord> =
-        SqlExceptionMapper.runMapped {
+    override fun listByRoom(roomId: String): List<RoomInviteRecord> =
+        sqlExceptionMapper.runMapped {
             RoomInvitesTable
                 .selectAll()
                 .where { RoomInvitesTable.roomId eq roomId }
@@ -59,11 +61,11 @@ class DefaultInviteRepository : InviteRepository {
                 .map { it.toInviteRecord() }
         }
 
-    override suspend fun incrementUsageIfAvailable(
+    override fun incrementUsageIfAvailable(
         inviteId: String,
         nowEpochMs: Long,
     ): RoomInviteRecord? =
-        SqlExceptionMapper.runMapped {
+        sqlExceptionMapper.runMapped {
             val updated =
                 RoomInvitesTable.update({
                     (RoomInvitesTable.id eq inviteId) and
@@ -76,11 +78,11 @@ class DefaultInviteRepository : InviteRepository {
             if (updated == 0) null else findById(inviteId)
         }
 
-    override suspend fun revoke(
+    override fun revoke(
         inviteId: String,
         revokedAtEpochMs: Long,
     ): Boolean =
-        SqlExceptionMapper.runMapped {
+        sqlExceptionMapper.runMapped {
             val updated =
                 RoomInvitesTable.update({
                     (RoomInvitesTable.id eq inviteId) and RoomInvitesTable.revokedAtEpochMs.isNull()

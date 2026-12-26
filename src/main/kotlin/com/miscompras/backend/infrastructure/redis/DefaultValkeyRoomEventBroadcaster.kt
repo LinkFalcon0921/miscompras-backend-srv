@@ -1,6 +1,6 @@
 package com.miscompras.backend.infrastructure.redis
 
-import com.miscompras.backend.application.services.CacheKeyBuilder
+import com.miscompras.backend.contracts.cache.CacheKeyBuilder
 import com.miscompras.backend.contracts.common.AppError
 import com.miscompras.backend.contracts.common.BackendDomainException
 import com.miscompras.backend.contracts.common.InfrastructureError
@@ -12,6 +12,7 @@ import com.miscompras.core.models.createCoreJson
 import io.lettuce.core.RedisChannelHandler
 import io.lettuce.core.RedisConnectionStateListener
 import io.lettuce.core.pubsub.RedisPubSubAdapter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -97,6 +98,8 @@ class DefaultValkeyRoomEventBroadcaster(
                 .async()
                 .publish(channel, payload)
                 .await()
+        } catch (ex: CancellationException) {
+            throw ex
         } catch (ex: Exception) {
             logger.warn("Valkey Pub/Sub publish failed: {}", ex.javaClass.simpleName)
             throw BackendDomainException(
@@ -126,12 +129,14 @@ class DefaultValkeyRoomEventBroadcaster(
                 }
 
             if (firstSubscriberForChannel) {
-                runCatching {
+                try {
                     clientProvider.pubSubConnection
                         .async()
                         .subscribe(channel)
                         .await()
-                }.onFailure { ex ->
+                } catch (ex: CancellationException) {
+                    throw ex
+                } catch (ex: Exception) {
                     logger.warn("Failed to subscribe to Valkey channel: {}", ex.javaClass.simpleName)
                 }
             }

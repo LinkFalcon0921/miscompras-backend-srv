@@ -12,6 +12,7 @@ import com.miscompras.backend.contracts.config.RateLimitConfig
 import com.miscompras.backend.contracts.config.RedisConfig
 import com.miscompras.backend.contracts.config.SseConfig
 import com.miscompras.backend.infrastructure.db.DefaultDatabaseFactory
+import com.miscompras.backend.infrastructure.db.DefaultFlywayMigrationRunner
 import com.miscompras.backend.infrastructure.db.tables.RoomsTable
 import com.miscompras.backend.infrastructure.security.DefaultJwtTokenService
 import com.miscompras.backend.module
@@ -89,7 +90,7 @@ class SupabasePoolerPrepareThresholdIntegrationSpec :
                     )
 
                 // Verify dedicated Flyway pool + SELECT ... FOR UPDATE on prepareThreshold=0
-                val factory = DefaultDatabaseFactory(dbConfig)
+                val factory = DefaultDatabaseFactory(dbConfig, ::DefaultFlywayMigrationRunner)
                 try {
                     factory.init()
                     val lockedRows =

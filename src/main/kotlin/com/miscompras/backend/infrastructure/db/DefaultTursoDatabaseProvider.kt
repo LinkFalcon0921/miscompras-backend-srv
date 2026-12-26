@@ -6,20 +6,27 @@ import com.miscompras.backend.contracts.health.ComponentHealth
 import com.miscompras.backend.contracts.health.HealthStatus
 import com.miscompras.backend.contracts.persistence.DatabaseProvider
 import com.miscompras.backend.contracts.persistence.MigrationReport
+import com.miscompras.backend.contracts.persistence.MigrationRunner
 import com.miscompras.backend.contracts.persistence.TransactionIsolation
 import com.miscompras.backend.contracts.persistence.TransactionMode
 import com.miscompras.backend.contracts.persistence.TransactionRunner
 import com.miscompras.backend.contracts.persistence.TransactionScope
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.slf4j.MDCContext
 import kotlinx.coroutines.withContext
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.slf4j.LoggerFactory
 import java.sql.Connection
+import javax.sql.DataSource
+import kotlin.coroutines.coroutineContext
 import kotlin.time.measureTimedValue
 
 /**
@@ -29,18 +36,29 @@ import kotlin.time.measureTimedValue
  * Applies configurable SQLite concurrency/integrity PRAGMAs (`WAL`, `foreign_keys`, `busy_timeout`)
  * and keeps pool concurrency bounded to prevent `SQLITE_BUSY` lock contention.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class DefaultTursoDatabaseProvider(
     private val config: DatabaseEngineConfig.Turso,
+    private val migrationRunnerFactory: (DataSource) -> MigrationRunner,
+    private val dbDispatcher: CoroutineDispatcher =
+        Dispatchers.IO.limitedParallelism(config.maxPoolSize.coerceAtLeast(1)),
 ) : DatabaseProvider,
     TransactionRunner {
     private val logger = LoggerFactory.getLogger(DefaultTursoDatabaseProvider::class.java)
+
+    @Volatile
     private var dataSource: HikariDataSource? = null
+
+    @Volatile
     private var database: Database? = null
+
+    @Volatile
     private var lastReport: MigrationReport? = null
 
     override val engine: DatabaseEngine = config.engine
     override val componentName: String = config.engineName
 
+    @Synchronized
     override fun init(): MigrationReport {
         lastReport?.let { return it }
 
@@ -63,7 +81,7 @@ class DefaultTursoDatabaseProvider(
         val ds = HikariDataSource(hikariConfig)
         dataSource = ds
 
-        val report = DefaultFlywayMigrationRunner(ds).migrate(engine)
+        val report = migrationRunnerFactory(ds).migrate(engine)
         database = Database.connect(ds)
         lastReport = report
         return report
@@ -80,15 +98,18 @@ class DefaultTursoDatabaseProvider(
 
         val (ok, elapsed) =
             measureTimedValue {
-                runCatching {
-                    withContext(Dispatchers.IO) {
+                try {
+                    withContext(dbDispatcher + MDCContext()) {
                         transaction(db = db) {
                             exec("SELECT 1") { rs -> rs.next() && rs.getInt(1) == 1 } ?: false
                         }
                     }
-                }.onFailure { ex ->
+                } catch (ex: CancellationException) {
+                    throw ex
+                } catch (ex: Exception) {
                     logger.warn("Turso/SQLite readiness check failed: {}", ex.message)
-                }.getOrDefault(false)
+                    false
+                }
             }
 
         val status =
@@ -107,31 +128,31 @@ class DefaultTursoDatabaseProvider(
     override suspend fun <T> execute(
         mode: TransactionMode,
         isolation: TransactionIsolation,
-        block: suspend TransactionScope.() -> T,
+        block: TransactionScope.() -> T,
     ): T {
         val db = checkNotNull(database) { "Turso/SQLite database must be initialized before executing transactions." }
-        // SQLite JDBC supports TRANSACTION_SERIALIZABLE and TRANSACTION_READ_UNCOMMITTED;
-        // map higher/default isolation levels safely to TRANSACTION_SERIALIZABLE.
+        // SQLite JDBC enforces SERIALIZABLE isolation and throws SQLiteException if connection.isReadOnly
+        // is toggled on an established connection. Report the actual enforced isolation on scope.
         val jdbcIsolation = Connection.TRANSACTION_SERIALIZABLE
         val scope =
             object : TransactionScope {
                 override val mode: TransactionMode = mode
-                override val isolation: TransactionIsolation = isolation
+                override val isolation: TransactionIsolation = TransactionIsolation.SERIALIZABLE
             }
 
-        return withContext(Dispatchers.IO) {
-            // SQLite JDBC throws SQLiteException if connection.isReadOnly is toggled on an established
-            // connection; keep readOnly = false here while PostgreSQL retains readOnly = true.
+        return withContext(dbDispatcher + MDCContext()) {
+            coroutineContext.ensureActive()
             transaction(
                 db = db,
                 transactionIsolation = jdbcIsolation,
                 readOnly = false,
             ) {
-                runBlocking { scope.block() }
+                scope.block()
             }
         }
     }
 
+    @Synchronized
     override fun close() {
         database?.let { TransactionManager.closeAndUnregister(it) }
         database = null
@@ -153,12 +174,5 @@ class DefaultTursoDatabaseProvider(
                 else -> raw
             }
         }
-
-        internal fun buildPragmaInitSql(config: DatabaseEngineConfig.Turso): String =
-            buildList {
-                if (config.enableWal) add("PRAGMA journal_mode=WAL;")
-                if (config.enforceForeignKeys) add("PRAGMA foreign_keys=ON;")
-                if (config.busyTimeoutMs >= 0L) add("PRAGMA busy_timeout=${config.busyTimeoutMs};")
-            }.joinToString(separator = " ")
     }
 }

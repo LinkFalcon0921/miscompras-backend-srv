@@ -17,7 +17,6 @@ import com.miscompras.backend.module
 import com.miscompras.core.contracts.ApiRoutes
 import com.miscompras.core.contracts.flags.FlagAccessError
 import com.miscompras.core.contracts.flags.FlagAccessException
-import com.miscompras.core.contracts.flags.FlagEnvironmentKeyMapper
 import com.miscompras.core.contracts.flags.FlagErrorCodes
 import com.miscompras.core.contracts.flags.FlagProviderLink
 import com.miscompras.core.contracts.flags.FlagValueParser
@@ -103,7 +102,6 @@ class UnleashSdkFlagProviderSpec :
                     }
                 try {
                     val parser = app.koin.get<FlagValueParser>()
-                    val mapper = app.koin.get<FlagEnvironmentKeyMapper>()
                     val mockUnleash = mockk<Unleash>(relaxed = true)
                     val mockMore = mockk<MoreOperations>()
                     every { mockUnleash.more() } returns mockMore
@@ -138,7 +136,7 @@ class UnleashSdkFlagProviderSpec :
                                     apiToken = "secret-unleash-api-token-xyz",
                                 ),
                             flagValueParser = parser,
-                            environmentKeyMapper = mapper,
+                            flagSafetyPolicy = DefaultFlagSafetyPolicy(),
                             unleashInstance = mockUnleash,
                         )
 
@@ -206,7 +204,7 @@ class UnleashSdkFlagProviderSpec :
                         val res = client.get(ApiRoutes.BOOTSTRAP_CONFIG)
                         res.status shouldBe HttpStatusCode.OK
                         val dto = json.decodeFromString<BootstrapConfigDto>(res.bodyAsText())
-                        dto.flagSnapshot.shouldNotBeNull().source shouldBe EnvBootstrapFlagProviderLink.SOURCE_NAME
+                        dto.flagSnapshot.shouldNotBeNull().source shouldBe DefaultEnvBootstrapFlagProviderLink.SOURCE_NAME
                     }
                 } finally {
                     tempDir.toFile().deleteRecursively()
@@ -235,7 +233,7 @@ class UnleashSdkFlagProviderSpec :
                         body shouldNotContain "secret-unleash-api-token-xyz"
                         val dto = json.decodeFromString<BootstrapConfigDto>(body)
                         val snap = dto.flagSnapshot.shouldNotBeNull()
-                        snap.source shouldBe EnvBootstrapFlagProviderLink.SOURCE_NAME
+                        snap.source shouldBe DefaultEnvBootstrapFlagProviderLink.SOURCE_NAME
                         snap.flags shouldContainKey "sse_realtime_enabled"
                         snap.flags shouldNotContainKey "rate_limiting_enabled"
                     }
