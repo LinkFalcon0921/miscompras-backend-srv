@@ -6,6 +6,20 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-25
+
+### Added
+- **Manejo centralizado de errores con Chain of Responsibility sobre `com.miscompras.core:0.6.1` (`15e4f75`):**
+  - Actualizado `miscompras-core = "0.6.1"` en `gradle/libs.versions.toml` consumiendo `StandardErrorResponse`, `ErrorCategory`, `StandardErrorCodes`, `ApiErrorCode.toErrorCategory()` y `ErrorHandlerChainLink`.
+  - Nuevo paquete `errors/` con modelos (`ErrorLogSeverity`, `ErrorHandlingContext`, `ErrorHandlingOutcome`), 9 manejadores especializados ordenados (`SseClientDisconnectErrorHandler`, `RateLimitErrorHandler`, `AuthErrorHandler`, `ValidationErrorHandler`, `ConflictErrorHandler`, `NotFoundErrorHandler`, `SqlPersistenceErrorHandler`, `DependencyErrorHandler`, `DefaultFallbackErrorHandler`) y ensamblador `ErrorHandlerChainFactory` / `DefaultErrorHandlerChainFactory` registrado en `di/ErrorHandlingModule.kt`.
+  - Suite `ErrorHandlerChainSpec` verificando precedencia, cortocircuito, `SilentDisconnect`, fallback Zero-Knowledge `500` y serialización JSON `snake_case` (`request_id`, `retry_after_seconds`).
+- **Desconexión limpia condicional de clientes SSE (`f00aa58`):**
+  - Añadido `Throwable.isClientDisconnect()` y `sendSseEventHandlingDisconnect(...)` en `RoomSseRoutes.kt` (con cobertura en `RoomSseDisconnectSpec`) para cerrar el stream SSE en `DEBUG` ante `ClosedWriteChannelException`/`ChannelWriteException`/`IOException` de socket sin enmascarar errores reales ni `CancellationException`.
+
+### Changed
+- `StatusPages.kt` refactorizado para delegar todas las excepciones y códigos HTTP a `errorHandlerChain.handle(cause, context)` emitiendo `StandardErrorResponse` uniforme y relanzando `CancellationException` antes de entrar a la cadena.
+- Alineado el roadmap `0.6.x` en `docs/ROADMAP_AND_VERSIONING.md` (`0.6.5` CoR de errores, `0.6.6` evaluación Turso/SQLite y `0.6.7` hardening Docker Hub).
+
 ## [0.6.4] - 2026-12-25
 
 ### Added
