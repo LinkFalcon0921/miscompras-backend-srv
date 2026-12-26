@@ -1,6 +1,6 @@
 package com.miscompras.backend.infrastructure.redis
 
-import com.miscompras.backend.application.services.CacheKeyBuilder
+import com.miscompras.backend.contracts.cache.CacheKeyBuilder
 import com.miscompras.backend.contracts.common.AppError
 import com.miscompras.backend.contracts.common.BackendDomainException
 import com.miscompras.backend.contracts.common.ClockProvider
@@ -13,6 +13,7 @@ import com.miscompras.core.models.createCoreJson
 import io.lettuce.core.RedisCommandTimeoutException
 import io.lettuce.core.ScriptOutputType
 import io.lettuce.core.SetArgs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.future.await
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -161,6 +162,8 @@ class DefaultValkeyIdempotencyStore(
     private suspend inline fun <T> executeValkey(block: suspend () -> T): T =
         try {
             block()
+        } catch (ex: CancellationException) {
+            throw ex
         } catch (ex: RedisCommandTimeoutException) {
             logger.warn("Valkey idempotency command timed out.")
             throw BackendDomainException(

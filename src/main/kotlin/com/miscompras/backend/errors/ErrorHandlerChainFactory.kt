@@ -1,5 +1,6 @@
 package com.miscompras.backend.errors
 
+import com.miscompras.backend.infrastructure.db.repositories.SqlExceptionMapper
 import com.miscompras.core.contracts.ErrorHandlerChainLink
 import com.miscompras.core.contracts.StandardErrorResponse
 
@@ -15,6 +16,7 @@ interface ErrorHandlerChainFactory {
  * [DefaultFallbackErrorHandler] terminal link.
  */
 class DefaultErrorHandlerChainFactory(
+    private val sqlExceptionMapper: SqlExceptionMapper,
     private val flagErrorLink: ErrorHandlerChainLink<ErrorHandlingContext, StandardErrorResponse>? = null,
 ) : ErrorHandlerChainFactory {
     override fun create(): ErrorHandlerChainLink<ErrorHandlingContext, ErrorHandlingOutcome> =
@@ -26,7 +28,7 @@ class DefaultErrorHandlerChainFactory(
             ValidationErrorHandler(),
             ConflictErrorHandler(),
             NotFoundErrorHandler(),
-            SqlPersistenceErrorHandler(),
+            SqlPersistenceErrorHandler(sqlExceptionMapper),
             DependencyErrorHandler(),
             DefaultFallbackErrorHandler(),
         )

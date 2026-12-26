@@ -2,7 +2,6 @@ package com.miscompras.backend.plugins
 
 import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
-import com.miscompras.backend.application.services.CacheKeyBuilder
 import com.miscompras.backend.contracts.common.BackendDomainException
 import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.common.IdGenerator
@@ -10,6 +9,9 @@ import com.miscompras.backend.contracts.config.AppEnvironment
 import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.config.RateLimitConfig
+import com.miscompras.backend.errors.DefaultErrorHandlerChainFactory
+import com.miscompras.backend.infrastructure.db.repositories.DefaultSqlExceptionMapper
+import com.miscompras.backend.infrastructure.redis.DefaultCacheKeyBuilder
 import com.miscompras.backend.infrastructure.redis.InMemoryRateLimitStore
 import com.miscompras.backend.infrastructure.security.DefaultJwtTokenService
 import com.miscompras.backend.infrastructure.security.JwtTokenService
@@ -111,12 +113,12 @@ class SecurityPluginsSpec :
                 trustForwardedHeaders = corsConfig.trustForwardedHeaders,
             )
             configureSerialization()
-            configureStatusPages()
+            configureStatusPages(DefaultErrorHandlerChainFactory(DefaultSqlExceptionMapper()).create())
             configureRateLimiting(
                 rateLimitConfig = rateLimitConfig,
                 rateLimitStore =
                     InMemoryRateLimitStore(
-                        keyBuilder = CacheKeyBuilder("mc", environment),
+                        keyBuilder = DefaultCacheKeyBuilder("mc", environment),
                         clockProvider = MutableClock(),
                     ),
                 enabled = true,

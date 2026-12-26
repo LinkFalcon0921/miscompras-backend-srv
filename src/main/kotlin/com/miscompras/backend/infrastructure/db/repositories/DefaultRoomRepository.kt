@@ -24,10 +24,11 @@ import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 
 class DefaultRoomRepository(
+    private val sqlExceptionMapper: SqlExceptionMapper,
     private val json: Json = createCoreJson(),
 ) : RoomRepository {
-    override suspend fun create(room: RoomRecord): RoomRecord =
-        SqlExceptionMapper.runMapped {
+    override fun create(room: RoomRecord): RoomRecord =
+        sqlExceptionMapper.runMapped {
             RoomsTable.insert {
                 it[id] = room.id
                 it[lifecycleMode] = room.lifecycleMode.name
@@ -46,11 +47,11 @@ class DefaultRoomRepository(
             room
         }
 
-    override suspend fun findById(
+    override fun findById(
         roomId: String,
         includeDeleted: Boolean,
     ): RoomRecord? =
-        SqlExceptionMapper.runMapped {
+        sqlExceptionMapper.runMapped {
             RoomsTable
                 .selectAll()
                 .where {
@@ -63,11 +64,11 @@ class DefaultRoomRepository(
                 ?.toRoomRecord()
         }
 
-    override suspend fun listByUserId(
+    override fun listByUserId(
         userId: String,
         includeDeleted: Boolean,
     ): List<RoomRecord> =
-        SqlExceptionMapper.runMapped {
+        sqlExceptionMapper.runMapped {
             (RoomsTable innerJoin RoomMembersTable)
                 .selectAll()
                 .where {
@@ -83,7 +84,7 @@ class DefaultRoomRepository(
                 .map { it.toRoomRecord() }
         }
 
-    override suspend fun update(
+    override fun update(
         roomId: String,
         expectedVersion: Long,
         status: RoomState?,
@@ -91,7 +92,7 @@ class DefaultRoomRepository(
         isImmutable: Boolean?,
         updatedAtEpochMs: Long,
     ): RoomRecord? =
-        SqlExceptionMapper.runMapped {
+        sqlExceptionMapper.runMapped {
             val updated =
                 RoomsTable.update({
                     (RoomsTable.id eq roomId) and
@@ -107,13 +108,13 @@ class DefaultRoomRepository(
             if (updated == 0) null else findById(roomId, includeDeleted = false)
         }
 
-    override suspend fun softDelete(
+    override fun softDelete(
         roomId: String,
         expectedVersion: Long,
         deletedAtEpochMs: Long,
         restoreCooldownUntilEpochMs: Long,
     ): RoomRecord? =
-        SqlExceptionMapper.runMapped {
+        sqlExceptionMapper.runMapped {
             val updated =
                 RoomsTable.update({
                     (RoomsTable.id eq roomId) and
@@ -128,12 +129,12 @@ class DefaultRoomRepository(
             if (updated == 0) null else findById(roomId, includeDeleted = true)
         }
 
-    override suspend fun restore(
+    override fun restore(
         roomId: String,
         expectedVersion: Long,
         updatedAtEpochMs: Long,
     ): RoomRecord? =
-        SqlExceptionMapper.runMapped {
+        sqlExceptionMapper.runMapped {
             val updated =
                 RoomsTable.update({
                     (RoomsTable.id eq roomId) and
@@ -148,8 +149,8 @@ class DefaultRoomRepository(
             if (updated == 0) null else findById(roomId, includeDeleted = false)
         }
 
-    override suspend fun incrementAndGetSequence(roomId: String): Long =
-        SqlExceptionMapper.runMapped {
+    override fun incrementAndGetSequence(roomId: String): Long =
+        sqlExceptionMapper.runMapped {
             val updated =
                 RoomsTable.update({ RoomsTable.id eq roomId }) { row ->
                     row[currentSequence] = currentSequence + 1L

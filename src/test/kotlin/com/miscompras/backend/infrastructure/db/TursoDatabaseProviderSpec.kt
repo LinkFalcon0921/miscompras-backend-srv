@@ -27,7 +27,7 @@ class TursoDatabaseProviderSpec :
                         busyTimeoutMs = 5_000L,
                     )
 
-                val provider = DefaultTursoDatabaseProvider(config)
+                val provider = DefaultTursoDatabaseProvider(config, ::DefaultFlywayMigrationRunner)
                 try {
                     provider.engine shouldBe DatabaseEngine.TURSO_LIBSQL
                     provider.isInitialized().shouldBeFalse()

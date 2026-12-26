@@ -16,11 +16,13 @@ import com.miscompras.backend.di.allAppModules
 import com.miscompras.backend.errors.DefaultErrorHandlerChainFactory
 import com.miscompras.backend.errors.ErrorHandlingContext
 import com.miscompras.backend.errors.ErrorHandlingOutcome
-import com.miscompras.backend.flags.cache.CachedFlagProviderLink
-import com.miscompras.backend.flags.remote.UnleashFlagProviderLink
+import com.miscompras.backend.flags.cache.DefaultCachedFlagProviderLink
+import com.miscompras.backend.flags.remote.DefaultUnleashFlagProviderLink
 import com.miscompras.backend.flags.security.DefaultBackendBootstrapSecretVerifier
 import com.miscompras.backend.flags.unleash.UnleashSdkClient
 import com.miscompras.backend.infrastructure.common.DefaultClockProvider
+import com.miscompras.backend.infrastructure.db.repositories.DefaultSqlExceptionMapper
+import com.miscompras.backend.infrastructure.redis.DefaultCacheKeyBuilder
 import com.miscompras.backend.infrastructure.redis.InMemoryCacheStore
 import com.miscompras.backend.module
 import com.miscompras.backend.plugins.configureSerialization
@@ -190,7 +192,7 @@ class EnvBootstrapFlagsSpec :
                         JsonObject(mapOf("max_retries" to JsonPrimitive(3), "backoff_ms" to JsonPrimitive(250)))
 
                     val mobileSnap = bootstrapManager.snapshot()
-                    mobileSnap.source shouldBe EnvBootstrapFlagProviderLink.SOURCE_NAME
+                    mobileSnap.source shouldBe DefaultEnvBootstrapFlagProviderLink.SOURCE_NAME
                     mobileSnap.platform shouldBe FlagPlatform.MOBILE
                     mobileSnap.environment shouldBe FlagEnvironment.DEV
                     mobileSnap.revision.startsWith("env-") shouldBe true
@@ -238,14 +240,18 @@ class EnvBootstrapFlagsSpec :
                 try {
                     val mapper = app.koin.get<FlagEnvironmentKeyMapper>()
                     val parser = app.koin.get<FlagValueParser>()
-                    val linkA = EnvBootstrapFlagProviderLink(baseConfig(), source, mapper, parser)
-                    val linkB = EnvBootstrapFlagProviderLink(baseConfig(), source, mapper, parser)
+                    val safetyPolicy = DefaultFlagSafetyPolicy()
+                    val revisionHasher = DefaultFlagRevisionHasher()
+                    val linkA = DefaultEnvBootstrapFlagProviderLink(baseConfig(), source, mapper, parser, safetyPolicy, revisionHasher)
+                    val linkB = DefaultEnvBootstrapFlagProviderLink(baseConfig(), source, mapper, parser, safetyPolicy, revisionHasher)
                     val linkModified =
-                        EnvBootstrapFlagProviderLink(
+                        DefaultEnvBootstrapFlagProviderLink(
                             baseConfig(featureFlags = mapOf(BackendFeatureFlag.SSE_REALTIME_ENABLED.wireKey to false)),
                             source,
                             mapper,
                             parser,
+                            safetyPolicy,
+                            revisionHasher,
                         )
 
                     val ctx = FlagEvaluationContext(platform = FlagPlatform.MOBILE, environment = FlagEnvironment.DEV)
@@ -272,14 +278,25 @@ class EnvBootstrapFlagsSpec :
                 try {
                     val mapper = app.koin.get<FlagEnvironmentKeyMapper>()
                     val parser = app.koin.get<FlagValueParser>()
-                    val envLink = EnvBootstrapFlagProviderLink(baseConfig(), source, mapper, parser)
-                    val cacheStore = InMemoryCacheStore(DefaultClockProvider(), maxEntries = 100)
-                    val cacheLink = CachedFlagProviderLink(cacheStore, ttlSeconds = 60L)
+                    val safetyPolicy = DefaultFlagSafetyPolicy()
+                    val revisionHasher = DefaultFlagRevisionHasher()
+                    val clock = DefaultClockProvider()
+                    val envLink = DefaultEnvBootstrapFlagProviderLink(baseConfig(), source, mapper, parser, safetyPolicy, revisionHasher)
+                    val cacheStore = InMemoryCacheStore(clock, maxEntries = 100)
+                    val cacheLink =
+                        DefaultCachedFlagProviderLink(
+                            cacheStore = cacheStore,
+                            cacheKeyBuilder = DefaultCacheKeyBuilder("mc", AppEnvironment.DEV),
+                            clockProvider = clock,
+                            ttlSeconds = 60L,
+                        )
                     val unleashClient = mockk<UnleashSdkClient>()
                     val remoteLink =
-                        UnleashFlagProviderLink(
+                        DefaultUnleashFlagProviderLink(
                             unleashClient = unleashClient,
                             environmentKeyMapper = mapper,
+                            flagSafetyPolicy = safetyPolicy,
+                            revisionHasher = revisionHasher,
                             onSnapshotFetched = { ctx, snap -> cacheLink.store(ctx, snap) },
                         )
                     val chain = FlagProviderLink.link(remoteLink, cacheLink, envLink)
@@ -288,7 +305,7 @@ class EnvBootstrapFlagsSpec :
                     // 1. Cold cache + Unleash Timeout -> falls back to env-bootstrap
                     every { unleashClient.listToggleNames() } throws
                         FlagAccessException(FlagAccessError.Timeout(retryAfterSeconds = 5L))
-                    chain.evaluateSnapshot(ctx)?.source shouldBe EnvBootstrapFlagProviderLink.SOURCE_NAME
+                    chain.evaluateSnapshot(ctx)?.source shouldBe DefaultEnvBootstrapFlagProviderLink.SOURCE_NAME
 
                     // 2. Unleash succeeds -> returns unleash snapshot and populates cache
                     every { unleashClient.listToggleNames() } returns
@@ -300,11 +317,11 @@ class EnvBootstrapFlagsSpec :
                     fetched.flags shouldContainKey "sse_realtime_enabled"
                     fetched.flags shouldNotContainKey "rate_limiting_enabled"
 
-                    // 3. Subsequent Unleash ProviderUnavailable -> falls back to warm CacheStore snapshot
+                    // 3. Subsequent Unleash ProviderUnavailable -> falls back to warm L1 cache snapshot
                     every { unleashClient.listToggleNames() } throws
                         FlagAccessException(FlagAccessError.ProviderUnavailable(retryAfterSeconds = 10L))
                     val cached = chain.evaluateSnapshot(ctx).shouldNotBeNull()
-                    cached.source shouldBe CachedFlagProviderLink.SOURCE_NAME
+                    cached.source shouldBe DefaultCachedFlagProviderLink.SOURCE_NAME
                     cached.flags["sse_realtime_enabled"] shouldBe FlagEntry.Resolved(FlagValue.BooleanValue(false))
 
                     // 4. Unleash Unauthorized -> short-circuits immediately without falling back to cache/env
@@ -313,6 +330,7 @@ class EnvBootstrapFlagsSpec :
                     shouldThrow<FlagAccessException> {
                         chain.evaluateSnapshot(ctx)
                     }.error.shouldBeInstanceOf<FlagAccessError.Unauthorized>()
+                    cacheLink.close()
                 } finally {
                     app.close()
                 }
@@ -382,7 +400,7 @@ class EnvBootstrapFlagsSpec :
                         val mobileSnapshot = mobileDto.flagSnapshot.shouldNotBeNull()
                         mobileSnapshot.platform shouldBe FlagPlatform.MOBILE
                         mobileSnapshot.environment shouldBe FlagEnvironment.STAGING
-                        mobileSnapshot.source shouldBe EnvBootstrapFlagProviderLink.SOURCE_NAME
+                        mobileSnapshot.source shouldBe DefaultEnvBootstrapFlagProviderLink.SOURCE_NAME
                         mobileSnapshot.flags["sse_realtime_enabled"].shouldBeInstanceOf<FlagEntry.Resolved>()
                         val failedFlag =
                             mobileSnapshot.flags["e2ee_strict_aad_required"].shouldBeInstanceOf<FlagEntry.Failed>()
@@ -461,7 +479,7 @@ class EnvBootstrapFlagsSpec :
                 testApplication {
                     application {
                         configureSerialization()
-                        configureStatusPages(DefaultErrorHandlerChainFactory().create())
+                        configureStatusPages(DefaultErrorHandlerChainFactory(DefaultSqlExceptionMapper()).create())
                         routing {
                             cases.forEachIndexed { idx, (error, _, _) ->
                                 get("/test/flag-error/$idx") {
@@ -486,7 +504,7 @@ class EnvBootstrapFlagsSpec :
             }
 
             it("handles FlagAccessException through ErrorHandlerChain directly") {
-                val chain = DefaultErrorHandlerChainFactory().create()
+                val chain = DefaultErrorHandlerChainFactory(DefaultSqlExceptionMapper()).create()
                 val outcome =
                     chain
                         .handle(

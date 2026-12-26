@@ -18,10 +18,11 @@ import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 
 class DefaultCardRepository(
+    private val sqlExceptionMapper: SqlExceptionMapper,
     private val json: Json = createCoreJson(),
 ) : CardRepository {
-    override suspend fun create(card: CardRecord): CardRecord =
-        SqlExceptionMapper.runMapped {
+    override fun create(card: CardRecord): CardRecord =
+        sqlExceptionMapper.runMapped {
             CardsTable.insert {
                 it[id] = card.id
                 it[roomId] = card.roomId
@@ -39,12 +40,12 @@ class DefaultCardRepository(
             card
         }
 
-    override suspend fun findById(
+    override fun findById(
         roomId: String,
         cardId: String,
         includeDeleted: Boolean,
     ): CardRecord? =
-        SqlExceptionMapper.runMapped {
+        sqlExceptionMapper.runMapped {
             CardsTable
                 .selectAll()
                 .where {
@@ -54,11 +55,11 @@ class DefaultCardRepository(
                 ?.toCardRecord()
         }
 
-    override suspend fun listByRoom(
+    override fun listByRoom(
         roomId: String,
         includeDeleted: Boolean,
     ): List<CardRecord> =
-        SqlExceptionMapper.runMapped {
+        sqlExceptionMapper.runMapped {
             CardsTable
                 .selectAll()
                 .where {
@@ -71,14 +72,14 @@ class DefaultCardRepository(
                 .map { it.toCardRecord() }
         }
 
-    override suspend fun update(
+    override fun update(
         roomId: String,
         cardId: String,
         expectedVersion: Long,
         encryptedEnvelope: EncryptedEnvelope,
         updatedAtEpochMs: Long,
     ): CardRecord? =
-        SqlExceptionMapper.runMapped {
+        sqlExceptionMapper.runMapped {
             val updated =
                 CardsTable.update({
                     (CardsTable.roomId eq roomId) and
@@ -95,14 +96,14 @@ class DefaultCardRepository(
             if (updated == 0) null else findById(roomId, cardId, includeDeleted = false)
         }
 
-    override suspend fun softDelete(
+    override fun softDelete(
         roomId: String,
         cardId: String,
         expectedVersion: Long,
         deletedAtEpochMs: Long,
         restoreCooldownUntilEpochMs: Long,
     ): CardRecord? =
-        SqlExceptionMapper.runMapped {
+        sqlExceptionMapper.runMapped {
             val updated =
                 CardsTable.update({
                     (CardsTable.roomId eq roomId) and
@@ -118,13 +119,13 @@ class DefaultCardRepository(
             if (updated == 0) null else findById(roomId, cardId, includeDeleted = true)
         }
 
-    override suspend fun restore(
+    override fun restore(
         roomId: String,
         cardId: String,
         expectedVersion: Long,
         updatedAtEpochMs: Long,
     ): CardRecord? =
-        SqlExceptionMapper.runMapped {
+        sqlExceptionMapper.runMapped {
             val updated =
                 CardsTable.update({
                     (CardsTable.roomId eq roomId) and

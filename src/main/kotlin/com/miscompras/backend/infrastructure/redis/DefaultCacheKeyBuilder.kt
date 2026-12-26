@@ -1,15 +1,17 @@
-package com.miscompras.backend.application.services
+package com.miscompras.backend.infrastructure.redis
 
+import com.miscompras.backend.contracts.cache.CacheKeyBuilder
 import com.miscompras.backend.contracts.config.AppEnvironment
 import com.miscompras.backend.contracts.config.RedisConfig
 
 /**
- * Deterministic key builder isolating Valkey/InMemory namespaces per environment and actor.
+ * Default deterministic [CacheKeyBuilder] isolating Valkey/InMemory namespaces per key prefix
+ * and deployment [AppEnvironment].
  */
-class CacheKeyBuilder(
+class DefaultCacheKeyBuilder(
     private val keyPrefix: String,
     private val environment: AppEnvironment,
-) {
+) : CacheKeyBuilder {
     constructor(
         redisConfig: RedisConfig,
         environment: AppEnvironment,
@@ -17,7 +19,7 @@ class CacheKeyBuilder(
 
     private val envSegment: String = environment.value
 
-    fun cacheKey(
+    override fun cacheKey(
         namespace: String,
         id: String,
     ): String {
@@ -26,7 +28,7 @@ class CacheKeyBuilder(
         return "$keyPrefix:$envSegment:cache:$namespace:$id"
     }
 
-    fun idempotencyKey(
+    override fun idempotencyKey(
         userId: String,
         idempotencyKey: String,
     ): String {
@@ -35,7 +37,7 @@ class CacheKeyBuilder(
         return "$keyPrefix:$envSegment:idem:$userId:$idempotencyKey"
     }
 
-    fun rateLimitKey(
+    override fun rateLimitKey(
         bucket: String,
         subject: String,
     ): String {
@@ -44,8 +46,19 @@ class CacheKeyBuilder(
         return "$keyPrefix:$envSegment:rl:$bucket:$subject"
     }
 
-    fun roomEventsChannel(roomId: String): String {
+    override fun roomEventsChannel(roomId: String): String {
         require(roomId.isNotBlank()) { "roomId must not be blank." }
         return "$keyPrefix:$envSegment:room:$roomId:events"
+    }
+
+    override fun flagSnapshotKey(
+        platform: String,
+        environment: String,
+    ): String {
+        val normalizedPlatform = platform.trim().lowercase()
+        val normalizedEnv = environment.trim().lowercase()
+        require(normalizedPlatform.isNotBlank()) { "Flag platform must not be blank." }
+        require(normalizedEnv.isNotBlank()) { "Flag environment must not be blank." }
+        return "$keyPrefix:$envSegment:flags:snapshot:$normalizedPlatform:$normalizedEnv"
     }
 }

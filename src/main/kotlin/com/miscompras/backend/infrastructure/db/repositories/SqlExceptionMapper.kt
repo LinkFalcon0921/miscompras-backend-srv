@@ -10,40 +10,31 @@ import org.slf4j.LoggerFactory
 import java.sql.SQLException
 
 /**
- * Translates JDBC / Exposed SQL exceptions (both SQLite/Turso and PostgreSQL) into safe,
+ * Port translating JDBC / Exposed SQL exceptions (both SQLite/Turso and PostgreSQL) into safe,
  * typed [BackendDomainException] instances without ever leaking table names, column names,
  * constraint identifiers, or raw SQL strings.
  */
-object SqlExceptionMapper {
-    private val logger = LoggerFactory.getLogger(SqlExceptionMapper::class.java)
+interface SqlExceptionMapper {
+    fun toDomainException(ex: Throwable): BackendDomainException
+}
 
-    private const val PG_UNIQUE_VIOLATION = "23505"
-    private const val PG_FOREIGN_KEY_VIOLATION = "23503"
-    private const val PG_CHECK_VIOLATION = "23514"
-    private const val PG_NOT_NULL_VIOLATION = "23502"
-    private const val PG_SERIALIZATION_FAILURE = "40001"
-    private const val PG_DEADLOCK_DETECTED = "40P01"
+inline fun <T> SqlExceptionMapper.runMapped(block: () -> T): T =
+    try {
+        block()
+    } catch (ex: ExposedSQLException) {
+        throw toDomainException(ex)
+    } catch (ex: SQLException) {
+        throw toDomainException(ex)
+    }
 
-    private const val SQLITE_BUSY = 5
-    private const val SQLITE_LOCKED = 6
-    private const val SQLITE_BUSY_SNAPSHOT = 517
-    private const val SQLITE_CONSTRAINT = 19
-    private const val SQLITE_CONSTRAINT_CHECK = 275
-    private const val SQLITE_CONSTRAINT_FOREIGNKEY = 787
-    private const val SQLITE_CONSTRAINT_NOTNULL = 1299
-    private const val SQLITE_CONSTRAINT_PRIMARYKEY = 1555
-    private const val SQLITE_CONSTRAINT_UNIQUE = 2067
+/**
+ * Default [SqlExceptionMapper] translating PostgreSQL SQLSTATE codes and SQLite extended error
+ * codes into Zero-Knowledge [BackendDomainException] instances.
+ */
+class DefaultSqlExceptionMapper : SqlExceptionMapper {
+    private val logger = LoggerFactory.getLogger(DefaultSqlExceptionMapper::class.java)
 
-    inline fun <T> runMapped(block: () -> T): T =
-        try {
-            block()
-        } catch (ex: ExposedSQLException) {
-            throw toDomainException(ex)
-        } catch (ex: SQLException) {
-            throw toDomainException(ex)
-        }
-
-    fun toDomainException(ex: Throwable): BackendDomainException {
+    override fun toDomainException(ex: Throwable): BackendDomainException {
         val sqlEx = unwrapSqlException(ex)
         val sqlState = sqlEx?.sqlState
         val errorCode = sqlEx?.errorCode ?: -1
@@ -177,4 +168,23 @@ object SqlExceptionMapper {
             is SQLException -> ex
             else -> ex.cause as? SQLException
         }
+
+    companion object {
+        private const val PG_UNIQUE_VIOLATION = "23505"
+        private const val PG_FOREIGN_KEY_VIOLATION = "23503"
+        private const val PG_CHECK_VIOLATION = "23514"
+        private const val PG_NOT_NULL_VIOLATION = "23502"
+        private const val PG_SERIALIZATION_FAILURE = "40001"
+        private const val PG_DEADLOCK_DETECTED = "40P01"
+
+        private const val SQLITE_BUSY = 5
+        private const val SQLITE_LOCKED = 6
+        private const val SQLITE_BUSY_SNAPSHOT = 517
+        private const val SQLITE_CONSTRAINT = 19
+        private const val SQLITE_CONSTRAINT_CHECK = 275
+        private const val SQLITE_CONSTRAINT_FOREIGNKEY = 787
+        private const val SQLITE_CONSTRAINT_NOTNULL = 1299
+        private const val SQLITE_CONSTRAINT_PRIMARYKEY = 1555
+        private const val SQLITE_CONSTRAINT_UNIQUE = 2067
+    }
 }

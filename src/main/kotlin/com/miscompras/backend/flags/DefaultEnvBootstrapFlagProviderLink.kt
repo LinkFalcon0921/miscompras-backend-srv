@@ -10,28 +10,25 @@ import com.miscompras.core.contracts.flags.FlagValueParser
 import com.miscompras.core.models.CoreJson
 import com.miscompras.core.models.FlagEntry
 import com.miscompras.core.models.FlagEntryError
-import com.miscompras.core.models.FlagEntrySerializer
 import com.miscompras.core.models.FlagEnvironment
 import com.miscompras.core.models.FlagEvaluationContext
 import com.miscompras.core.models.FlagPlatform
 import com.miscompras.core.models.FlagSnapshot
 import com.miscompras.core.models.FlagValue
 import com.miscompras.core.models.FlagValueType
-import java.security.MessageDigest
 
 /**
- * Pure environment/config-backed [FlagProviderLink] (`sourceName = "env-bootstrap"`) serving
+ * Default environment/config-backed [FlagProviderLink] (`sourceName = "env-bootstrap"`) serving
  * canonical [BackendFeatureFlag] keys and optional custom runtime flags as **exact flat keys**
  * (e.g., `"sse_realtime_enabled"`) without forced action or scope prefixes and without external SDKs.
- *
- * Delegates environment mapping to `core:0.7.1` [FlagEnvironmentKeyMapper] and typed value parsing
- * to `core:0.7.1` [FlagValueParser].
  */
-class EnvBootstrapFlagProviderLink(
+class DefaultEnvBootstrapFlagProviderLink(
     private val appConfig: AppConfig,
     private val configSource: ConfigSource,
     private val environmentKeyMapper: FlagEnvironmentKeyMapper,
     private val flagValueParser: FlagValueParser,
+    private val flagSafetyPolicy: FlagSafetyPolicy,
+    private val revisionHasher: FlagRevisionHasher,
     private val expectedTypes: Map<String, FlagValueType> = emptyMap(),
     private val extraPublicKeys: Set<String> = emptySet(),
 ) : FlagProviderLink {
@@ -41,8 +38,7 @@ class EnvBootstrapFlagProviderLink(
         environmentKeyMapper.toFlagEnvironment(appConfig.environment)
 
     private val publicAllowlist: Set<String> =
-        PUBLIC_BOOTSTRAP_ALLOWLIST +
-            extraPublicKeys.map { it.trim().lowercase() }.filter { it.isNotEmpty() && !isProhibitedKey(it) }
+        flagSafetyPolicy.buildPublicAllowlist(extraPublicKeys)
 
     private val backendEntries: Map<String, FlagEntry>
     private val mobileEntries: Map<String, FlagEntry>
@@ -72,7 +68,7 @@ class EnvBootstrapFlagProviderLink(
         // 2. Custom boolean flags already resolved in AppConfig.featureFlags (exact flat keys)
         val canonicalWireKeys = BackendFeatureFlag.entries.map { it.wireKey }.toSet()
         appConfig.featureFlags
-            .filterKeys { it !in canonicalWireKeys && !isProhibitedKey(it) }
+            .filterKeys { it !in canonicalWireKeys && !flagSafetyPolicy.isProhibitedKey(it) }
             .forEach { (key, enabled) ->
                 val normalized = key.trim().lowercase()
                 val expected = expectedTypes[normalized]
@@ -104,7 +100,7 @@ class EnvBootstrapFlagProviderLink(
             .getAllWithPrefix("feature.custom.", "FEATURE_CUSTOM_")
             .forEach { (rawKey, rawValue) ->
                 val normalizedKey = rawKey.trim().lowercase()
-                if (isProhibitedKey(normalizedKey) || isProhibitedValue(rawValue)) {
+                if (flagSafetyPolicy.isProhibitedKey(normalizedKey) || flagSafetyPolicy.isProhibitedValue(rawValue)) {
                     return@forEach
                 }
                 val expected = expectedTypes[normalizedKey]
@@ -122,8 +118,8 @@ class EnvBootstrapFlagProviderLink(
 
         backendEntries = loadedBackend.toSortedMap()
         mobileEntries = loadedMobile.toSortedMap()
-        backendRevision = computeDeterministicRevision(backendEntries, prefix = "env")
-        mobileRevision = computeDeterministicRevision(mobileEntries, prefix = "env")
+        backendRevision = revisionHasher.computeDeterministicRevision(backendEntries, prefix = "env")
+        mobileRevision = revisionHasher.computeDeterministicRevision(mobileEntries, prefix = "env")
     }
 
     override fun evaluate(
@@ -169,110 +165,5 @@ class EnvBootstrapFlagProviderLink(
 
     companion object {
         const val SOURCE_NAME: String = "env-bootstrap"
-
-        /**
-         * Explicit allowlist of canonical client-safe flags exposed to [FlagPlatform.MOBILE]
-         * in `GET /v1/bootstrap/config`.
-         */
-        val PUBLIC_BOOTSTRAP_ALLOWLIST: Set<String> =
-            BackendFeatureFlag.entries
-                .filter { it.exposeInBootstrap }
-                .map { it.wireKey }
-                .toSet()
-
-        private val PROHIBITED_EXACT_KEYS: Set<String> =
-            setOf(
-                "database_url",
-                "flyway_database_url",
-                "database_password",
-                "turso_auth_token",
-                "jwt_secret",
-                "jwt_jwks_url",
-                "redis_uri",
-                "redis_url",
-                "gpr_key",
-                "gpr_user",
-                "bootstrap_backend_secret",
-                "bootstrap_backend_secrets",
-                "flags_remote_api_token",
-            )
-
-        private val PROHIBITED_KEY_TOKENS: Set<String> =
-            setOf(
-                "token",
-                "secret",
-                "secrets",
-                "password",
-                "passwd",
-                "pwd",
-                "credential",
-                "credentials",
-                "authorization",
-                "auth",
-                "cookie",
-                "jwt",
-                "jwks",
-                "bearer",
-                "apikey",
-                "ciphertext",
-                "nonce",
-                "aad",
-                "dsn",
-                "passphrase",
-                "privatekey",
-                "roomkey",
-                "database",
-                "flyway",
-                "redis",
-                "postgres",
-                "turso",
-            )
-
-        private val CANONICAL_WIRE_KEYS: Set<String> =
-            BackendFeatureFlag.entries.map { it.wireKey }.toSet()
-
-        internal fun isProhibitedKey(rawKey: String): Boolean {
-            val normalized = rawKey.trim().lowercase()
-            if (normalized.isEmpty()) return true
-            if (normalized in CANONICAL_WIRE_KEYS) return false
-            if (normalized in PROHIBITED_EXACT_KEYS) return true
-            val tokens = normalized.split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
-            return tokens.any { it in PROHIBITED_KEY_TOKENS }
-        }
-
-        internal fun isProhibitedValue(rawValue: String): Boolean {
-            val trimmed = rawValue.trim()
-            val lower = trimmed.lowercase()
-            if (lower.startsWith("bearer ")) return true
-            if (trimmed.startsWith("eyJ") && trimmed.split('.').let { it.size == 3 && it.all(String::isNotBlank) }) {
-                return true
-            }
-            if (lower.contains("\"ciphertext\"") && lower.contains("\"nonce\"")) return true
-            if (lower.startsWith("jdbc:") ||
-                lower.startsWith("postgres://") ||
-                lower.startsWith("postgresql://") ||
-                lower.startsWith("redis://") ||
-                lower.startsWith("rediss://") ||
-                lower.startsWith("libsql://")
-            ) {
-                return true
-            }
-            return false
-        }
-
-        internal fun computeDeterministicRevision(
-            entries: Map<String, FlagEntry>,
-            prefix: String = "env",
-        ): String {
-            val digest = MessageDigest.getInstance("SHA-256")
-            entries.toSortedMap().forEach { (key, entry) ->
-                digest.update(key.toByteArray(Charsets.UTF_8))
-                digest.update('='.code.toByte())
-                digest.update(CoreJson.encodeToString(FlagEntrySerializer, entry).toByteArray(Charsets.UTF_8))
-                digest.update('\n'.code.toByte())
-            }
-            val hex = digest.digest().joinToString(separator = "") { "%02x".format(it) }
-            return "$prefix-${hex.take(16)}"
-        }
     }
 }

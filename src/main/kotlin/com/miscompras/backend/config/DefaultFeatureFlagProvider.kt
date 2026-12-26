@@ -68,7 +68,8 @@ class DefaultFeatureFlagProvider private constructor(
             val snap = evaluator.evaluateSnapshot(backendContext)
             return buildMap {
                 BackendFeatureFlag.entries.forEach { flag ->
-                    put(flag.wireKey, isEnabled(flag))
+                    val resolved = (snap.flags[flag.wireKey] as? FlagEntry.Resolved)?.data as? FlagValue.BooleanValue
+                    put(flag.wireKey, resolved?.value ?: flag.defaultEnabled)
                 }
                 snap.flags.forEach { (key, entry) ->
                     val boolVal = (entry as? FlagEntry.Resolved)?.data as? FlagValue.BooleanValue
@@ -80,7 +81,7 @@ class DefaultFeatureFlagProvider private constructor(
         }
         return buildMap {
             BackendFeatureFlag.entries.forEach { flag ->
-                put(flag.wireKey, isEnabled(flag))
+                put(flag.wireKey, resolvedFlags[flag.wireKey] ?: flag.defaultEnabled)
             }
             resolvedFlags.forEach { (key, value) ->
                 put(key, value)

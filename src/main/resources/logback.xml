@@ -1,4 +1,6 @@
 <configuration>
+    <shutdownHook class="ch.qos.logback.core.hook.DefaultShutdownHook"/>
+
     <property name="APP_ENV" value="${APP_ENV:-local}"/>
     <property name="LOG_LEVEL" value="${LOG_LEVEL:-DEBUG}"/>
 
@@ -8,8 +10,16 @@
         </encoder>
     </appender>
 
-    <root level="${LOG_LEVEL}">
+    <appender name="ASYNC_STDOUT" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>1024</queueSize>
+        <discardingThreshold>0</discardingThreshold>
+        <includeCallerData>false</includeCallerData>
+        <neverBlock>false</neverBlock>
         <appender-ref ref="STDOUT"/>
+    </appender>
+
+    <root level="${LOG_LEVEL}">
+        <appender-ref ref="ASYNC_STDOUT"/>
     </root>
 
     <logger name="io.netty" level="WARN"/>

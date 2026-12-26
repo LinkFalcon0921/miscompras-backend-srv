@@ -21,12 +21,17 @@ import com.miscompras.core.contracts.RealtimeEventEnvelope
 import com.miscompras.core.contracts.RealtimeHeartbeatPayload
 import com.miscompras.core.contracts.RealtimeResyncRequiredPayload
 import com.miscompras.core.contracts.SequencePageRequest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.slf4j.LoggerFactory
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Default implementation of [RoomRealtimeService] enforcing:
@@ -46,7 +51,18 @@ class DefaultRoomRealtimeService(
     private val roomEventBroadcaster: RoomEventBroadcaster,
     private val sseConfig: SseConfig,
     private val clockProvider: ClockProvider,
+    private val liveBufferCapacity: Int = DEFAULT_LIVE_BUFFER_CAPACITY,
 ) : RoomRealtimeService {
+    private val logger = LoggerFactory.getLogger(DefaultRoomRealtimeService::class.java)
+    private val activeStreams = ConcurrentHashMap.newKeySet<Job>()
+    private val closing = AtomicBoolean(false)
+
+    init {
+        require(liveBufferCapacity > 0) {
+            "DefaultRoomRealtimeService.liveBufferCapacity must be > 0, got $liveBufferCapacity."
+        }
+    }
+
     override suspend fun authorizeStream(
         roomId: String,
         actorUserId: String,
@@ -97,14 +113,28 @@ class DefaultRoomRealtimeService(
 
     override fun streamEvents(session: AuthorizedSseSession): Flow<SseStreamFrame> =
         channelFlow {
+            val streamJob = coroutineContext[Job]
+            if (closing.get()) {
+                return@channelFlow
+            }
+            if (streamJob != null) {
+                activeStreams.add(streamJob)
+                if (closing.get()) {
+                    activeStreams.remove(streamJob)
+                    return@channelFlow
+                }
+            }
+
             // Subscribe to live Pub/Sub BEFORE querying replay history so no events are missed
             // in the handoff window between historical replay and live streaming.
-            val liveBuffer = Channel<RoomBroadcastMessage>(capacity = Channel.UNLIMITED)
+            // Bounded capacity protects heap under slow SSE consumers; dropped timeline events
+            // are safely caught by strict sequence continuity recovery (`recoverSequenceGap`).
+            val liveBuffer = Channel<RoomBroadcastMessage>(capacity = liveBufferCapacity)
             val subscriberJob =
                 launch {
                     try {
                         roomEventBroadcaster.subscribe(session.roomId).collect { message ->
-                            liveBuffer.trySend(message)
+                            enqueueWithBackpressure(liveBuffer, message, session.roomId)
                         }
                     } finally {
                         liveBuffer.close()
@@ -171,8 +201,51 @@ class DefaultRoomRealtimeService(
                 heartbeatJob.cancel()
                 subscriberJob.cancel()
                 liveBuffer.close()
+                if (streamJob != null) {
+                    activeStreams.remove(streamJob)
+                }
             }
         }
+
+    override fun close() {
+        if (closing.compareAndSet(false, true)) {
+            val snapshot = activeStreams.toList()
+            activeStreams.clear()
+            snapshot.forEach { job ->
+                job.cancel(CancellationException("RoomRealtimeService is shutting down."))
+            }
+        }
+    }
+
+    private fun enqueueWithBackpressure(
+        liveBuffer: Channel<RoomBroadcastMessage>,
+        message: RoomBroadcastMessage,
+        roomId: String,
+    ) {
+        if (liveBuffer.trySend(message).isSuccess) return
+
+        when (message) {
+            is RoomBroadcastMessage.MemberRevoked,
+            is RoomBroadcastMessage.RoomDeleted,
+            -> {
+                // Control signals must never be lost under backpressure: evict one buffered
+                // timeline event to make room, or close the buffer if still full.
+                liveBuffer.tryReceive()
+                if (liveBuffer.trySend(message).isFailure) {
+                    liveBuffer.close()
+                }
+            }
+
+            is RoomBroadcastMessage.TimelineEvent -> {
+                logger.debug(
+                    "SSE live buffer full (capacity={}); dropping seq={} for roomId={} (will trigger gap resync).",
+                    liveBufferCapacity,
+                    message.envelope.sequenceNumber,
+                    roomId,
+                )
+            }
+        }
+    }
 
     private suspend fun replayMissedEvents(
         session: AuthorizedSseSession,
@@ -297,6 +370,7 @@ class DefaultRoomRealtimeService(
 
     private companion object {
         const val MILLIS_PER_SECOND: Long = 1_000L
+        const val DEFAULT_LIVE_BUFFER_CAPACITY: Int = 256
     }
 }
 

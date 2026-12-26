@@ -1,6 +1,6 @@
 package com.miscompras.backend.infrastructure.redis
 
-import com.miscompras.backend.application.services.CacheKeyBuilder
+import com.miscompras.backend.contracts.cache.CacheKeyBuilder
 import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.health.ComponentHealth
 import com.miscompras.backend.contracts.health.HealthStatus

@@ -1,10 +1,10 @@
 package com.miscompras.backend.flags.unleash
 
 import com.miscompras.backend.contracts.config.UnleashSdkConfig
-import com.miscompras.backend.flags.EnvBootstrapFlagProviderLink
+import com.miscompras.backend.flags.DefaultFlagSafetyPolicy
+import com.miscompras.backend.flags.FlagSafetyPolicy
 import com.miscompras.core.contracts.flags.FlagAccessError
 import com.miscompras.core.contracts.flags.FlagAccessException
-import com.miscompras.core.contracts.flags.FlagEnvironmentKeyMapper
 import com.miscompras.core.contracts.flags.FlagErrorCodes
 import com.miscompras.core.contracts.flags.FlagValueParser
 import com.miscompras.core.models.FlagEntry
@@ -34,6 +34,14 @@ import java.util.concurrent.atomic.AtomicReference
  * isolating all `io.getunleash.*` types strictly inside `flags/unleash/`.
  */
 interface UnleashSdkClient : AutoCloseable {
+    /**
+     * Starts background toggle polling idempotently once shutdown hooks and database lifecycle
+     * are initialized, avoiding leaked polling threads if startup fails early.
+     */
+    fun start() {
+        // Default no-op for in-memory test doubles.
+    }
+
     /** Returns true once Unleash has successfully fetched or restored toggle state. */
     fun isInitialized(): Boolean
 
@@ -57,22 +65,27 @@ interface UnleashSdkClient : AutoCloseable {
     override fun close() {
         shutdown()
     }
+
+    companion object {
+        const val SOURCE_NAME: String = "unleash"
+    }
 }
 
 /**
- * Default [UnleashSdkClient] backed by [DefaultUnleash] with non-blocking initialization
- * (`synchronousFetchOnInitialisation(false)`), strict Zero-Knowledge context sanitization,
- * HTTP status/failure classification, and idempotent shutdown.
+ * Default [UnleashSdkClient] backed by [DefaultUnleash] with deferred non-blocking startup
+ * (`start()` + `synchronousFetchOnInitialisation(false)`), strict Zero-Knowledge context
+ * sanitization via [FlagSafetyPolicy], HTTP status/failure classification, and idempotent shutdown.
  */
 class DefaultUnleashSdkClient(
     private val config: UnleashSdkConfig,
     private val flagValueParser: FlagValueParser,
-    private val environmentKeyMapper: FlagEnvironmentKeyMapper,
+    private val flagSafetyPolicy: FlagSafetyPolicy,
     unleashInstance: Unleash? = null,
 ) : UnleashSdkClient {
     private val initialized = AtomicBoolean(unleashInstance != null)
     private val shutdownCalled = AtomicBoolean(false)
     private val lastFailure = AtomicReference<FailureState?>(null)
+    private val unleashRef = AtomicReference<Unleash?>(unleashInstance)
 
     private val subscriber =
         object : UnleashSubscriber {
@@ -119,36 +132,37 @@ class DefaultUnleashSdkClient(
             }
         }
 
-    private val unleash: Unleash =
-        unleashInstance ?: run {
-            val apiUrl =
-                config.apiUrl?.takeIf { it.isNotBlank() }
-                    ?: throw FlagAccessException(FlagAccessError.ProviderUnavailable())
-            val apiToken =
-                config.apiToken?.takeIf { it.isNotBlank() }
-                    ?: throw FlagAccessException(FlagAccessError.Unauthorized())
-            val unleashConfig =
-                UnleashConfig
-                    .builder()
-                    .appName(config.appName)
-                    .instanceId(config.instanceId)
-                    .unleashAPI(apiUrl)
-                    .apiKey(apiToken)
-                    .fetchTogglesInterval(config.fetchIntervalSeconds)
-                    .fetchTogglesConnectTimeout(Duration.ofMillis(config.connectTimeoutMs))
-                    .fetchTogglesReadTimeout(Duration.ofMillis(config.readTimeoutMs))
-                    .synchronousFetchOnInitialisation(false)
-                    .subscriber(subscriber)
-                    .build()
-            DefaultUnleash(unleashConfig)
-        }
+    @Synchronized
+    override fun start() {
+        if (shutdownCalled.get() || unleashRef.get() != null) return
+        val apiUrl =
+            config.apiUrl?.takeIf { it.isNotBlank() }
+                ?: throw FlagAccessException(FlagAccessError.ProviderUnavailable())
+        val apiToken =
+            config.apiToken?.takeIf { it.isNotBlank() }
+                ?: throw FlagAccessException(FlagAccessError.Unauthorized())
+        val unleashConfig =
+            UnleashConfig
+                .builder()
+                .appName(config.appName)
+                .instanceId(config.instanceId)
+                .unleashAPI(apiUrl)
+                .apiKey(apiToken)
+                .fetchTogglesInterval(config.fetchIntervalSeconds)
+                .fetchTogglesConnectTimeout(Duration.ofMillis(config.connectTimeoutMs))
+                .fetchTogglesReadTimeout(Duration.ofMillis(config.readTimeoutMs))
+                .synchronousFetchOnInitialisation(false)
+                .subscriber(subscriber)
+                .build()
+        unleashRef.set(DefaultUnleash(unleashConfig))
+    }
 
     override fun isInitialized(): Boolean = initialized.get()
 
     override fun listToggleNames(): Set<String> {
-        ensureReadyOrThrow()
+        val client = ensureReadyOrThrow()
         return runCatching {
-            unleash
+            client
                 .more()
                 .featureToggleNames
                 .map { it.trim().lowercase() }
@@ -164,32 +178,39 @@ class DefaultUnleashSdkClient(
         context: FlagEvaluationContext,
         environmentKey: String,
     ): FlagEntry? {
-        ensureReadyOrThrow()
+        val client = ensureReadyOrThrow()
         val normalizedKey = key.trim().lowercase()
-        if (normalizedKey.isEmpty() || EnvBootstrapFlagProviderLink.isProhibitedKey(normalizedKey)) {
+        if (normalizedKey.isEmpty() || flagSafetyPolicy.isProhibitedKey(normalizedKey)) {
             return null
         }
-        val unleashContext = buildSafeUnleashContext(context, environmentKey)
+        val unleashContext = buildSafeUnleashContext(context, environmentKey, flagSafetyPolicy)
         return runCatching {
-            val enabled = unleash.isEnabled(normalizedKey, unleashContext, false)
-            val variant = unleash.getVariant(normalizedKey, unleashContext)
-            mapToggleAndVariant(enabled = enabled, variant = variant, parser = flagValueParser)
+            val enabled = client.isEnabled(normalizedKey, unleashContext, false)
+            val variant = client.getVariant(normalizedKey, unleashContext)
+            mapToggleAndVariant(
+                enabled = enabled,
+                variant = variant,
+                parser = flagValueParser,
+                safetyPolicy = flagSafetyPolicy,
+            )
         }.getOrElse { ex ->
             throw toFlagAccessException(ex)
         }
     }
 
+    @Synchronized
     override fun shutdown() {
         if (shutdownCalled.compareAndSet(false, true)) {
+            val existing = unleashRef.getAndSet(null) ?: return
             runCatching {
-                unleash.shutdown()
+                existing.shutdown()
             }.onFailure { ex ->
                 logger.debug("Error shutting down Unleash SDK: {}", ex.javaClass.simpleName)
             }
         }
     }
 
-    private fun ensureReadyOrThrow() {
+    private fun ensureReadyOrThrow(): Unleash {
         if (lastFailure.get() == FailureState.UNAUTHORIZED) {
             throw FlagAccessException(
                 FlagAccessError.Unauthorized(
@@ -197,7 +218,8 @@ class DefaultUnleashSdkClient(
                 ),
             )
         }
-        if (!initialized.get()) {
+        val client = unleashRef.get()
+        if (client == null || !initialized.get()) {
             when (lastFailure.get()) {
                 FailureState.TIMEOUT ->
                     throw FlagAccessException(
@@ -213,6 +235,7 @@ class DefaultUnleashSdkClient(
                     )
             }
         }
+        return client
     }
 
     private fun classifyException(ex: Throwable): FailureState {
@@ -265,7 +288,6 @@ class DefaultUnleashSdkClient(
     }
 
     companion object {
-        const val SOURCE_NAME: String = "unleash"
         private const val DEFAULT_RETRY_AFTER_SECONDS: Long = 10L
         private val logger = LoggerFactory.getLogger(DefaultUnleashSdkClient::class.java)
 
@@ -276,6 +298,7 @@ class DefaultUnleashSdkClient(
         internal fun buildSafeUnleashContext(
             context: FlagEvaluationContext,
             environmentKey: String,
+            safetyPolicy: FlagSafetyPolicy = DefaultFlagSafetyPolicy(),
         ): UnleashContext {
             val builder =
                 UnleashContext
@@ -286,8 +309,8 @@ class DefaultUnleashSdkClient(
             context.attributes.forEach { (rawKey, rawValue) ->
                 val normalizedKey = rawKey.trim()
                 if (normalizedKey.isNotEmpty() &&
-                    !EnvBootstrapFlagProviderLink.isProhibitedKey(normalizedKey) &&
-                    !EnvBootstrapFlagProviderLink.isProhibitedValue(rawValue)
+                    !safetyPolicy.isProhibitedKey(normalizedKey) &&
+                    !safetyPolicy.isProhibitedValue(rawValue)
                 ) {
                     builder.addProperty(normalizedKey, rawValue)
                 }
@@ -302,29 +325,26 @@ class DefaultUnleashSdkClient(
             enabled: Boolean,
             variant: Variant?,
             parser: FlagValueParser,
+            safetyPolicy: FlagSafetyPolicy = DefaultFlagSafetyPolicy(),
         ): FlagEntry {
             val payload = if (enabled && variant != null && variant.isEnabled) variant.payload.orElse(null) else null
             if (payload != null) {
-                val payloadType =
-                    payload.type
-                        ?.trim()
-                        ?.lowercase()
-                        .orEmpty()
+                val payloadType = payload.type.trim().lowercase()
                 val payloadValue = payload.value.orEmpty()
-                if (EnvBootstrapFlagProviderLink.isProhibitedValue(payloadValue)) {
+                if (safetyPolicy.isProhibitedValue(payloadValue)) {
                     return FlagEntry.Failed(
                         FlagEntryError(
                             code = FlagErrorCodes.FLAG_INELIGIBLE,
                             reason = "Flag payload was rejected by Zero-Knowledge policy.",
-                            details = mapOf("source" to SOURCE_NAME),
+                            details = mapOf("source" to UnleashSdkClient.SOURCE_NAME),
                         ),
                     )
                 }
                 return when (payloadType) {
-                    "string" -> parser.parse(payloadValue, FlagValueType.STRING, SOURCE_NAME)
-                    "json" -> parser.parse(payloadValue, FlagValueType.JSON, SOURCE_NAME)
-                    "number", "long", "int" -> parser.parse(payloadValue, FlagValueType.LONG, SOURCE_NAME)
-                    "boolean" -> parser.parse(payloadValue, FlagValueType.BOOLEAN, SOURCE_NAME)
+                    "string" -> parser.parse(payloadValue, FlagValueType.STRING, UnleashSdkClient.SOURCE_NAME)
+                    "json" -> parser.parse(payloadValue, FlagValueType.JSON, UnleashSdkClient.SOURCE_NAME)
+                    "number", "long", "int" -> parser.parse(payloadValue, FlagValueType.LONG, UnleashSdkClient.SOURCE_NAME)
+                    "boolean" -> parser.parse(payloadValue, FlagValueType.BOOLEAN, UnleashSdkClient.SOURCE_NAME)
                     "" -> FlagEntry.Resolved(FlagValue.BooleanValue(enabled))
                     else ->
                         FlagEntry.Failed(
@@ -335,7 +355,7 @@ class DefaultUnleashSdkClient(
                                     mapOf(
                                         "expected_type" to "boolean|string|long|json",
                                         "actual_type" to payloadType,
-                                        "source" to SOURCE_NAME,
+                                        "source" to UnleashSdkClient.SOURCE_NAME,
                                     ),
                             ),
                         )

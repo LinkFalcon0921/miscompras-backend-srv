@@ -141,7 +141,7 @@ sealed interface SseStreamFrame {
  * Domain service orchestrating Zero-Knowledge room SSE admission (anti-IDOR), gapless replay,
  * strict sequence continuity, live revocation, and periodic heartbeats.
  */
-interface RoomRealtimeService {
+interface RoomRealtimeService : AutoCloseable {
     suspend fun authorizeStream(
         roomId: String,
         actorUserId: String,
@@ -149,4 +149,8 @@ interface RoomRealtimeService {
     ): AuthorizedSseSession
 
     fun streamEvents(session: AuthorizedSseSession): Flow<SseStreamFrame>
+
+    override fun close() {
+        // Default no-op for test doubles; production implementations drain active streams.
+    }
 }

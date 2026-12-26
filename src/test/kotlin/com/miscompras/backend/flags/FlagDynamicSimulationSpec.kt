@@ -1,6 +1,7 @@
 package com.miscompras.backend.flags
 
 import com.miscompras.backend.contracts.cache.CacheStore
+import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.AppEnvironment
 import com.miscompras.backend.contracts.config.BackendFeatureFlag
@@ -12,7 +13,7 @@ import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.config.RateLimitConfig
 import com.miscompras.backend.contracts.config.RedisConfig
 import com.miscompras.backend.contracts.config.UnleashSdkConfig
-import com.miscompras.backend.flags.cache.CachedFlagProviderLink
+import com.miscompras.backend.flags.cache.DefaultCachedFlagProviderLink
 import com.miscompras.backend.flags.unleash.UnleashSdkClient
 import com.miscompras.backend.module
 import com.miscompras.core.contracts.ApiRoutes
@@ -87,6 +88,7 @@ class FlagDynamicSimulationSpec :
                                         module {
                                             single<UnleashSdkClient> { harness.unleashClient }
                                             single<CacheStore> { harness.cacheStore }
+                                            single<ClockProvider> { harness.clock }
                                         },
                                     ),
                                 initializeInfrastructure = true,
@@ -112,17 +114,18 @@ class FlagDynamicSimulationSpec :
                                 .shouldNotBeNull()
                         snapA2.revision shouldBe snapA1.revision
 
-                        // Step 2: Unleash goes down (Timeout) -> warm CacheStore keeps serving Value A
+                        // Step 2: Unleash goes down (Timeout) -> warm L1/L2 cache keeps serving Value A
                         harness.unleashClient.injectFailure(FlagAccessError.Timeout(retryAfterSeconds = 5L))
                         val snapCached =
                             json
                                 .decodeFromString<BootstrapConfigDto>(client.get(ApiRoutes.BOOTSTRAP_CONFIG).bodyAsText())
                                 .flagSnapshot
                                 .shouldNotBeNull()
-                        snapCached.source shouldBe CachedFlagProviderLink.SOURCE_NAME
+                        snapCached.source shouldBe DefaultCachedFlagProviderLink.SOURCE_NAME
                         snapCached.flags["sse_realtime_enabled"] shouldBe FlagEntry.Resolved(FlagValue.BooleanValue(true))
 
-                        // Step 3: CacheStore expires/fails -> EnvBootstrap fallback serves Value B (false) with 200 OK
+                        // Step 3: Cache TTL expires + L2 fails -> EnvBootstrap fallback serves Value B (false) with 200 OK
+                        harness.clock.advanceSeconds(61L)
                         harness.cacheStore.expireAll()
                         harness.cacheStore.setFailReads(true)
                         harness.unleashClient.injectFailure(FlagAccessError.ProviderUnavailable(retryAfterSeconds = 5L))
@@ -131,7 +134,7 @@ class FlagDynamicSimulationSpec :
                                 .decodeFromString<BootstrapConfigDto>(client.get(ApiRoutes.BOOTSTRAP_CONFIG).bodyAsText())
                                 .flagSnapshot
                                 .shouldNotBeNull()
-                        snapFallback.source shouldBe EnvBootstrapFlagProviderLink.SOURCE_NAME
+                        snapFallback.source shouldBe DefaultEnvBootstrapFlagProviderLink.SOURCE_NAME
                         snapFallback.flags["sse_realtime_enabled"] shouldBe FlagEntry.Resolved(FlagValue.BooleanValue(false))
                         snapFallback.revision shouldNotBe snapA1.revision
 
@@ -170,6 +173,7 @@ class FlagDynamicSimulationSpec :
                                         module {
                                             single<UnleashSdkClient> { harness.unleashClient }
                                             single<CacheStore> { harness.cacheStore }
+                                            single<ClockProvider> { harness.clock }
                                         },
                                     ),
                                 initializeInfrastructure = true,
@@ -218,6 +222,7 @@ class FlagDynamicSimulationSpec :
                                         module {
                                             single<UnleashSdkClient> { harness.unleashClient }
                                             single<CacheStore> { harness.cacheStore }
+                                            single<ClockProvider> { harness.clock }
                                         },
                                     ),
                                 initializeInfrastructure = true,

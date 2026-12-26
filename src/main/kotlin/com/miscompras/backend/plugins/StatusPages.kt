@@ -2,7 +2,6 @@ package com.miscompras.backend.plugins
 
 import com.miscompras.backend.contracts.common.AppError
 import com.miscompras.backend.contracts.common.BackendDomainException
-import com.miscompras.backend.errors.DefaultErrorHandlerChainFactory
 import com.miscompras.backend.errors.ErrorHandlingContext
 import com.miscompras.backend.errors.ErrorHandlingOutcome
 import com.miscompras.backend.errors.ErrorLogSeverity
@@ -24,10 +23,7 @@ import org.slf4j.LoggerFactory
 
 private const val DEFAULT_RETRY_AFTER_SECONDS = 60L
 
-fun Application.configureStatusPages(
-    errorHandlerChain: ErrorHandlerChainLink<ErrorHandlingContext, ErrorHandlingOutcome> =
-        DefaultErrorHandlerChainFactory().create(),
-) {
+fun Application.configureStatusPages(errorHandlerChain: ErrorHandlerChainLink<ErrorHandlingContext, ErrorHandlingOutcome>) {
     val logger = LoggerFactory.getLogger("StatusPages")
 
     install(StatusPages) {
