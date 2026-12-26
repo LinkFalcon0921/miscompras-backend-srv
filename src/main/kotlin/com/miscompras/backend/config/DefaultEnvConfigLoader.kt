@@ -20,6 +20,7 @@ import com.miscompras.backend.contracts.config.SseConfig
 import com.miscompras.core.contracts.ApiLimits
 import com.miscompras.core.contracts.domain.EnvelopePolicyConfig
 import com.miscompras.core.models.DefaultEncryptionAlgorithms
+import java.net.URI
 
 /**
  * Fail-fast hierarchical configuration loader enforcing `.properties` -> `.env`/OS env -> defaults.
@@ -314,10 +315,16 @@ class DefaultEnvConfigLoader(
             if (jwtMode == JwtMode.JWKS) {
                 requireNonBlank("jwt.jwksUrl", "JWT_JWKS_URL").also { url ->
                     if (url.isNotEmpty()) {
-                        if (environment == AppEnvironment.PRODUCTION && !url.startsWith("https://")) {
-                            errors += "JWT_JWKS_URL must start with 'https://' in production."
-                        } else if (!url.startsWith("https://") && !url.startsWith("http://")) {
-                            errors += "Invalid JWT_JWKS_URL. Must start with 'https://' or 'http://'."
+                        val parsedUri = runCatching { URI(url) }.getOrNull()
+                        val scheme = parsedUri?.scheme?.lowercase()
+                        val host = parsedUri?.host
+                        if (parsedUri == null || host.isNullOrBlank() || (scheme != "https" && scheme != "http")) {
+                            errors += "Invalid JWT_JWKS_URL. Must be a valid http(s) URI with a host."
+                        } else if (
+                            (environment == AppEnvironment.STAGING || environment == AppEnvironment.PRODUCTION) &&
+                            scheme != "https"
+                        ) {
+                            errors += "JWT_JWKS_URL must use 'https://' in staging and production."
                         }
                     }
                 }

@@ -295,6 +295,10 @@ data class JwtConfig(
                 require(jwksUrl.startsWith("https://") || jwksUrl.startsWith("http://")) {
                     "JwtConfig.jwksUrl must start with 'https://' or 'http://' in JWKS mode."
                 }
+                val authority = jwksUrl.substringAfter("://").substringBefore('/')
+                require(authority.isNotBlank() && !jwksUrl.any { it.isWhitespace() }) {
+                    "JwtConfig.jwksUrl must be a valid URI with a non-blank host in JWKS mode."
+                }
                 require(jwksCacheSize > 0L) {
                     "JwtConfig.jwksCacheSize must be > 0, got $jwksCacheSize."
                 }
@@ -426,8 +430,14 @@ data class AppConfig(
         require(!(environment == AppEnvironment.PRODUCTION && jwt.mode != JwtMode.JWKS)) {
             "JWT_MODE must be 'jwks' in production."
         }
-        require(!(environment == AppEnvironment.PRODUCTION && jwt.jwksUrl?.startsWith("https://") != true)) {
-            "JWT_JWKS_URL must start with 'https://' in production."
+        require(
+            !(
+                jwt.mode == JwtMode.JWKS &&
+                    (environment == AppEnvironment.STAGING || environment == AppEnvironment.PRODUCTION) &&
+                    jwt.jwksUrl?.startsWith("https://") != true
+            ),
+        ) {
+            "JWT_JWKS_URL must start with 'https://' in staging and production."
         }
     }
 
