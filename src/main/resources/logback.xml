@@ -1,6 +1,6 @@
 <configuration>
     <property name="APP_ENV" value="${APP_ENV:-local}"/>
-    <property name="LOG_LEVEL" value="${LOG_LEVEL:-INFO}"/>
+    <property name="LOG_LEVEL" value="${LOG_LEVEL:-DEBUG}"/>
 
     <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
         <encoder>
@@ -16,4 +16,5 @@
     <logger name="io.lettuce.core" level="INFO"/>
     <logger name="org.flywaydb" level="INFO"/>
     <logger name="com.zaxxer.hikari" level="INFO"/>
+    <logger name="Exposed" level="INFO"/>
 </configuration>
