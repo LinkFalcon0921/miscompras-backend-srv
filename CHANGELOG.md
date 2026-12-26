@@ -6,6 +6,37 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.7.5] - 2026-12-26
+
+### Fixed
+- **Evaluación dinámica por request en `RateLimiting` y `RoomSseRoutes`:**
+  - `Application.configureRateLimiting(...)` ahora acepta `isEnabled: () -> Boolean` (manteniendo `enabled: Boolean` retrocompatible) evaluado en cada request para bypass en caliente cuando `RATE_LIMITING_ENABLED` cambia sin reiniciar Ktor.
+  - `RoomSseAdmissionPlugin` (`RoomSseRoutes.kt`) ahora evalúa `isRealtimeEnabled: () -> Boolean` (`SSE_REALTIME_ENABLED`) antes de `authorizeStream` y de comprometer el stream SSE, respondiendo `503 SERVICE_UNAVAILABLE` (sin usar `FLAG_PROVIDER_UNAVAILABLE`) cuando el feature se desactiva intencionalmente.
+
+### Added
+- **Harness reusable y suites de simulación dinámica de Feature Flags:**
+  - Nuevo `ControllableFlagSimulationHarness` (`src/test/.../flags/ControllableFlagSimulationHarness.kt`) respaldado por `MutableUnleashSdkClient` y `ControllableCacheStore`.
+  - Nuevas suites Kotest `FlagDynamicSimulationSpec` (ciclo completo `Unleash → CacheStore → EnvBootstrap → recuperación`, `revision` determinista/rotativa, short-circuit `401`/`403` con caché caliente y éxito parcial `FLAG_TYPE_MISMATCH`) y `ServiceFlagReactionSpec` (reacción en caliente de `RATE_LIMITING_ENABLED`, `E2EE_STRICT_AAD_REQUIRED` vía `StandardZeroKnowledgeGuard`, `SSE_REALTIME_ENABLED` y estabilidad de `GET /v1/rooms/{roomId}/snapshot`).
+
+### Changed
+- Versión del servicio actualizada a `0.7.5` (`gradle.properties` y `VersionInfo.kt`), manteniendo `com.miscompras.core:0.8.0` y los símbolos `@Deprecated`.
+- Actualizado `docs/ROADMAP_AND_VERSIONING.md` registrando la subfase `4.2.2` (`0.7.5`).
+
+## [0.7.4] - 2026-12-26
+
+### Added
+- **Proveedor oficial Unleash JVM SDK (`io.getunleash:unleash-client-java:12.3.3`):**
+  - Añadido `unleash = "12.3.3"` en `gradle/libs.versions.toml` e `implementation(libs.unleash.client.java)` únicamente en el módulo principal del BFF (sin contaminar `:contracts`).
+  - Nueva configuración fail-fast `UnleashSdkConfig` en `:contracts` (`ConfigContracts.kt` + `DefaultEnvConfigLoader.kt`) con variables `UNLEASH_ENABLED`, `UNLEASH_API_URL`, `UNLEASH_API_TOKEN` (enmascarado en `toString()`), `UNLEASH_APP_NAME`, `UNLEASH_INSTANCE_ID`, `UNLEASH_FETCH_INTERVAL_SECONDS`, `UNLEASH_CONNECT_TIMEOUT_MS` y `UNLEASH_READ_TIMEOUT_MS`.
+  - Nuevo puerto `UnleashSdkClient : AutoCloseable` e implementación `DefaultUnleashSdkClient` (`flags/unleash/UnleashSdkClient.kt`) con arranque no bloqueante (`synchronousFetchOnInitialisation(false)`), `UnleashSubscriber` para tracking de readiness/errores (`401`/`403` → `Unauthorized`, timeout → `Timeout`, indisponible → `ProviderUnavailable`), sanitización estricta de `UnleashContext` y mapeo de variantes (`boolean`, `string`, `long`, `json`, `FLAG_TYPE_MISMATCH` por flag).
+  - Cierre limpio e idempotente (`unleashSdkClient.shutdown()`) registrado en `ApplicationStopped` de Ktor (`Application.kt`).
+  - Nueva suite Kotest `UnleashSdkFlagProviderSpec` y actualización de `Ring0ContractsSpec` y `EnvBootstrapFlagsSpec`.
+
+### Changed
+- Reemplazado `DefaultUnleashHttpFlagClient` (`RemoteFlagClient.kt`) por `UnleashSdkClient` detrás de `UnleashFlagProviderLink`; migradas las variables `FLAGS_REMOTE_*` a `UNLEASH_*` manteniendo `FLAGS_PROVIDER_MODE` para futuros proveedores (GrowthBook).
+- Cadena CoR en `ConfigModule.kt`: `Unleash → CacheStore → EnvBootstrapFlagProviderLink` cuando `FLAGS_CACHE_ENABLED=true`, o directo `Unleash → EnvBootstrapFlagProviderLink` cuando `FLAGS_CACHE_ENABLED=false` (respetando short-circuit en `Unauthorized` e `Ineligible`).
+- Versión del servicio actualizada a `0.7.4` (`gradle.properties` y `VersionInfo.kt`), manteniendo `com.miscompras.core:0.8.0` y los símbolos `@Deprecated` (`FeatureFlagsConfig`, `DefaultFeatureFlagProvider`).
+
 ## [0.7.3] - 2026-12-26
 
 ### Added

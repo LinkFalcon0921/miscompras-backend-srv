@@ -45,13 +45,14 @@ private val CLIENT_DISCONNECT_MESSAGES =
 
 private class RoomSseAdmissionConfig {
     lateinit var roomRealtimeService: RoomRealtimeService
+    var isRealtimeEnabled: () -> Boolean = { true }
 }
 
 /**
  * Route-scoped pre-SSE admission plugin executing after JWT authentication and distributed
  * rate limiting, BEFORE Ktor's `sse { ... }` handler commits HTTP `200 text/event-stream`.
  *
- * Ensures unauthorized/invalid requests map cleanly through `StatusPages` to JSON `403`/`404`/`422`.
+ * Ensures unauthorized/invalid/disabled requests map cleanly through `StatusPages` to JSON `403`/`404`/`422`/`503`.
  */
 private val RoomSseAdmissionPlugin =
     createRouteScopedPlugin(
@@ -59,7 +60,16 @@ private val RoomSseAdmissionPlugin =
         createConfiguration = ::RoomSseAdmissionConfig,
     ) {
         val service = pluginConfig.roomRealtimeService
+        val isRealtimeEnabled = pluginConfig.isRealtimeEnabled
         on(AuthenticationChecked) { call ->
+            if (!isRealtimeEnabled()) {
+                throw BackendDomainException(
+                    errorCode = ApiErrorCode.SERVICE_UNAVAILABLE,
+                    httpStatus = 503,
+                    message = "Real-time SSE streaming is temporarily disabled.",
+                    retryable = true,
+                )
+            }
             val principal = call.principal<AuthenticatedUserPrincipal>() ?: return@on
             val roomId = call.parameters["roomId"]?.trim().orEmpty()
             val requestedAfterSequence =
@@ -81,7 +91,10 @@ private val RoomSseAdmissionPlugin =
         }
     }
 
-fun Route.roomSseRoutes(roomRealtimeService: RoomRealtimeService) {
+fun Route.roomSseRoutes(
+    roomRealtimeService: RoomRealtimeService,
+    isRealtimeEnabled: () -> Boolean = { true },
+) {
     val json = createCoreJson()
 
     authenticate(AUTH_JWT) {
@@ -89,6 +102,7 @@ fun Route.roomSseRoutes(roomRealtimeService: RoomRealtimeService) {
             route(ApiRoutes.ROOM_STREAM) {
                 install(RoomSseAdmissionPlugin) {
                     this.roomRealtimeService = roomRealtimeService
+                    this.isRealtimeEnabled = isRealtimeEnabled
                 }
                 sse {
                     val session = call.attributes[AuthorizedSseSessionKey]
