@@ -6,6 +6,19 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.6.7] - 2026-12-26
+
+### Added
+- **Hardening `installDist` con BuildKit Secrets y publicación `linux/amd64` en GHCR (`3c496c7`):**
+  - Endurecido `.dockerignore` excluyendo `.env`, `.env.*`, `.git/`, `.github/`, `build/`, `proposals/`, `docs/`, `*.jks`, `*.p12`, `*.pem`, `*.key` y `local.properties`.
+  - Actualizado `Dockerfile` eliminando `ARG GPR_USER` / `ARG GPR_KEY` y montando credenciales Maven exclusivamente vía **BuildKit Secrets** (`--mount=type=secret,id=gpr_user,required=false` / `gpr_key`), permisos de solo lectura (`0444`/`0555`) sobre `/app/lib`, usuario no-root `appuser` (`10001`), `HEALTHCHECK` dinámico y etiquetas OCI (`org.opencontainers.image.*`).
+  - Actualizado `compose.yml` para pasar `gpr_user` y `gpr_key` vía `build.secrets` leyendo desde variables de entorno locales sin fricción.
+  - Nuevo workflow `.github/workflows/ghcr-publish.yml` (`push` en `main` y `docker/*`, `workflow_dispatch`, permisos `contents: read` + `packages: write`): construye `linux/amd64` localmente con BuildKit secrets, escanea con **Trivy** (`vuln,secret`, `CRITICAL`, `ignore-unfixed: true`, `exit-code: 1`) y solo publica en `ghcr.io/<owner>/miscompras-backend-srv` si el escaneo pasa (`:PROD`, `:<version>`, `:sha-<short>` en `main`; `:<branch-slug>`, `:sha-<short>` en `docker/*`).
+  - Documentado en `DEPLOYMENT.md` el despliegue desde GHCR público (y notas para modo privado/PAT), proxy **Caddy** con `flush_interval -1` para SSE + TLS (`JWT_JWKS_URL`) y auditoría local con `docker history --no-trunc`.
+
+### Changed
+- Cerrada la serie de hardening `0.6.x` en `docs/ROADMAP_AND_VERSIONING.md` (manteniendo `com.miscompras.core:0.6.1`) preparando la transición a Fase 4 (`0.7.x`).
+
 ## [0.6.6] - 2026-12-25
 
 ### Added
