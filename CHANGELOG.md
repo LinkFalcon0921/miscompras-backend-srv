@@ -6,6 +6,18 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-26
+
+### Added
+- **Endpoint consistente `GET /v1/rooms/{roomId}/snapshot` sobre `com.miscompras.core:0.8.0`:**
+  - Actualizada dependencia `miscompras-core = "0.8.0"` en `gradle/libs.versions.toml` y versión del servicio a `0.7.3` (`gradle.properties` y `VersionInfo`).
+  - Nuevo puerto `RoomSnapshotService` + `RoomSnapshotResult` en `:contracts` (`DomainServices.kt`) e implementación `DefaultRoomSnapshotService` registrada en `di/DomainModule.kt`, ejecutando una **única transacción de lectura consistente** (`TransactionMode.ReadOnlyReplica` + `TransactionIsolation.REPEATABLE_READ`) sobre `RoomRepository`, `MemberRepository`, `CardRepository` y `SettlementRepository` sin migraciones SQL ni columnas en claro.
+  - Nuevo archivo de rutas `RoomSnapshotRoutes.kt` exponiendo `GET /v1/rooms/{roomId}/snapshot` (`ApiRoutes.ROOM_SNAPSHOT`, `AUTH_JWT`, `API_AUTHENTICATED`, `?includeDeleted=false` por defecto) reutilizando `DomainDtoMappers.kt` (`RoomSnapshotResult.toResponse()` → `GetRoomSnapshotResponse` con `room`, `members`, `cards`, `settlements`, `snapshot_sequence >= room.current_sequence` y `server_time_epoch_ms`).
+  - Nuevas suites Kotest `RoomSnapshotRoutesSpec` (unitaria + HTTP `testApplication` en SQLite) y `RoomSnapshotPostgresIntegrationSpec` (Testcontainers PostgreSQL `REPEATABLE_READ`), más cobertura en `Ring0ContractsSpec` y `KoinModulesVerificationSpec`.
+
+### Changed
+- Actualizado `docs/ROADMAP_AND_VERSIONING.md` registrando `0.7.3` (`GET /v1/rooms/{roomId}/snapshot`) y difiriendo `POST /reconcile` a `0.7.4` por YAGNI.
+
 ## [0.7.2] - 2026-12-26
 
 ### Added

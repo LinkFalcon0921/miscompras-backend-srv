@@ -14,12 +14,16 @@ import com.miscompras.backend.contracts.config.FlagProviderMode
 import com.miscompras.backend.contracts.config.PaginationLimitsConfig
 import com.miscompras.backend.contracts.config.RedisConfig
 import com.miscompras.backend.contracts.config.ServerConfig
+import com.miscompras.backend.contracts.domain.RoomRecord
+import com.miscompras.backend.contracts.domain.RoomSnapshotResult
 import com.miscompras.backend.contracts.validation.StandardZeroKnowledgeGuard
 import com.miscompras.core.contracts.ApiErrorCode
 import com.miscompras.core.contracts.domain.EnvelopeValidator
 import com.miscompras.core.contracts.domain.PolicyDecision
 import com.miscompras.core.models.DefaultEncryptionAlgorithms
 import com.miscompras.core.models.EncryptedEnvelope
+import com.miscompras.core.models.RoomLifecycleMode
+import com.miscompras.core.models.RoomState
 import com.miscompras.core.models.ValidationViolation
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.DescribeSpec
@@ -268,6 +272,61 @@ class Ring0ContractsSpec :
                 }
                 shouldThrow<IllegalArgumentException> {
                     FeatureFlagRuntimeConfig(backendBootstrapSecrets = listOf("valid", " "))
+                }
+            }
+        }
+
+        describe("RoomSnapshotResult invariants") {
+            it("enforces snapshotSequence >= room.currentSequence and non-negative serverTimeEpochMs") {
+                val room =
+                    RoomRecord(
+                        id = "r-1",
+                        lifecycleMode = RoomLifecycleMode.PERMANENT,
+                        ownerUserId = "u-1",
+                        status = RoomState.ACTIVE,
+                        encryptedMetadata =
+                            EncryptedEnvelope(
+                                keyVersion = 1,
+                                algorithm = DefaultEncryptionAlgorithms.AES_256_GCM,
+                                nonce = "n",
+                                ciphertext = "c",
+                                byteLength = 16,
+                                schemaVersion = 1,
+                            ),
+                        currentSequence = 5L,
+                        createdAtEpochMs = 100L,
+                        updatedAtEpochMs = 200L,
+                    )
+                val valid =
+                    RoomSnapshotResult(
+                        room = room,
+                        members = emptyList(),
+                        cards = emptyList(),
+                        settlements = emptyList(),
+                        snapshotSequence = 5L,
+                        serverTimeEpochMs = 1_000L,
+                    )
+                valid.snapshotSequence shouldBe 5L
+
+                shouldThrow<IllegalArgumentException> {
+                    RoomSnapshotResult(
+                        room = room,
+                        members = emptyList(),
+                        cards = emptyList(),
+                        settlements = emptyList(),
+                        snapshotSequence = 4L,
+                        serverTimeEpochMs = 1_000L,
+                    )
+                }
+                shouldThrow<IllegalArgumentException> {
+                    RoomSnapshotResult(
+                        room = room,
+                        members = emptyList(),
+                        cards = emptyList(),
+                        settlements = emptyList(),
+                        snapshotSequence = 5L,
+                        serverTimeEpochMs = -1L,
+                    )
                 }
             }
         }

@@ -10,6 +10,7 @@ import com.miscompras.backend.contracts.domain.IdempotencyCoordinator
 import com.miscompras.backend.contracts.domain.InviteService
 import com.miscompras.backend.contracts.domain.MemberService
 import com.miscompras.backend.contracts.domain.RoomService
+import com.miscompras.backend.contracts.domain.RoomSnapshotService
 import com.miscompras.backend.contracts.domain.SettlementService
 import com.miscompras.backend.contracts.domain.TimelineService
 import com.miscompras.backend.contracts.persistence.DatabaseLifecycle
@@ -36,6 +37,7 @@ import com.miscompras.backend.routes.healthRoutes
 import com.miscompras.backend.routes.inviteRoutes
 import com.miscompras.backend.routes.memberRoutes
 import com.miscompras.backend.routes.roomRoutes
+import com.miscompras.backend.routes.roomSnapshotRoutes
 import com.miscompras.backend.routes.roomSseRoutes
 import com.miscompras.backend.routes.settlementRoutes
 import com.miscompras.backend.routes.systemRoutes
@@ -80,6 +82,7 @@ fun Application.module(
     val roomEventBroadcaster: RoomEventBroadcaster by inject()
     val roomRealtimeService: RoomRealtimeService by inject()
     val roomService: RoomService by inject()
+    val roomSnapshotService: RoomSnapshotService by inject()
     val memberService: MemberService by inject()
     val inviteService: InviteService by inject()
     val cardService: CardService by inject()
@@ -166,6 +169,7 @@ fun Application.module(
             idempotencyCoordinator = idempotencyCoordinator,
             maxBodyBytes = maxBodyBytes,
         )
+        roomSnapshotRoutes(roomSnapshotService = roomSnapshotService)
         memberRoutes(
             memberService = memberService,
             idempotencyCoordinator = idempotencyCoordinator,

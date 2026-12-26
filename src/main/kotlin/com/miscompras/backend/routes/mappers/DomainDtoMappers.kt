@@ -4,8 +4,10 @@ import com.miscompras.backend.contracts.domain.CardRecord
 import com.miscompras.backend.contracts.domain.RoomInviteRecord
 import com.miscompras.backend.contracts.domain.RoomMemberRecord
 import com.miscompras.backend.contracts.domain.RoomRecord
+import com.miscompras.backend.contracts.domain.RoomSnapshotResult
 import com.miscompras.backend.contracts.domain.SettlementRecord
 import com.miscompras.backend.contracts.domain.TimelineEventRecord
+import com.miscompras.core.contracts.GetRoomSnapshotResponse
 import com.miscompras.core.models.CardRecordDto
 import com.miscompras.core.models.RoomDto
 import com.miscompras.core.models.RoomInviteSummaryDto
@@ -102,4 +104,14 @@ fun SettlementRecord.toDto(): SettlementDto =
         updatedAtEpochMs = updatedAtEpochMs,
         settledAtEpochMs = settledAtEpochMs,
         version = version,
+    )
+
+fun RoomSnapshotResult.toResponse(): GetRoomSnapshotResponse =
+    GetRoomSnapshotResponse(
+        room = room.toDto(),
+        members = members.map { it.toSummaryDto() },
+        cards = cards.map { it.toDto() },
+        settlements = settlements.map { it.toDto() },
+        snapshotSequence = snapshotSequence,
+        serverTimeEpochMs = serverTimeEpochMs,
     )

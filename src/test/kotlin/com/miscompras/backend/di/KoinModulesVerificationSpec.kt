@@ -23,6 +23,7 @@ import com.miscompras.backend.contracts.domain.MemberRepository
 import com.miscompras.backend.contracts.domain.MemberService
 import com.miscompras.backend.contracts.domain.RoomRepository
 import com.miscompras.backend.contracts.domain.RoomService
+import com.miscompras.backend.contracts.domain.RoomSnapshotService
 import com.miscompras.backend.contracts.domain.SettlementRepository
 import com.miscompras.backend.contracts.domain.SettlementService
 import com.miscompras.backend.contracts.domain.TimelineRepository
@@ -134,6 +135,7 @@ class KoinModulesVerificationSpec :
                 koin.get<TimelineRepository>()
                 koin.get<SettlementRepository>()
                 koin.get<RoomService>()
+                koin.get<RoomSnapshotService>()
                 koin.get<MemberService>()
                 koin.get<InviteService>()
                 koin.get<CardService>()
