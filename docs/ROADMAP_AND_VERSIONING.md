@@ -27,8 +27,8 @@ Este documento establece el mapeo oficial entre las **Fases de Desarrollo** del 
 | **Fase 3** | `3.2` | `0.5.0` | Delegación de identidad a Rauthy (OIDC/JWKS dual `HMAC256`/`RS256`) y streaming Ktor SSE Zero-Knowledge (`ApiRoutes.ROOM_STREAM`). |
 | **Fase 3** | `3.3` | `0.6.0`–`0.6.4` | API REST Core Zero-Knowledge (25 endpoints), idempotencia HTTP canónica, rate limiting de 3 niveles, integración Testcontainers `2.0.5` (PostgreSQL 17 + Valkey 9.2.2), Docker BuildKit `installDist` en capas, unificación de `DatabaseEngine` (`0.6.2`), logging JSON activable `logback-prod.xml` (`0.6.3`), soporte `FLYWAY_DATABASE_URL` + regresión Rauthy JWKS / Supabase Pooler (`0.6.4`). |
 | **Fase 3** | `3.3.5` | `0.6.5` | Adopción de `com.miscompras.core:0.6.1`, Chain of Responsibility centralizada de errores (`StandardErrorResponse` + `ErrorHandlerChainLink` en `StatusPages`) y manejo condicional de desconexión limpia en SSE. |
-| **Fase 3** | `3.3.6` | `0.6.6` | Evaluación de paridad y estrategia **Turso / SQLite** (migraciones, concurrencia y criterios de uso por ambiente). |
-| **Fase 3** | `3.3.7` | `0.6.7` | **Hardening Docker Hub** (revisión de imagen runtime, política de tags/digest, usuario no-root, healthcheck y publicación/escaneo). |
+| **Fase 3** | `3.3.6` | `0.6.6` | Auditoría de paridad y riesgo **Turso / SQLite** ([`ADR-0.6.6`](adr/ADR-0.6.6-turso-sqlite-parity-assessment.md)): **Decisión Opción B** — operar PostgreSQL-only en Staging/Producción, mantener `TURSO_LIBSQL` acotado a SQLite local (dev/tests) y pausar Turso remoto hasta compuerta Go/No-Go en `0.7.x`. |
+| **Fase 3** | `3.3.7` | `0.6.7` | **Hardening de `installDist` y Docker Hub público** (revisión de imagen runtime, política de tags/digest, usuario no-root, healthcheck y publicación/escaneo). |
 | **Fase 3** | `3.4` | `0.6.8+` | **Runtime Config & Feature Flag Manager** desacoplado en `:contracts` (preparado para integración con **Unleash** o **GrowthBook** vía API/SDK) para gobernar valores operativos, switches de comportamiento y feature flags activos sin redeploy, manteniendo el cambio de motor de BD gobernado por `DatabaseEngine`. |
 | **Fase 4** | `4.x` | `0.7.x` → `1.0.0` | Dominio extendido (`Snapshot`, `Reconcile` offline, `Decision Pings`, `Media`, `Checkout` adicional, `Account`, paridad SQLite), hardening de observabilidad, CI/CD de Docker/Dokploy y release `v1.0.0`. |
 
@@ -43,3 +43,4 @@ Este documento establece el mapeo oficial entre las **Fases de Desarrollo** del 
 - [`docs/adr/ADR-001-dual-database-turso-postgres.md`](adr/ADR-001-dual-database-turso-postgres.md) — Estrategia de base de datos dual Turso/PostgreSQL.
 - [`docs/adr/ADR-002-valkey-stateless-state.md`](adr/ADR-002-valkey-stateless-state.md) — Estado distribuido y Pub/Sub con Valkey para BFF stateless.
 - [`docs/adr/ADR-003-rauthy-oidc-jwks-and-traefik-edge.md`](adr/ADR-003-rauthy-oidc-jwks-and-traefik-edge.md) — Delegación de identidad a Rauthy (OIDC/JWKS) y borde en Traefik.
+- [`docs/adr/ADR-0.6.6-turso-sqlite-parity-assessment.md`](adr/ADR-0.6.6-turso-sqlite-parity-assessment.md) — Evaluación de paridad, brechas SQL y compuerta Go/No-Go para Turso/SQLite (`0.6.6`).
