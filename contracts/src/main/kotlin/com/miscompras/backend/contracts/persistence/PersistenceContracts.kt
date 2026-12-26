@@ -79,6 +79,6 @@ interface TransactionRunner {
     suspend fun <T> execute(
         mode: TransactionMode = TransactionMode.ReadWrite,
         isolation: TransactionIsolation = TransactionIsolation.DEFAULT,
-        block: suspend TransactionScope.() -> T,
+        block: TransactionScope.() -> T,
     ): T
 }

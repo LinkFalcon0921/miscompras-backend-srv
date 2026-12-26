@@ -1,11 +1,11 @@
 package com.miscompras.backend.config
 
+import com.miscompras.backend.application.services.DefaultZeroKnowledgeGuard
 import com.miscompras.backend.contracts.config.AppEnvironment
 import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.ConfigValidationException
 import com.miscompras.backend.contracts.config.DatabaseEngine
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
-import com.miscompras.backend.contracts.validation.StandardZeroKnowledgeGuard
 import com.miscompras.backend.di.configModule
 import com.miscompras.backend.di.sharedCoreModule
 import com.miscompras.core.contracts.ApiErrorCode
@@ -110,7 +110,7 @@ class HierarchicalConfigAndFlagsSpec :
                     }.koin
 
                 val validator = koin.get<EnvelopeValidator>()
-                val guard = StandardZeroKnowledgeGuard(validator, DefaultFeatureFlagProvider(config.featureFlags))
+                val guard = DefaultZeroKnowledgeGuard(validator, DefaultFeatureFlagProvider(config.featureFlags))
 
                 val validEnvelope =
                     EncryptedEnvelope(

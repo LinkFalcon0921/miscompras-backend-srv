@@ -26,6 +26,7 @@ data class AuthenticatedPrincipalPayload(
 
     companion object {
         const val TOKEN_TYPE_ACCESS: String = "access"
+        const val CLAIM_TOKEN_TYPE: String = "typ"
     }
 }
 

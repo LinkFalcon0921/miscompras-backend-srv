@@ -1,6 +1,7 @@
 package com.miscompras.backend.flags
 
 import com.miscompras.backend.contracts.cache.CacheStore
+import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.health.ComponentHealth
 import com.miscompras.backend.contracts.health.HealthStatus
 import com.miscompras.backend.flags.unleash.UnleashSdkClient
@@ -12,24 +13,49 @@ import com.miscompras.core.models.FlagEntryError
 import com.miscompras.core.models.FlagEvaluationContext
 import com.miscompras.core.models.FlagValue
 import kotlinx.serialization.json.JsonElement
+import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration
 
 /**
  * Reusable in-memory simulation harness for testing live feature flag toggles, per-flag
- * `FLAG_TYPE_MISMATCH` failures, transient/security Unleash failures, and `CacheStore`
- * expiration or outages within a single `testApplication` instance.
+ * `FLAG_TYPE_MISMATCH` failures, transient/security Unleash failures, and deterministic L1/L2
+ * cache TTL expiration or outages within a single `testApplication` instance.
  */
 class ControllableFlagSimulationHarness {
     val unleashClient: MutableUnleashSdkClient = MutableUnleashSdkClient()
     val cacheStore: ControllableCacheStore = ControllableCacheStore()
+    val clock: MutableSimulationClock = MutableSimulationClock()
 
     fun reset() {
         unleashClient.reset()
         cacheStore.reset()
+        clock.reset()
+    }
+}
+
+/**
+ * Deterministic [ClockProvider] allowing instant L1/L2 TTL advancement without `Thread.sleep`.
+ */
+class MutableSimulationClock(
+    private val initialEpochMs: Long = 1_750_000_000_000L,
+) : ClockProvider {
+    private val epochMs = AtomicLong(initialEpochMs)
+
+    override fun nowEpochMillis(): Long = epochMs.get()
+
+    override fun nowIsoUtc(): String = Instant.ofEpochMilli(epochMs.get()).toString()
+
+    fun advanceSeconds(seconds: Long) {
+        epochMs.addAndGet(seconds * 1_000L)
+    }
+
+    fun reset() {
+        epochMs.set(initialEpochMs)
     }
 }
 

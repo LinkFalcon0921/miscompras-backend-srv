@@ -1,6 +1,6 @@
 package com.miscompras.backend.infrastructure.redis
 
-import com.miscompras.backend.application.services.CacheKeyBuilder
+import com.miscompras.backend.contracts.cache.CacheKeyBuilder
 import com.miscompras.backend.contracts.common.AppError
 import com.miscompras.backend.contracts.common.BackendDomainException
 import com.miscompras.backend.contracts.common.InfrastructureError
@@ -9,6 +9,7 @@ import com.miscompras.backend.contracts.health.HealthStatus
 import com.miscompras.backend.contracts.security.DistributedRateLimitStore
 import com.miscompras.backend.contracts.security.RateLimitDecision
 import io.lettuce.core.ScriptOutputType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.future.await
 import org.slf4j.LoggerFactory
 import kotlin.time.measureTimedValue
@@ -44,6 +45,8 @@ class DefaultValkeyRateLimitStore(
                         arrayOf(redisKey),
                         windowMs.toString(),
                     ).await()
+            } catch (ex: CancellationException) {
+                throw ex
             } catch (ex: Exception) {
                 logger.warn("Valkey rate-limit evaluation failed: {}", ex.javaClass.simpleName)
                 throw BackendDomainException(

@@ -1,9 +1,8 @@
 package com.miscompras.backend.routes
 
 import com.miscompras.backend.contracts.config.AppConfig
-import com.miscompras.backend.contracts.config.FeatureFlagProvider
+import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.flags.security.BackendBootstrapSecretVerifier
-import com.miscompras.backend.flags.security.DefaultBackendBootstrapSecretVerifier
 import com.miscompras.backend.flags.toFlagEnvironment
 import com.miscompras.backend.plugins.RateLimitNames
 import com.miscompras.backend.plugins.rateLimit
@@ -15,9 +14,13 @@ import com.miscompras.core.contracts.flags.FlagAccessError
 import com.miscompras.core.contracts.flags.FlagAccessException
 import com.miscompras.core.contracts.flags.FlagEnvironmentKeyMapper
 import com.miscompras.core.models.BootstrapConfigDto
-import com.miscompras.core.models.FlagEnvironment
+import com.miscompras.core.models.FeatureFlagsConfig
+import com.miscompras.core.models.FlagEntry
 import com.miscompras.core.models.FlagEvaluationContext
 import com.miscompras.core.models.FlagPlatform
+import com.miscompras.core.models.FlagSnapshot
+import com.miscompras.core.models.FlagValue
+import com.miscompras.core.models.InviteDurationPreset
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
@@ -36,11 +39,9 @@ import io.ktor.server.routing.get
  */
 fun Route.bootstrapRoutes(
     appConfig: AppConfig,
-    featureFlagProvider: FeatureFlagProvider,
-    featureFlagEvaluator: FeatureFlagEvaluator? = null,
-    environmentKeyMapper: FlagEnvironmentKeyMapper? = null,
-    backendSecretVerifier: BackendBootstrapSecretVerifier =
-        DefaultBackendBootstrapSecretVerifier(appConfig.effectiveBackendBootstrapSecrets),
+    featureFlagEvaluator: FeatureFlagEvaluator,
+    environmentKeyMapper: FlagEnvironmentKeyMapper,
+    backendSecretVerifier: BackendBootstrapSecretVerifier,
 ) {
     rateLimit(RateLimitNames.PUBLIC_BOOTSTRAP) {
         get(ApiRoutes.BOOTSTRAP_CONFIG) {
@@ -53,18 +54,16 @@ fun Route.bootstrapRoutes(
                 backendSecretVerifier.verifyOrThrow(call.request.headers[ApiHeaders.BACKEND_BOOTSTRAP_SECRET])
             }
 
-            val mappedEnvironment =
-                environmentKeyMapper?.toFlagEnvironment(appConfig.environment) ?: FlagEnvironment.DEV
+            val mappedEnvironment = environmentKeyMapper.toFlagEnvironment(appConfig.environment)
             val flagSnapshot =
-                featureFlagEvaluator?.evaluateSnapshot(
+                featureFlagEvaluator.evaluateSnapshot(
                     FlagEvaluationContext(
                         platform = requestedPlatform,
                         environment = mappedEnvironment,
                     ),
                 )
 
-            @Suppress("DEPRECATION")
-            val legacyFeatureFlags = featureFlagProvider.toCoreFeatureFlagsConfig()
+            val legacyFeatureFlags = projectLegacyFeatureFlagsConfig(flagSnapshot)
             val dto =
                 BootstrapConfigDto(
                     featureFlags = legacyFeatureFlags,
@@ -89,6 +88,26 @@ fun Route.bootstrapRoutes(
             call.respond(HttpStatusCode.OK, dto)
         }
     }
+}
+
+@Suppress("DEPRECATION")
+private fun projectLegacyFeatureFlagsConfig(snapshot: FlagSnapshot): FeatureFlagsConfig {
+    fun resolveBoolean(flag: BackendFeatureFlag): Boolean {
+        val entry = snapshot.flags[flag.wireKey]
+        val resolved = (entry as? FlagEntry.Resolved)?.data as? FlagValue.BooleanValue
+        return resolved?.value ?: flag.defaultEnabled
+    }
+
+    val publicFlags =
+        BackendFeatureFlag.entries
+            .filter { it.exposeInBootstrap }
+            .associate { flag -> flag.wireKey to resolveBoolean(flag) }
+
+    return FeatureFlagsConfig(
+        flagsMap = publicFlags,
+        allowedInviteDurations = InviteDurationPreset.DEFAULT_PRESETS,
+        keyRotationOnEphemeralExpiry = resolveBoolean(BackendFeatureFlag.KEY_ROTATION_ON_EPHEMERAL_EXPIRY),
+    )
 }
 
 private fun resolvePlatform(rawPlatform: String?): FlagPlatform {

@@ -1,6 +1,6 @@
 package com.miscompras.backend.infrastructure.redis
 
-import com.miscompras.backend.application.services.CacheKeyBuilder
+import com.miscompras.backend.contracts.cache.CacheEntryOptions
 import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.config.AppEnvironment
 import com.miscompras.backend.contracts.realtime.RoomBroadcastMessage
@@ -28,14 +28,18 @@ class InMemoryValkeyAdaptersSpec :
             override fun nowIsoUtc(): String = "2026-12-25T00:00:00Z"
         }
 
-        val keyBuilder = CacheKeyBuilder(keyPrefix = "mc", environment = AppEnvironment.LOCAL)
+        val keyBuilder = DefaultCacheKeyBuilder(keyPrefix = "mc", environment = AppEnvironment.LOCAL)
 
         describe("InMemoryCacheStore") {
-            it("expires entries deterministically using ClockProvider") {
+            it("expires entries deterministically using ClockProvider and honors overwriteExisting=false") {
                 val clock = MutableTestClock(epochMs = 1_000L)
                 val cache = InMemoryCacheStore(clockProvider = clock, maxEntries = 100)
 
                 cache.set("k1", "v1", ttl = 5.seconds)
+                cache.get("k1") shouldBe "v1"
+
+                // overwriteExisting=false must NOT replace active key
+                cache.set("k1", "v2-ignored", CacheEntryOptions(ttl = 5.seconds, overwriteExisting = false))
                 cache.get("k1") shouldBe "v1"
 
                 clock.epochMs = 5_999L
@@ -43,6 +47,10 @@ class InMemoryValkeyAdaptersSpec :
 
                 clock.epochMs = 6_000L
                 cache.get("k1").shouldBeNull()
+
+                // After expiry, overwriteExisting=false inserts cleanly
+                cache.set("k1", "v3-after-expiry", CacheEntryOptions(ttl = 5.seconds, overwriteExisting = false))
+                cache.get("k1") shouldBe "v3-after-expiry"
             }
         }
 

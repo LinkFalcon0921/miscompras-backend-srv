@@ -144,7 +144,7 @@ class DefaultJwtTokenService(
     }
 
     companion object {
-        const val CLAIM_TOKEN_TYPE: String = "typ"
+        const val CLAIM_TOKEN_TYPE: String = AuthenticatedPrincipalPayload.CLAIM_TOKEN_TYPE
         private const val CLAIM_SUBJECT: String = "sub"
         private const val CLAIM_JWT_ID: String = "jti"
         private const val MILLIS_PER_SECOND: Long = 1_000L

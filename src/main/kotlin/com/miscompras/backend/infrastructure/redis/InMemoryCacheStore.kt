@@ -1,5 +1,6 @@
 package com.miscompras.backend.infrastructure.redis
 
+import com.miscompras.backend.contracts.cache.CacheEntryOptions
 import com.miscompras.backend.contracts.cache.CacheStore
 import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.health.ComponentHealth
@@ -9,7 +10,7 @@ import kotlin.time.Duration
 
 /**
  * Thread-safe in-memory [CacheStore] using [ClockProvider] for deterministic TTL expiration
- * when `REDIS_ENABLED=false`.
+ * and atomic `overwriteExisting` semantics when `REDIS_ENABLED=false`.
  */
 class InMemoryCacheStore(
     private val clockProvider: ClockProvider,
@@ -39,15 +40,34 @@ class InMemoryCacheStore(
         value: String,
         ttl: Duration,
     ) {
+        set(key = key, value = value, options = CacheEntryOptions(ttl = ttl, overwriteExisting = true))
+    }
+
+    override suspend fun set(
+        key: String,
+        value: String,
+        options: CacheEntryOptions,
+    ) {
         val now = clockProvider.nowEpochMillis()
-        val expiresAt = now + ttl.inWholeMilliseconds.coerceAtLeast(1L)
+        val expiresAt = now + options.ttl.inWholeMilliseconds.coerceAtLeast(1L)
         if (entries.size >= maxEntries && !entries.containsKey(key)) {
             evictExpired(now)
             if (entries.size >= maxEntries) {
                 entries.keys.firstOrNull()?.let { entries.remove(it) }
             }
         }
-        entries[key] = Entry(value = value, expiresAtEpochMs = expiresAt)
+        val candidate = Entry(value = value, expiresAtEpochMs = expiresAt)
+        if (options.overwriteExisting) {
+            entries[key] = candidate
+        } else {
+            entries.compute(key) { _, existing ->
+                if (existing == null || existing.expiresAtEpochMs <= now) {
+                    candidate
+                } else {
+                    existing
+                }
+            }
+        }
     }
 
     override suspend fun delete(key: String): Boolean = entries.remove(key) != null

@@ -227,12 +227,12 @@ class Ring1AndRing2ContractsSpec :
                     object : TimelineRepository {
                         private val entries = mutableListOf<TimelineEventRecord>()
 
-                        override suspend fun append(event: TimelineEventRecord): TimelineEventRecord {
+                        override fun append(event: TimelineEventRecord): TimelineEventRecord {
                             entries += event
                             return event
                         }
 
-                        override suspend fun listByRoom(
+                        override fun listByRoom(
                             roomId: String,
                             page: SequencePageRequest,
                             limits: PaginationLimitsConfig,
@@ -254,7 +254,7 @@ class Ring1AndRing2ContractsSpec :
                             )
                         }
 
-                        override suspend fun latestSequence(roomId: String): Long =
+                        override fun latestSequence(roomId: String): Long =
                             entries.filter { it.roomId == roomId }.maxOfOrNull { it.sequenceNumber } ?: 0L
                     }
 

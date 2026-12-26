@@ -6,6 +6,38 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.7.6] - 2026-12-26
+
+### Changed
+- **Hardening asíncrono de persistencia (`B1`, `M5`):**
+  - `TransactionRunner.execute(...)` mantiene su contrato `suspend` despachando sobre un `dbDispatcher = Dispatchers.IO.limitedParallelism(maxPoolSize)` acotado con `MDCContext()` (preservando `requestId` y cancelación estructurada) y cambia el bloque transaccional a `block: TransactionScope.() -> T` no-`suspend`, eliminando por completo `runBlocking` en `DefaultDatabaseFactory` y `DefaultTursoDatabaseProvider`.
+  - Retirado `suspend` redundante de los 6 repositorios JDBC (`RoomRepository`, `MemberRepository`, `InviteRepository`, `CardRepository`, `TimelineRepository`, `SettlementRepository` y sus implementaciones `Default*`).
+  - Añadido `@Volatile` + sincronización en lifecycle de ambos DB providers, inyección de `(DataSource) -> MigrationRunner` (eliminando instanciación concreta directa de `DefaultFlywayMigrationRunner`), eliminado código muerto `buildPragmaInitSql`, y alineado `DefaultTursoDatabaseProvider` para reportar el nivel real `TransactionIsolation.SERIALIZABLE` en `TransactionScope`.
+- **Caché no bloqueante L1 + write-behind L2 y refactorización SOLID de `flags/` (`B2`, `B4`, `M2`, `M4`):**
+  - Extraídos `FlagSafetyPolicy` / `DefaultFlagSafetyPolicy` (con denylist actualizada incluyendo `unleash_api_token` y `unleash_api_url`), `FlagRevisionHasher` / `DefaultFlagRevisionHasher` y `FlagSnapshotCache : AutoCloseable`.
+  - Renombrados y desacoplados `DefaultEnvBootstrapFlagProviderLink`, `DefaultCachedFlagProviderLink` y `DefaultUnleashFlagProviderLink`, enlazados en `ConfigModule.kt` mediante interfaces y `FlagQualifiers` (sin bindings concretos ni acoplamiento estático a companions).
+  - `DefaultCachedFlagProviderLink` reemplaza `runBlocking` en el event loop CIO por lecturas O(1) sobre `ConcurrentHashMap` L1 con TTL vía `ClockProvider`, write-behind asíncrono hacia `CacheStore` en `SupervisorJob` acotado (evitando reescribir cuando `revision` no cambia), `warmUp` no bloqueante en startup usando `CacheKeyBuilder.flagSnapshotKey`, y drenaje limpio `flushAndClose()`.
+  - `DefaultUnleashSdkClient` elimina el parámetro sin usar `environmentKeyMapper`, usa `FlagSafetyPolicy` y difiere el arranque de hilos de polling a `start()` invocado tras `databaseLifecycle.init()` y registro de hooks de shutdown.
+  - `Application.kt` registra `ApplicationStopping` (drenaje de SSE activos, `flushAndClose()` del caché de flags y `shutdown()` de Unleash) y `ApplicationStopped` antes de inicializar infraestructura, y enruta `RateLimiting` y `RoomSseRoutes` directamente contra `FeatureFlagEvaluator` (corrigiendo también el N+1 de `DefaultFeatureFlagProvider.snapshot()`).
+- **Cumplimiento SOLID y `GEMINI.md` (`B5`, `B6`, `B7`, `M4`, `M5`):**
+  - Reemplazado singleton `object SqlExceptionMapper` por `interface SqlExceptionMapper` + `class DefaultSqlExceptionMapper` inyectado vía Koin en los 6 repositorios y `SqlPersistenceErrorHandler`.
+  - Movida la implementación concreta `StandardZeroKnowledgeGuard` fuera de `:contracts` hacia `application/services/DefaultZeroKnowledgeGuard.kt`.
+  - Extraída `interface CacheKeyBuilder` en `:contracts/cache` con `DefaultCacheKeyBuilder` en `infrastructure/redis/` (eliminando inversión de capas `infrastructure → application`).
+  - Eliminadas instanciaciones y downcasts concretos directos en `BootstrapRoutes.kt` (evitando además doble evaluación de flags), `StatusPages.kt`, `Security.kt` (`AuthenticatedPrincipalPayload.CLAIM_TOKEN_TYPE`) y `SecurityModule.kt`.
+  - `DefaultValkeyCacheStore` e `InMemoryCacheStore` ahora honran `CacheEntryOptions.overwriteExisting = false` (`SET NX EX` / `compute` atómico).
+- **Logging asíncrono (`B3`):**
+  - `logback.xml` y `logback-prod.xml` envuelven `STDOUT` en `AsyncAppender` (`ASYNC_STDOUT`, `queueSize=1024`, `includeCallerData=false`, `neverBlock=true` en producción y `DefaultShutdownHook`) preservando `requestId` en MDC.
+
+### Fixed
+- **Concurrencia, shutdown y seguridad anti-IDOR (`M1`, `M8`):**
+  - `DefaultValkeyClientProvider.close()` verifica `Lazy.isInitialized()` antes de cerrar conexiones para evitar abrir conexiones nuevas durante el shutdown.
+  - Relanzado explícito de `CancellationException` en `DefaultValkeyClientProvider`, `DefaultValkeyCacheStore`, `DefaultValkeyIdempotencyStore`, `DefaultValkeyRateLimitStore`, `DefaultValkeyRoomEventBroadcaster` y `DefaultRealtimePublisher`.
+  - `DefaultRoomRealtimeService` reemplaza `Channel.UNLIMITED` por buffer acotado (`liveBufferCapacity = 256`, protegiendo señales `MemberRevoked`/`RoomDeleted` bajo backpressure) e implementa `close()` (`RoomRealtimeService : AutoCloseable`) para drenar streams SSE activos en `ApplicationStopping`.
+  - `DefaultRoomSnapshotService` valida membresía (`findMember` → `403 FORBIDDEN`) antes de existencia de sala (`findById` → `404 NOT_FOUND`), alineándose con `DefaultRoomService.getRoom` y cerrando el oráculo de existencia de `roomId`.
+
+### Added
+- Nuevas suites Kotest `AsyncHardeningAndSolidSpec` y `DefaultZeroKnowledgeGuardSpec`; actualizadas `LogbackConfigurationSpec`, `RoomSnapshotRoutesSpec`, `FlagDynamicSimulationSpec`, `EnvBootstrapFlagsSpec`, `UnleashSdkFlagProviderSpec` e `InMemoryValkeyAdaptersSpec`.
+
 ## [0.7.5] - 2026-12-26
 
 ### Fixed
