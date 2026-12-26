@@ -6,6 +6,21 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-25
+
+### Added
+- **Soporte de `FLYWAY_DATABASE_URL` y detección preventiva para Supabase Pooler (`6906e47`):**
+  - Añadido `flywayUrl: String? = null` y `effectiveFlywayUrl` en `DatabaseEngineConfig.Postgres` (`:contracts`) con fallback automático a `DATABASE_URL`.
+  - `DefaultDatabaseFactory` ejecuta Flyway sobre un pool temporal dedicado (`maximumPoolSize = 1`, `isAutoCommit = true`) que se cierra inmediatamente tras migrar cuando `FLYWAY_DATABASE_URL` difiere de `DATABASE_URL`, evitando retener conexiones del Session Pooler (`:5432`).
+  - `DefaultEnvConfigLoader` valida el esquema `jdbc:postgresql://` de `FLYWAY_DATABASE_URL` y emite un `WARN` (sin abortar arranque local) cuando `DATABASE_URL` apunta a `:6543` sin `prepareThreshold=0`.
+  - Documentados los ejemplos de Session Pooler (`:5432`) y Transaction Pooler (`:6543` + `?prepareThreshold=0&sslmode=require`) en `.env.example` y el checklist de regresión en vivo (Rauthy + Supabase Pooler) en `DEPLOYMENT.md`.
+  - Añadidas suites `DatabasePoolerConfigSpec` (unidad) y `SupabasePoolerPrepareThresholdIntegrationSpec` (Testcontainers `postgres:17-alpine` con `?prepareThreshold=0`, `SELECT ... FOR UPDATE` y optimistic locking `409`).
+- **Regresión de `JWT_MODE=jwks` y rotación de llaves Rauthy (`5a30981`):**
+  - Endurecida la validación fail-fast de `JWT_MODE=jwks` (URI válido y HTTPS obligatorio en `staging`/`production`).
+  - Añadida suite E2E `JwksRauthyRegressionSpec` contra servidor Ktor JWKS embebido validando token válido (`kid-1`), rechazos `401` y rotación de llaves en caliente (`kid-2`).
+- **Colección Postman sanitizada y documentada (`6906e47`):**
+  - Añadido `docs/postman/` (`README.md`, colección v0.6.1 y entorno local con `jwtSecret` vacío) e ignorado `proposals/` en `.gitignore`.
+
 ## [0.6.3] - 2026-12-25
 
 ### Added

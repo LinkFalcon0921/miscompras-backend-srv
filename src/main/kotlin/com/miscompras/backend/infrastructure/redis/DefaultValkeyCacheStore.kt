@@ -7,13 +7,14 @@ import com.miscompras.backend.contracts.common.InfrastructureError
 import com.miscompras.backend.contracts.health.ComponentHealth
 import com.miscompras.backend.contracts.health.HealthStatus
 import io.lettuce.core.RedisCommandTimeoutException
+import io.lettuce.core.SetArgs
 import kotlinx.coroutines.future.await
 import org.slf4j.LoggerFactory
 import kotlin.time.Duration
 import kotlin.time.measureTimedValue
 
 /**
- * Valkey-backed [CacheStore] using Lettuce async commands (`GET`, `SETEX`, `DEL`, `PING`).
+ * Valkey-backed [CacheStore] using Lettuce async commands (`GET`, `SET ... EX`, `DEL`, `PING`).
  */
 class DefaultValkeyCacheStore(
     private val clientProvider: ValkeyClientProvider,
@@ -39,7 +40,7 @@ class DefaultValkeyCacheStore(
         executeValkey {
             clientProvider.commandConnection
                 .async()
-                .setex(key, ttlSeconds, value)
+                .set(key, value, SetArgs.Builder.ex(ttlSeconds))
                 .await()
         }
     }
