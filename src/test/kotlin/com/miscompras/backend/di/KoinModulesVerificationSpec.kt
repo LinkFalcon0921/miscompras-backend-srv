@@ -23,6 +23,7 @@ import com.miscompras.backend.contracts.domain.MemberRepository
 import com.miscompras.backend.contracts.domain.MemberService
 import com.miscompras.backend.contracts.domain.RoomRepository
 import com.miscompras.backend.contracts.domain.RoomService
+import com.miscompras.backend.contracts.domain.RoomSnapshotService
 import com.miscompras.backend.contracts.domain.SettlementRepository
 import com.miscompras.backend.contracts.domain.SettlementService
 import com.miscompras.backend.contracts.domain.TimelineRepository
@@ -40,6 +41,8 @@ import com.miscompras.backend.contracts.validation.ZeroKnowledgeGuard
 import com.miscompras.backend.errors.ErrorHandlerChainFactory
 import com.miscompras.backend.errors.ErrorHandlingContext
 import com.miscompras.backend.errors.ErrorHandlingOutcome
+import com.miscompras.backend.flags.FlagQualifiers
+import com.miscompras.backend.flags.security.BackendBootstrapSecretVerifier
 import com.miscompras.backend.infrastructure.redis.InMemoryCacheStore
 import com.miscompras.backend.infrastructure.redis.InMemoryIdempotencyStore
 import com.miscompras.backend.infrastructure.redis.InMemoryRateLimitStore
@@ -54,10 +57,18 @@ import com.miscompras.core.contracts.domain.EnvelopeValidator
 import com.miscompras.core.contracts.domain.LifecyclePolicyValidator
 import com.miscompras.core.contracts.domain.OfflineReconciler
 import com.miscompras.core.contracts.domain.RoomStateMachine
+import com.miscompras.core.contracts.flags.FeatureFlagEvaluator
+import com.miscompras.core.contracts.flags.FlagContextValidator
+import com.miscompras.core.contracts.flags.FlagEnvironmentKeyMapper
+import com.miscompras.core.contracts.flags.FlagProviderLink
+import com.miscompras.core.contracts.flags.FlagValueParser
+import com.miscompras.core.contracts.flags.ScopedFlagManager
+import com.miscompras.core.contracts.flags.ScopedFlagManagerFactory
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import org.koin.core.qualifier.named
 import org.koin.dsl.koinApplication
 
 class KoinModulesVerificationSpec :
@@ -97,6 +108,15 @@ class KoinModulesVerificationSpec :
 
                 koin.get<ClockProvider>()
                 koin.get<IdGenerator>()
+                koin.get<FlagValueParser>()
+                koin.get<FlagEnvironmentKeyMapper>()
+                koin.get<BackendBootstrapSecretVerifier>()
+                koin.get<FlagProviderLink>()
+                koin.get<FlagContextValidator>()
+                koin.get<FeatureFlagEvaluator>()
+                koin.get<ScopedFlagManagerFactory>()
+                koin.get<ScopedFlagManager>(named(FlagQualifiers.BOOTSTRAP_SCOPED_FLAGS))
+                koin.get<ScopedFlagManager>(named(FlagQualifiers.BACKEND_SCOPED_FLAGS))
                 koin.get<FeatureFlagProvider>()
                 koin.get<ZeroKnowledgeGuard>()
                 koin.get<LifecyclePolicyValidator>()
@@ -115,6 +135,7 @@ class KoinModulesVerificationSpec :
                 koin.get<TimelineRepository>()
                 koin.get<SettlementRepository>()
                 koin.get<RoomService>()
+                koin.get<RoomSnapshotService>()
                 koin.get<MemberService>()
                 koin.get<InviteService>()
                 koin.get<CardService>()

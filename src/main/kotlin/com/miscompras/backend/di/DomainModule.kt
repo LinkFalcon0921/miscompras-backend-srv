@@ -6,6 +6,7 @@ import com.miscompras.backend.application.services.DefaultMemberService
 import com.miscompras.backend.application.services.DefaultRealtimePublisher
 import com.miscompras.backend.application.services.DefaultRoomRealtimeService
 import com.miscompras.backend.application.services.DefaultRoomService
+import com.miscompras.backend.application.services.DefaultRoomSnapshotService
 import com.miscompras.backend.application.services.DefaultSettlementService
 import com.miscompras.backend.application.services.DefaultTimelineService
 import com.miscompras.backend.contracts.config.AppConfig
@@ -13,6 +14,7 @@ import com.miscompras.backend.contracts.domain.CardService
 import com.miscompras.backend.contracts.domain.InviteService
 import com.miscompras.backend.contracts.domain.MemberService
 import com.miscompras.backend.contracts.domain.RoomService
+import com.miscompras.backend.contracts.domain.RoomSnapshotService
 import com.miscompras.backend.contracts.domain.SettlementService
 import com.miscompras.backend.contracts.domain.TimelineService
 import com.miscompras.backend.contracts.realtime.RealtimePublisherPort
@@ -102,6 +104,16 @@ val domainModule =
                 timelineService = get(),
                 roomEventBroadcaster = get(),
                 sseConfig = get<AppConfig>().sse,
+                clockProvider = get(),
+            )
+        }
+        single<RoomSnapshotService> {
+            DefaultRoomSnapshotService(
+                transactionRunner = get(),
+                roomRepository = get(),
+                memberRepository = get(),
+                cardRepository = get(),
+                settlementRepository = get(),
                 clockProvider = get(),
             )
         }
