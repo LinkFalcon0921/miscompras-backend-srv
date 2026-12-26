@@ -17,6 +17,8 @@ import com.miscompras.backend.contracts.realtime.RoomEventBroadcaster
 import com.miscompras.backend.contracts.realtime.RoomRealtimeService
 import com.miscompras.backend.contracts.security.DistributedRateLimitStore
 import com.miscompras.backend.di.configureKoin
+import com.miscompras.backend.errors.ErrorHandlingContext
+import com.miscompras.backend.errors.ErrorHandlingOutcome
 import com.miscompras.backend.infrastructure.redis.ValkeyClientProvider
 import com.miscompras.backend.infrastructure.security.JwtVerifierProvider
 import com.miscompras.backend.plugins.configureHttpSecurity
@@ -37,6 +39,7 @@ import com.miscompras.backend.routes.roomSseRoutes
 import com.miscompras.backend.routes.settlementRoutes
 import com.miscompras.backend.routes.systemRoutes
 import com.miscompras.backend.routes.timelineRoutes
+import com.miscompras.core.contracts.ErrorHandlerChainLink
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationStopped
 import io.ktor.server.cio.CIO
@@ -79,6 +82,7 @@ fun Application.module(
     val idempotencyCoordinator: IdempotencyCoordinator by inject()
     val distributedRateLimitStore: DistributedRateLimitStore by inject()
     val jwtVerifierProvider: JwtVerifierProvider by inject()
+    val errorHandlerChain: ErrorHandlerChainLink<ErrorHandlingContext, ErrorHandlingOutcome> by inject()
 
     if (initializeInfrastructure) {
         val migrationReport = databaseLifecycle.init()
@@ -128,7 +132,7 @@ fun Application.module(
         trustForwardedHeaders = config.security.trustForwardedHeaders,
     )
     configureSerialization()
-    configureStatusPages()
+    configureStatusPages(errorHandlerChain)
     configureRateLimiting(
         rateLimitConfig = config.rateLimit,
         rateLimitStore = distributedRateLimitStore,
