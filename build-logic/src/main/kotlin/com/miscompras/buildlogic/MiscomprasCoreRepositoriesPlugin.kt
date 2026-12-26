@@ -15,6 +15,14 @@ class MiscomprasCoreRepositoriesPlugin : Plugin<Settings> {
                 .orElse(false)
                 .get()
 
+        val useMavenLocalCore =
+            settings.providers
+                .gradleProperty("useMavenLocalCore")
+                .nonBlank()
+                .map { it.equals("true", ignoreCase = true) }
+                .orElse(false)
+                .get()
+
         val owner =
             settings.providers
                 .gradleProperty("gpr.owner")
@@ -24,12 +32,21 @@ class MiscomprasCoreRepositoriesPlugin : Plugin<Settings> {
                 .map { it.lowercase() }
                 .orNull
 
-        if (owner == null && !useLocalCore) {
+        if (owner == null && !useLocalCore && !useMavenLocalCore) {
             error(
                 "Missing GitHub Packages owner for miscompras-shared-core. " +
                     "Configure 'gpr.owner' (Gradle property), 'GPR_OWNER', or 'GITHUB_REPOSITORY_OWNER' (env), " +
+                    "pass -PuseMavenLocalCore=true for local mavenLocal resolution, " +
                     "or pass -PuseLocalCore=true for local composite builds.",
             )
+        }
+
+        if (useMavenLocalCore) {
+            settings.dependencyResolutionManagement.repositories.mavenLocal {
+                content {
+                    includeGroup(CORE_GROUP)
+                }
+            }
         }
 
         val gprUser =

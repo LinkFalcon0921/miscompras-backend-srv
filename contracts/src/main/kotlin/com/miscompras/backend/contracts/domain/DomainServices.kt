@@ -97,6 +97,37 @@ data class UpdateSettlementCommand(
     val markImmutable: Boolean? = null,
 )
 
+/**
+ * Point-in-time consistent Zero-Knowledge snapshot aggregate returned by [RoomSnapshotService].
+ */
+data class RoomSnapshotResult(
+    val room: RoomRecord,
+    val members: List<RoomMemberRecord>,
+    val cards: List<CardRecord>,
+    val settlements: List<SettlementRecord>,
+    val snapshotSequence: Long,
+    val serverTimeEpochMs: Long,
+) {
+    init {
+        require(snapshotSequence >= room.currentSequence) {
+            "snapshotSequence ($snapshotSequence) must be >= room.currentSequence (${room.currentSequence})"
+        }
+        require(serverTimeEpochMs >= 0L) { "serverTimeEpochMs must be >= 0" }
+    }
+}
+
+/**
+ * Thin read-only coordinator port assembling a consistent room snapshot inside a single
+ * `REPEATABLE_READ` transaction over the existing repositories without composing multiple services.
+ */
+interface RoomSnapshotService {
+    suspend fun getSnapshot(
+        roomId: String,
+        actorUserId: String,
+        includeDeleted: Boolean = false,
+    ): RoomSnapshotResult
+}
+
 /** Domain service port for collaborative room lifecycle operations. */
 interface RoomService {
     suspend fun createRoom(command: CreateRoomCommand): RoomRecord

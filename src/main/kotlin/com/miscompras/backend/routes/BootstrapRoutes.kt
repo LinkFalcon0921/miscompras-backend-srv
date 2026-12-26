@@ -2,10 +2,22 @@ package com.miscompras.backend.routes
 
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.FeatureFlagProvider
+import com.miscompras.backend.flags.security.BackendBootstrapSecretVerifier
+import com.miscompras.backend.flags.security.DefaultBackendBootstrapSecretVerifier
+import com.miscompras.backend.flags.toFlagEnvironment
 import com.miscompras.backend.plugins.RateLimitNames
 import com.miscompras.backend.plugins.rateLimit
+import com.miscompras.core.contracts.ApiHeaders
+import com.miscompras.core.contracts.ApiQueryParams
 import com.miscompras.core.contracts.ApiRoutes
+import com.miscompras.core.contracts.flags.FeatureFlagEvaluator
+import com.miscompras.core.contracts.flags.FlagAccessError
+import com.miscompras.core.contracts.flags.FlagAccessException
+import com.miscompras.core.contracts.flags.FlagEnvironmentKeyMapper
 import com.miscompras.core.models.BootstrapConfigDto
+import com.miscompras.core.models.FlagEnvironment
+import com.miscompras.core.models.FlagEvaluationContext
+import com.miscompras.core.models.FlagPlatform
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
@@ -13,17 +25,49 @@ import io.ktor.server.routing.get
 
 /**
  * Exposes `GET /v1/bootstrap/config` (`ApiRoutes.BOOTSTRAP_CONFIG`) returning client-safe
- * feature flags and active operational quotas loaded from `.properties` / environment variables.
+ * feature flags, additive `flagSnapshot`, and active operational quotas loaded from
+ * `.properties` / environment variables (or remote runtime provider chain).
+ *
+ * Platform filtering:
+ * - Reads `ApiQueryParams.PLATFORM` (`"platform"`) or `ApiHeaders.FLAG_PLATFORM` (`"X-Flag-Platform"`),
+ *   defaulting safely to [FlagPlatform.MOBILE].
+ * - Requesting [FlagPlatform.BACKEND] requires a valid `ApiHeaders.BACKEND_BOOTSTRAP_SECRET`
+ *   verified in constant time by [BackendBootstrapSecretVerifier] (supporting multi-token rotation).
  */
 fun Route.bootstrapRoutes(
     appConfig: AppConfig,
     featureFlagProvider: FeatureFlagProvider,
+    featureFlagEvaluator: FeatureFlagEvaluator? = null,
+    environmentKeyMapper: FlagEnvironmentKeyMapper? = null,
+    backendSecretVerifier: BackendBootstrapSecretVerifier =
+        DefaultBackendBootstrapSecretVerifier(appConfig.effectiveBackendBootstrapSecrets),
 ) {
     rateLimit(RateLimitNames.PUBLIC_BOOTSTRAP) {
         get(ApiRoutes.BOOTSTRAP_CONFIG) {
+            val rawPlatform =
+                call.request.queryParameters[ApiQueryParams.PLATFORM]
+                    ?: call.request.headers[ApiHeaders.FLAG_PLATFORM]
+            val requestedPlatform = resolvePlatform(rawPlatform)
+
+            if (requestedPlatform == FlagPlatform.BACKEND) {
+                backendSecretVerifier.verifyOrThrow(call.request.headers[ApiHeaders.BACKEND_BOOTSTRAP_SECRET])
+            }
+
+            val mappedEnvironment =
+                environmentKeyMapper?.toFlagEnvironment(appConfig.environment) ?: FlagEnvironment.DEV
+            val flagSnapshot =
+                featureFlagEvaluator?.evaluateSnapshot(
+                    FlagEvaluationContext(
+                        platform = requestedPlatform,
+                        environment = mappedEnvironment,
+                    ),
+                )
+
+            @Suppress("DEPRECATION")
+            val legacyFeatureFlags = featureFlagProvider.toCoreFeatureFlagsConfig()
             val dto =
                 BootstrapConfigDto(
-                    featureFlags = featureFlagProvider.toCoreFeatureFlagsConfig(),
+                    featureFlags = legacyFeatureFlags,
                     routingConfig =
                         mapOf(
                             "service_version" to appConfig.versionInfo.serviceVersion,
@@ -40,8 +84,19 @@ fun Route.bootstrapRoutes(
                         ),
                     moderationRulesVersion = 1,
                     ttlSeconds = 300L,
+                    flagSnapshot = flagSnapshot,
                 )
             call.respond(HttpStatusCode.OK, dto)
         }
     }
+}
+
+private fun resolvePlatform(rawPlatform: String?): FlagPlatform {
+    if (rawPlatform.isNullOrBlank()) return FlagPlatform.MOBILE
+    return FlagPlatform.fromWireOrNull(rawPlatform)
+        ?: throw FlagAccessException(
+            FlagAccessError.Ineligible(
+                safeMessage = "Unsupported flag platform requested.",
+            ),
+        )
 }

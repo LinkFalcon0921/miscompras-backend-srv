@@ -10,6 +10,7 @@ import com.miscompras.backend.contracts.domain.IdempotencyCoordinator
 import com.miscompras.backend.contracts.domain.InviteService
 import com.miscompras.backend.contracts.domain.MemberService
 import com.miscompras.backend.contracts.domain.RoomService
+import com.miscompras.backend.contracts.domain.RoomSnapshotService
 import com.miscompras.backend.contracts.domain.SettlementService
 import com.miscompras.backend.contracts.domain.TimelineService
 import com.miscompras.backend.contracts.persistence.DatabaseLifecycle
@@ -19,6 +20,7 @@ import com.miscompras.backend.contracts.security.DistributedRateLimitStore
 import com.miscompras.backend.di.configureKoin
 import com.miscompras.backend.errors.ErrorHandlingContext
 import com.miscompras.backend.errors.ErrorHandlingOutcome
+import com.miscompras.backend.flags.security.BackendBootstrapSecretVerifier
 import com.miscompras.backend.infrastructure.redis.ValkeyClientProvider
 import com.miscompras.backend.infrastructure.security.JwtVerifierProvider
 import com.miscompras.backend.plugins.configureHttpSecurity
@@ -35,11 +37,14 @@ import com.miscompras.backend.routes.healthRoutes
 import com.miscompras.backend.routes.inviteRoutes
 import com.miscompras.backend.routes.memberRoutes
 import com.miscompras.backend.routes.roomRoutes
+import com.miscompras.backend.routes.roomSnapshotRoutes
 import com.miscompras.backend.routes.roomSseRoutes
 import com.miscompras.backend.routes.settlementRoutes
 import com.miscompras.backend.routes.systemRoutes
 import com.miscompras.backend.routes.timelineRoutes
 import com.miscompras.core.contracts.ErrorHandlerChainLink
+import com.miscompras.core.contracts.flags.FeatureFlagEvaluator
+import com.miscompras.core.contracts.flags.FlagEnvironmentKeyMapper
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationStopped
 import io.ktor.server.cio.CIO
@@ -69,11 +74,15 @@ fun Application.module(
 
     val config: AppConfig by inject()
     val featureFlagProvider: FeatureFlagProvider by inject()
+    val featureFlagEvaluator: FeatureFlagEvaluator by inject()
+    val environmentKeyMapper: FlagEnvironmentKeyMapper by inject()
+    val backendSecretVerifier: BackendBootstrapSecretVerifier by inject()
     val databaseLifecycle: DatabaseLifecycle by inject()
     val cacheStore: CacheStore by inject()
     val roomEventBroadcaster: RoomEventBroadcaster by inject()
     val roomRealtimeService: RoomRealtimeService by inject()
     val roomService: RoomService by inject()
+    val roomSnapshotService: RoomSnapshotService by inject()
     val memberService: MemberService by inject()
     val inviteService: InviteService by inject()
     val cardService: CardService by inject()
@@ -151,12 +160,16 @@ fun Application.module(
         bootstrapRoutes(
             appConfig = config,
             featureFlagProvider = featureFlagProvider,
+            featureFlagEvaluator = featureFlagEvaluator,
+            environmentKeyMapper = environmentKeyMapper,
+            backendSecretVerifier = backendSecretVerifier,
         )
         roomRoutes(
             roomService = roomService,
             idempotencyCoordinator = idempotencyCoordinator,
             maxBodyBytes = maxBodyBytes,
         )
+        roomSnapshotRoutes(roomSnapshotService = roomSnapshotService)
         memberRoutes(
             memberService = memberService,
             idempotencyCoordinator = idempotencyCoordinator,
