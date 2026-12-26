@@ -597,7 +597,7 @@ class DefaultEnvConfigLoader(
 
     private companion object {
         val logger = LoggerFactory.getLogger(DefaultEnvConfigLoader::class.java)
-        const val DEFAULT_SERVICE_VERSION = "0.6.3"
+        const val DEFAULT_SERVICE_VERSION = "0.6.4"
         const val DEFAULT_CORE_VERSION = "0.6.0"
         val VALID_LOG_LEVELS = setOf("TRACE", "DEBUG", "INFO", "WARN", "ERROR")
     }
