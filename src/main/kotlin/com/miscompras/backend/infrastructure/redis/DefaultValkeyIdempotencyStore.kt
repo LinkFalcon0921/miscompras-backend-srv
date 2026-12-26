@@ -235,7 +235,7 @@ class DefaultValkeyIdempotencyStore(
             if not cur then return 0 end
             local ok, decoded = pcall(cjson.decode, cur)
             if not ok or decoded['ownerToken'] ~= ARGV[1] then return 0 end
-            redis.call('SETEX', KEYS[1], tonumber(ARGV[2]), ARGV[3])
+            redis.call('SET', KEYS[1], ARGV[3], 'EX', tonumber(ARGV[2]))
             return 1
             """.trimIndent()
 

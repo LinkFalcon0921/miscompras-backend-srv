@@ -28,3 +28,6 @@ Thumbs.db
 *.log
 tmp/
 out/
+
+# Local Proposals / Scratch
+proposals/
