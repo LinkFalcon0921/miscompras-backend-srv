@@ -20,6 +20,8 @@ import com.miscompras.backend.contracts.config.SseConfig
 import com.miscompras.core.contracts.ApiLimits
 import com.miscompras.core.contracts.domain.EnvelopePolicyConfig
 import com.miscompras.core.models.DefaultEncryptionAlgorithms
+import org.slf4j.LoggerFactory
+import java.net.URI
 
 /**
  * Fail-fast hierarchical configuration loader enforcing `.properties` -> `.env`/OS env -> defaults.
@@ -182,6 +184,14 @@ class DefaultEnvConfigLoader(
                     if (databaseUrl.isNotEmpty() && !databaseUrl.startsWith("jdbc:postgresql://")) {
                         errors += "Invalid DATABASE_URL. Must start with 'jdbc:postgresql://'."
                     }
+                    val flywayDatabaseUrl =
+                        configSource
+                            .get("db.flyway.url", "FLYWAY_DATABASE_URL")
+                            ?.trim()
+                            ?.takeIf { it.isNotEmpty() }
+                    if (flywayDatabaseUrl != null && !flywayDatabaseUrl.startsWith("jdbc:postgresql://")) {
+                        errors += "Invalid FLYWAY_DATABASE_URL. Must start with 'jdbc:postgresql://'."
+                    }
                     val databaseUser = requireNonBlank("db.user", "DATABASE_USER")
                     val databasePassword = requireNonBlank("db.password", "DATABASE_PASSWORD")
                     val poolSize =
@@ -191,13 +201,23 @@ class DefaultEnvConfigLoader(
                             default = DatabaseEngineConfig.Postgres.DEFAULT_POSTGRES_POOL_SIZE,
                         )
                     if (databaseUrl.isNotEmpty() && databaseUser.isNotEmpty()) {
-                        DatabaseEngineConfig.Postgres(
-                            primaryUrl = databaseUrl,
-                            user = databaseUser,
-                            password = databasePassword,
-                            maxPoolSize = poolSize,
-                            readReplicaUrls = readReplicas,
-                        )
+                        DatabaseEngineConfig
+                            .Postgres(
+                                primaryUrl = databaseUrl,
+                                user = databaseUser,
+                                password = databasePassword,
+                                maxPoolSize = poolSize,
+                                readReplicaUrls = readReplicas,
+                                flywayUrl = flywayDatabaseUrl,
+                            ).also { pg ->
+                                if (pg.isTransactionPoolerWithoutPrepareThresholdZero()) {
+                                    logger.warn(
+                                        "DATABASE_URL targets port :6543 (Supabase Transaction Pooler) without " +
+                                            "'prepareThreshold=0'. Add '?prepareThreshold=0' to avoid prepared-statement " +
+                                            "collisions with Supavisor.",
+                                    )
+                                }
+                            }
                     } else {
                         null
                     }
@@ -314,10 +334,16 @@ class DefaultEnvConfigLoader(
             if (jwtMode == JwtMode.JWKS) {
                 requireNonBlank("jwt.jwksUrl", "JWT_JWKS_URL").also { url ->
                     if (url.isNotEmpty()) {
-                        if (environment == AppEnvironment.PRODUCTION && !url.startsWith("https://")) {
-                            errors += "JWT_JWKS_URL must start with 'https://' in production."
-                        } else if (!url.startsWith("https://") && !url.startsWith("http://")) {
-                            errors += "Invalid JWT_JWKS_URL. Must start with 'https://' or 'http://'."
+                        val parsedUri = runCatching { URI(url) }.getOrNull()
+                        val scheme = parsedUri?.scheme?.lowercase()
+                        val host = parsedUri?.host
+                        if (parsedUri == null || host.isNullOrBlank() || (scheme != "https" && scheme != "http")) {
+                            errors += "Invalid JWT_JWKS_URL. Must be a valid http(s) URI with a host."
+                        } else if (
+                            (environment == AppEnvironment.STAGING || environment == AppEnvironment.PRODUCTION) &&
+                            scheme != "https"
+                        ) {
+                            errors += "JWT_JWKS_URL must use 'https://' in staging and production."
                         }
                     }
                 }
@@ -570,7 +596,8 @@ class DefaultEnvConfigLoader(
     }
 
     private companion object {
-        const val DEFAULT_SERVICE_VERSION = "0.6.3"
+        val logger = LoggerFactory.getLogger(DefaultEnvConfigLoader::class.java)
+        const val DEFAULT_SERVICE_VERSION = "0.6.4"
         const val DEFAULT_CORE_VERSION = "0.6.0"
         val VALID_LOG_LEVELS = setOf("TRACE", "DEBUG", "INFO", "WARN", "ERROR")
     }

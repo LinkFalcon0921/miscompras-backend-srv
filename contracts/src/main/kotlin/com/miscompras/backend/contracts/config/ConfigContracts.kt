@@ -114,6 +114,7 @@ sealed interface DatabaseEngineConfig {
         val password: String,
         override val maxPoolSize: Int = DEFAULT_POSTGRES_POOL_SIZE,
         override val readReplicaUrls: List<String> = emptyList(),
+        val flywayUrl: String? = null,
     ) : DatabaseEngineConfig {
         init {
             require(primaryUrl.isNotBlank()) { "Postgres primaryUrl must not be blank." }
@@ -123,8 +124,25 @@ sealed interface DatabaseEngineConfig {
 
         override val engine: DatabaseEngine = DatabaseEngine.POSTGRESQL
 
+        /** Effective JDBC URL used for Flyway migrations, falling back to [primaryUrl]. */
+        val effectiveFlywayUrl: String
+            get() = flywayUrl?.takeIf { it.isNotBlank() } ?: primaryUrl
+
+        /**
+         * Returns `true` when [primaryUrl] targets a transaction pooler on port `:6543`
+         * without `prepareThreshold=0`, risking prepared-statement collisions under Supavisor.
+         */
+        fun isTransactionPoolerWithoutPrepareThresholdZero(): Boolean {
+            val lower = primaryUrl.lowercase()
+            val targetsPort6543 = TRANSACTION_POOLER_PORT_REGEX.containsMatchIn(lower)
+            val hasPrepareThresholdZero = PREPARE_THRESHOLD_ZERO_REGEX.containsMatchIn(lower)
+            return targetsPort6543 && !hasPrepareThresholdZero
+        }
+
         companion object {
             const val DEFAULT_POSTGRES_POOL_SIZE: Int = 10
+            private val TRANSACTION_POOLER_PORT_REGEX = Regex(""":6543(?:/|\?|$)""")
+            private val PREPARE_THRESHOLD_ZERO_REGEX = Regex("""(?:[?&])preparethreshold=0(?:&|$)""")
         }
     }
 }
@@ -295,6 +313,10 @@ data class JwtConfig(
                 require(jwksUrl.startsWith("https://") || jwksUrl.startsWith("http://")) {
                     "JwtConfig.jwksUrl must start with 'https://' or 'http://' in JWKS mode."
                 }
+                val authority = jwksUrl.substringAfter("://").substringBefore('/')
+                require(authority.isNotBlank() && !jwksUrl.any { it.isWhitespace() }) {
+                    "JwtConfig.jwksUrl must be a valid URI with a non-blank host in JWKS mode."
+                }
                 require(jwksCacheSize > 0L) {
                     "JwtConfig.jwksCacheSize must be > 0, got $jwksCacheSize."
                 }
@@ -412,7 +434,7 @@ data class AppConfig(
     val featureFlags: Map<String, Boolean> = emptyMap(),
     val versionInfo: VersionInfo =
         VersionInfo(
-            serviceVersion = "0.6.3",
+            serviceVersion = "0.6.4",
             coreVersion = "0.6.0",
             environment = environment,
         ),
@@ -426,8 +448,14 @@ data class AppConfig(
         require(!(environment == AppEnvironment.PRODUCTION && jwt.mode != JwtMode.JWKS)) {
             "JWT_MODE must be 'jwks' in production."
         }
-        require(!(environment == AppEnvironment.PRODUCTION && jwt.jwksUrl?.startsWith("https://") != true)) {
-            "JWT_JWKS_URL must start with 'https://' in production."
+        require(
+            !(
+                jwt.mode == JwtMode.JWKS &&
+                    (environment == AppEnvironment.STAGING || environment == AppEnvironment.PRODUCTION) &&
+                    jwt.jwksUrl?.startsWith("https://") != true
+            ),
+        ) {
+            "JWT_JWKS_URL must start with 'https://' in staging and production."
         }
     }
 
