@@ -53,6 +53,7 @@ services:
       APP_ENV: ${APP_ENV:-local}
       PORT: ${PORT:-8080}
       LOG_LEVEL: ${LOG_LEVEL:-DEBUG}
+      LOGBACK_CONFIG: ${LOGBACK_CONFIG:-logback.xml}
       DATABASE_ENGINE: ${DATABASE_ENGINE:-POSTGRESQL}
       DATABASE_URL: jdbc:postgresql://postgres:5432/miscompras
       DATABASE_USER: ${DATABASE_USER:-miscompras}
@@ -69,6 +70,11 @@ services:
       - "${PORT:-8080}:${PORT:-8080}"
     networks:
       - miscompras_net
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:${PORT:-8080}/health/live"]
       interval: 15s

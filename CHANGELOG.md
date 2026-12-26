@@ -6,6 +6,18 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-25
+
+### Added
+- **Observabilidad y logging estructurado JSON activable sin `<if>` (`a313f6b`):**
+  - Añadido `src/main/resources/logback-prod.xml` usando `ch.qos.logback.classic.encoder.JsonEncoder` nativo de Logback `1.6.10` (cero dependencias nuevas, cero Janino, escape automático de saltos de línea contra Log Injection), `LOG_LEVEL` con fallback seguro a `INFO` y soporte de `LOG_LEVEL=DEBUG` en local.
+  - Activación sin recompilar vía variable `LOGBACK_CONFIG` (`-Dlogback.configurationFile=${LOGBACK_CONFIG:-logback.xml}`) en `Dockerfile`, `compose.yml` y `.env.example`.
+  - Rotación de logs Docker (`logging: driver: json-file`, `max-size: "10m"`, `max-file: "3"`) en el servicio `app` de `compose.yml`.
+  - Suite unitaria `LogbackConfigurationSpec` validando `logback.xml` y `logback-prod.xml` con `JoranConfigurator` (cero warnings/errores en `StatusManager`, MDC y escape JSON).
+
+### Changed
+- `src/main/resources/logback.xml` actualizado a `LOG_LEVEL` por defecto `DEBUG` en local y añadido `<logger name="Exposed" level="INFO"/>` en ambos archivos Logback para evitar fugas de `EncryptedEnvelope` en SQL bajo `DEBUG`.
+
 ## [0.6.2] - 2026-12-25
 
 ### Changed
