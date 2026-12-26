@@ -520,8 +520,11 @@ class DefaultEnvConfigLoader(
             }
         }
 
-        val serviceVersion = configSource.get("app.version", "APP_VERSION") ?: DEFAULT_SERVICE_VERSION
-        val coreVersion = configSource.get("core.version", "CORE_VERSION") ?: DEFAULT_CORE_VERSION
+        val backendBootstrapSecret =
+            configSource.get("bootstrap.backendSecret", "BOOTSTRAP_BACKEND_SECRET")
+
+        val serviceVersion = configSource.get("app.version", "APP_VERSION") ?: VersionInfo.DEFAULT_SERVICE_VERSION
+        val coreVersion = configSource.get("core.version", "CORE_VERSION") ?: VersionInfo.DEFAULT_CORE_VERSION
         val commitSha = configSource.get("app.commitSha", "APP_COMMIT_SHA")
 
         if (errors.isNotEmpty()) {
@@ -585,6 +588,7 @@ class DefaultEnvConfigLoader(
                     replayPageLimit = sseReplayPageLimit,
                 ),
             featureFlags = resolvedFlags.toMap(),
+            backendBootstrapSecret = backendBootstrapSecret,
             versionInfo =
                 VersionInfo(
                     serviceVersion = serviceVersion,
@@ -597,8 +601,6 @@ class DefaultEnvConfigLoader(
 
     private companion object {
         val logger = LoggerFactory.getLogger(DefaultEnvConfigLoader::class.java)
-        const val DEFAULT_SERVICE_VERSION = "0.6.5"
-        const val DEFAULT_CORE_VERSION = "0.6.1"
         val VALID_LOG_LEVELS = setOf("TRACE", "DEBUG", "INFO", "WARN", "ERROR")
     }
 }

@@ -432,10 +432,11 @@ data class AppConfig(
     val pagination: PaginationLimitsConfig = PaginationLimitsConfig(),
     val sse: SseConfig = SseConfig(),
     val featureFlags: Map<String, Boolean> = emptyMap(),
+    val backendBootstrapSecret: String? = null,
     val versionInfo: VersionInfo =
         VersionInfo(
-            serviceVersion = "0.6.5",
-            coreVersion = "0.6.1",
+            serviceVersion = VersionInfo.DEFAULT_SERVICE_VERSION,
+            coreVersion = VersionInfo.DEFAULT_CORE_VERSION,
             environment = environment,
         ),
 ) {

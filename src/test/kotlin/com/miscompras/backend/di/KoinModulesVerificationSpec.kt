@@ -40,6 +40,9 @@ import com.miscompras.backend.contracts.validation.ZeroKnowledgeGuard
 import com.miscompras.backend.errors.ErrorHandlerChainFactory
 import com.miscompras.backend.errors.ErrorHandlingContext
 import com.miscompras.backend.errors.ErrorHandlingOutcome
+import com.miscompras.backend.flags.EnvEnvironmentKeyMapper
+import com.miscompras.backend.flags.FlagQualifiers
+import com.miscompras.backend.flags.ScopedFlagManagerFactory
 import com.miscompras.backend.infrastructure.redis.InMemoryCacheStore
 import com.miscompras.backend.infrastructure.redis.InMemoryIdempotencyStore
 import com.miscompras.backend.infrastructure.redis.InMemoryRateLimitStore
@@ -54,10 +57,15 @@ import com.miscompras.core.contracts.domain.EnvelopeValidator
 import com.miscompras.core.contracts.domain.LifecyclePolicyValidator
 import com.miscompras.core.contracts.domain.OfflineReconciler
 import com.miscompras.core.contracts.domain.RoomStateMachine
+import com.miscompras.core.contracts.flags.FeatureFlagEvaluator
+import com.miscompras.core.contracts.flags.FlagContextValidator
+import com.miscompras.core.contracts.flags.FlagProviderLink
+import com.miscompras.core.contracts.flags.ScopedFlagManager
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import org.koin.core.qualifier.named
 import org.koin.dsl.koinApplication
 
 class KoinModulesVerificationSpec :
@@ -97,6 +105,13 @@ class KoinModulesVerificationSpec :
 
                 koin.get<ClockProvider>()
                 koin.get<IdGenerator>()
+                koin.get<EnvEnvironmentKeyMapper>()
+                koin.get<FlagProviderLink>()
+                koin.get<FlagContextValidator>()
+                koin.get<FeatureFlagEvaluator>()
+                koin.get<ScopedFlagManagerFactory>()
+                koin.get<ScopedFlagManager>(named(FlagQualifiers.BOOTSTRAP_SCOPED_FLAGS))
+                koin.get<ScopedFlagManager>(named(FlagQualifiers.BACKEND_SCOPED_FLAGS))
                 koin.get<FeatureFlagProvider>()
                 koin.get<ZeroKnowledgeGuard>()
                 koin.get<LifecyclePolicyValidator>()

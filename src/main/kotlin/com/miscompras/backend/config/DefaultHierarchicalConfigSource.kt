@@ -38,7 +38,7 @@ class DefaultHierarchicalConfigSource(
             .forEach { (key, value) ->
                 val trimmed = value.trim()
                 if (trimmed.isNotEmpty()) {
-                    val normalizedKey = key.removePrefix(envPrefix).lowercase()
+                    val normalizedKey = key.substring(envPrefix.length).lowercase()
                     merged[normalizedKey] = trimmed
                 }
             }

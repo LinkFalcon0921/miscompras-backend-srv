@@ -6,6 +6,24 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-26
+
+### Added
+- **Adopción de `com.miscompras.core:0.7.0` y proveedor interno `EnvBootstrapFlagProviderLink` (`flags/`):**
+  - Actualizada dependencia `miscompras-core = "0.7.0"` en `gradle/libs.versions.toml` y soporte opcional `-PuseMavenLocalCore=true` en `build-logic` (`MiscomprasCoreRepositoriesPlugin`) para resolución local temporal mientras se publica `0.7.0` en GitHub Packages (en ramas protegidas/CI se debe resolver desde GitHub Packages sin `-PuseMavenLocalCore=true`).
+  - Nuevo paquete desacoplado `flags/` sin SDKs externos:
+    - `EnvEnvironmentKeyMapper` / `DefaultEnvEnvironmentKeyMapper` configurable vía `ConfigSource` (`FLAGS_ENV_ALIAS_*`, `FLAGS_ENV_KEY_*`) manteniendo `FlagEnvironment` acotado a `DEV`, `STAGING`, `PROD` (con fallback `DEV` para pruebas/QA).
+    - `EnvBootstrapFlagProviderLink : FlagProviderLink` (`sourceName = "env-bootstrap"`) unificando `BackendFeatureFlag` + prefijos intencionales por acción (`IS_`, `LIST_`, `BODY_`, `SYSTEM_COUNT_`, `TEXT_`, `MODE_`) con exclusión explícita de secretos, URLs de conexión y `EncryptedEnvelope`, manejo descriptivo no bloqueante ante mismatch de `environment`, `revision` determinista SHA-256 y reporte per-flag `FlagEntry.Failed` (`FLAG_TYPE_MISMATCH`) para valores malformados.
+    - `ScopedFlagManagerFactory` y bindings Koin (`FlagQualifiers.BOOTSTRAP_SCOPED_FLAGS`, `FlagQualifiers.BACKEND_SCOPED_FLAGS`, `FlagQualifiers.FLAG_ACCESS_ERROR_LINK`) enlazando `:shared-domain` exclusivamente en `di/SharedCoreModule.kt`.
+  - Integración aditiva de `flagSnapshot` en `GET /v1/bootstrap/config` (`BootstrapConfigDto`), preservando intacto `FeatureFlagsConfig` (`0.6.x`), filtrando por `FlagPlatform` (`MOBILE` por defecto; `BACKEND` protegido mediante `X-Backend-Bootstrap-Secret` verificado en tiempo constante contra `BOOTSTRAP_BACKEND_SECRET`).
+  - Nuevo adaptador `FlagAccessErrorHandler` en `errors/` integrado en `DefaultErrorHandlerChainFactory` / `StatusPages` delegando en `DefaultFlagAccessErrorHandlerLink` para proyectar `FlagAccessException` a `StandardErrorResponse` (`snake_case`, con `Retry-After`): `Unauthorized` → `401`, `Ineligible` → `403`, `Offline` → `503`, `Timeout` → `504`, `ProviderUnavailable` → `503`.
+  - Nueva suite Kotest `EnvBootstrapFlagsSpec` y actualización de `KoinModulesVerificationSpec`.
+
+### Changed
+- Centralizadas las constantes `VersionInfo.DEFAULT_SERVICE_VERSION` (`0.7.1`) y `VersionInfo.DEFAULT_CORE_VERSION` (`0.7.0`) eliminando el drift previo (`0.6.5` / `0.6.1`) en `AppConfig` y `DefaultEnvConfigLoader`.
+- Corregida la normalización case-insensitive de prefijos de entorno en `DefaultHierarchicalConfigSource.getAllWithPrefix`.
+- Actualizado `docs/ROADMAP_AND_VERSIONING.md` registrando `0.7.0` (adopción core) y `0.7.1` (`EnvBootstrapFlagProviderLink`).
+
 ## [0.6.7] - 2026-12-26
 
 ### Added

@@ -19,6 +19,7 @@ import com.miscompras.backend.contracts.security.DistributedRateLimitStore
 import com.miscompras.backend.di.configureKoin
 import com.miscompras.backend.errors.ErrorHandlingContext
 import com.miscompras.backend.errors.ErrorHandlingOutcome
+import com.miscompras.backend.flags.EnvEnvironmentKeyMapper
 import com.miscompras.backend.infrastructure.redis.ValkeyClientProvider
 import com.miscompras.backend.infrastructure.security.JwtVerifierProvider
 import com.miscompras.backend.plugins.configureHttpSecurity
@@ -40,6 +41,7 @@ import com.miscompras.backend.routes.settlementRoutes
 import com.miscompras.backend.routes.systemRoutes
 import com.miscompras.backend.routes.timelineRoutes
 import com.miscompras.core.contracts.ErrorHandlerChainLink
+import com.miscompras.core.contracts.flags.FeatureFlagEvaluator
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationStopped
 import io.ktor.server.cio.CIO
@@ -69,6 +71,8 @@ fun Application.module(
 
     val config: AppConfig by inject()
     val featureFlagProvider: FeatureFlagProvider by inject()
+    val featureFlagEvaluator: FeatureFlagEvaluator by inject()
+    val environmentKeyMapper: EnvEnvironmentKeyMapper by inject()
     val databaseLifecycle: DatabaseLifecycle by inject()
     val cacheStore: CacheStore by inject()
     val roomEventBroadcaster: RoomEventBroadcaster by inject()
@@ -151,6 +155,8 @@ fun Application.module(
         bootstrapRoutes(
             appConfig = config,
             featureFlagProvider = featureFlagProvider,
+            featureFlagEvaluator = featureFlagEvaluator,
+            environmentKeyMapper = environmentKeyMapper,
         )
         roomRoutes(
             roomService = roomService,
