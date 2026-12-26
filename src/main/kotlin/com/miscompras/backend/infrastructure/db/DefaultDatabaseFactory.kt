@@ -67,13 +67,18 @@ class DefaultDatabaseFactory(
                         username = config.user
                         password = config.password
                         driverClassName = "org.postgresql.Driver"
-                        maximumPoolSize = 1
+                        // Flyway on PostgreSQL requires >= 2 connections (pg_advisory_lock + migration execution).
+                        maximumPoolSize = 2
+                        minimumIdle = 1
                         isAutoCommit = true
                         poolName = "miscompras-flyway-pool"
                         validate()
                     }
-                HikariDataSource(flywayConfig).use { flywayDs ->
+                val flywayDs = HikariDataSource(flywayConfig)
+                try {
                     DefaultFlywayMigrationRunner(flywayDs).migrate(engine)
+                } finally {
+                    flywayDs.close()
                 }
             }
 
