@@ -6,6 +6,14 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.6.6] - 2026-12-25
+
+### Added
+- **Auditoría de paridad, brechas SQL y riesgo Turso/SQLite (`b572b43`):**
+  - Creado [`docs/adr/ADR-0.6.6-turso-sqlite-parity-assessment.md`](docs/adr/ADR-0.6.6-turso-sqlite-parity-assessment.md) auditando migraciones Flyway (`V1`/`V2`), `DefaultTursoDatabaseProvider`, `DefaultDatabaseFactory`, `SqlExceptionMapper`, `SqlPersistenceErrorHandler` y los 6 repositorios Exposed.
+  - **Decisión recomendada (Opción B):** operar PostgreSQL-only (PostgreSQL 17 / Supabase Pooler `:5432`/`:6543`) en Staging y Producción, mantener `TURSO_LIBSQL` acotado a SQLite local (`jdbc:sqlite:`) para dev/tests rápidos y pausar Turso remoto (`libsql://`) bajo compuerta Go/No-Go hasta `0.7.x`.
+  - Actualizado `docs/ROADMAP_AND_VERSIONING.md` con el cierre de `0.6.6` y dejando `0.6.7` listo para el hardening de `installDist` y Docker Hub público (sin modificar código `.kt`, Gradle, Docker ni migraciones SQL).
+
 ## [0.6.5] - 2026-12-25
 
 ### Added
