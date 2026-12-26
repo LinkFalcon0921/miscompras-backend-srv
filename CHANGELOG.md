@@ -6,6 +6,18 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.7.7] - 2026-12-26
+
+### Changed
+- **Cierre SOLID `M6`, `M7`, `M8` y límite de `600` líneas por archivo (`GEMINI.md §1.5`):**
+  - **`M6` (Seguridad ISP/LSP):** segregado `TokenService` en `TokenIssuer` + `TokenVerifier` (`SecurityContracts.kt`), reemplazado `UnsupportedJwksTokenService` por `DefaultJwksTokenVerifier : TokenVerifier` (eliminando `UnsupportedOperationException`), movido `JwtPrincipalExtractor` desde `plugins/` a `infrastructure/security/` y unificado `ClockProviderAdapter`.
+  - **`M8` (Errors, Health, RateLimiting, Security):** movido `isClientDisconnect()` desde `RoomSseRoutes.kt` a `errors/ClientDisconnectSupport.kt`; conectado `HealthCheckPort` en `HealthRoutes.kt` (`/health/ready` reporta `cache = "disabled"` con `200 UP` cuando `REDIS_ENABLED=false` y verifica Valkey cuando `REDIS_ENABLED=true`); convertido `RateLimitProfile` en `enum class` (OCP); migrado el `challenge` `401` de `Security.kt` a `StandardErrorResponse` (`snake_case`).
+  - **`M7` (Fail-Fast unificado y descomposición de `DefaultEnvConfigLoader`):** parser booleano estricto único `ConfigParsingContext.parseStrictBoolean` (`true`, `false`, `on`, `off`; cualquier otro valor como `tru`/`yes`/`2` acumula error en `ConfigValidationException`); fábrica sin excepciones `VersionInfoFactory` integrada al acumulador fail-fast; `DefaultEnvConfigLoader` descompuesto en loaders cohesivos por sección (`DatabaseConfigSectionLoader`, `RedisConfigSectionLoader`, `SecurityConfigSectionLoader`, `RuntimePolicySectionLoader`) todos por debajo de 600 líneas.
+
+### Added
+- Tareas Gradle multiplataforma `testSqliteLocal` y `testDockerEnvMatrix` (`build.gradle.kts`), suites `EnvConfigMatrixSpec` (incluyendo verificación automática de `≤ 600` líneas por archivo) y `DockerEnvMatrixIntegrationSpec` (4 perfiles: `sqlite-local`, `postgres-valkey-env`, `postgres-valkey-unleash-prod`, `invalid-fail-fast`).
+- Documentación operativa en `docs/TESTING_AND_ENV_MATRIX.md`.
+
 ## [0.7.6] - 2026-12-26
 
 ### Changed

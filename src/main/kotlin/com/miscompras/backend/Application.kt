@@ -12,6 +12,7 @@ import com.miscompras.backend.contracts.domain.RoomService
 import com.miscompras.backend.contracts.domain.RoomSnapshotService
 import com.miscompras.backend.contracts.domain.SettlementService
 import com.miscompras.backend.contracts.domain.TimelineService
+import com.miscompras.backend.contracts.health.HealthCheckPort
 import com.miscompras.backend.contracts.persistence.DatabaseLifecycle
 import com.miscompras.backend.contracts.realtime.RoomEventBroadcaster
 import com.miscompras.backend.contracts.realtime.RoomRealtimeService
@@ -63,7 +64,11 @@ import org.koin.ktor.ext.inject
 import org.slf4j.LoggerFactory
 
 fun main() {
-    val config = DefaultEnvConfigLoader().load()
+    val config =
+        DefaultEnvConfigLoader(
+            com.miscompras.backend.config
+                .DefaultHierarchicalConfigSource(),
+        ).load()
     embeddedServer(
         factory = CIO,
         port = config.port,
@@ -85,6 +90,7 @@ fun Application.module(
     val environmentKeyMapper: FlagEnvironmentKeyMapper by inject()
     val backendSecretVerifier: BackendBootstrapSecretVerifier by inject()
     val databaseLifecycle: DatabaseLifecycle by inject()
+    val healthCheckPort: HealthCheckPort by inject()
     val cacheStore: CacheStore by inject()
     val roomEventBroadcaster: RoomEventBroadcaster by inject()
     val roomRealtimeService: RoomRealtimeService by inject()
@@ -215,8 +221,8 @@ fun Application.module(
 
     routing {
         healthRoutes(
-            databaseLifecycle = databaseLifecycle,
-            cacheStore = cacheStore,
+            healthCheckPort = healthCheckPort,
+            redisEnabled = config.redis.enabled,
         )
         bootstrapRoutes(
             appConfig = config,

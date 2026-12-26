@@ -128,6 +128,36 @@ val integrationTest =
         useJUnitPlatform()
     }
 
+val testSqliteLocal =
+    tasks.register<Test>("testSqliteLocal") {
+        description = "Runs fast local SQLite verification suite without Docker, Turso, or Supabase."
+        group = LifecycleBasePlugin.VERIFICATION_GROUP
+        testClassesDirs = sourceSets["test"].output.classesDirs
+        classpath = sourceSets["test"].runtimeClasspath
+        useJUnitPlatform()
+        filter {
+            includeTestsMatching("com.miscompras.backend.config.EnvConfigMatrixSpec")
+            includeTestsMatching("com.miscompras.backend.config.LogbackConfigurationSpec")
+            includeTestsMatching("com.miscompras.backend.routes.RoomSnapshotRoutesSpec")
+            includeTestsMatching("com.miscompras.backend.routes.RoomSseRoutesSpec")
+            includeTestsMatching("com.miscompras.backend.flags.EnvBootstrapFlagsSpec")
+            includeTestsMatching("com.miscompras.backend.concurrency.AsyncHardeningAndSolidSpec")
+        }
+    }
+
+val testDockerEnvMatrix =
+    tasks.register<Test>("testDockerEnvMatrix") {
+        description = "Runs Docker/Testcontainers 4-profile environment matrix verification."
+        group = LifecycleBasePlugin.VERIFICATION_GROUP
+        testClassesDirs = sourceSets["integrationTest"].output.classesDirs
+        classpath = sourceSets["integrationTest"].runtimeClasspath
+        shouldRunAfter(tasks.test)
+        useJUnitPlatform()
+        filter {
+            includeTestsMatching("com.miscompras.backend.integration.DockerEnvMatrixIntegrationSpec")
+        }
+    }
+
 ktlint {
     android.set(false)
     outputToConsole.set(true)

@@ -63,15 +63,27 @@ sealed interface TokenVerificationResult {
 }
 
 /**
- * Port for issuing and verifying authentication tokens without leaking JWT/crypto library types.
+ * Segregated port for issuing authentication tokens (used in HMAC mode).
  */
-interface TokenService {
-    val realm: String
-
+interface TokenIssuer {
     fun generateToken(
         userId: String,
         expiresInSeconds: Long? = null,
     ): String
+}
+
+/**
+ * Segregated port for verifying authentication tokens without leaking JWT/crypto library types.
+ */
+interface TokenVerifier {
+    val realm: String
 
     fun verifyToken(token: String): TokenVerificationResult
 }
+
+/**
+ * Combined port for issuing and verifying authentication tokens (HMAC mode).
+ */
+interface TokenService :
+    TokenIssuer,
+    TokenVerifier

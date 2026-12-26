@@ -12,10 +12,7 @@ import com.miscompras.backend.contracts.config.JwtMode
 import com.miscompras.backend.contracts.security.AuthenticatedPrincipalPayload
 import com.miscompras.backend.contracts.security.TokenService
 import com.miscompras.backend.contracts.security.TokenVerificationResult
-import java.time.Clock
 import java.time.Instant
-import java.time.ZoneId
-import java.time.ZoneOffset
 
 /**
  * Alias preserving ergonomic references while satisfying GEMINI.md `Default<Name>` DIP convention.
@@ -132,16 +129,6 @@ class DefaultJwtTokenService(
     }
 
     override fun verifier(): JWTVerifier = jwtVerifier
-
-    private class ClockProviderAdapter(
-        private val provider: ClockProvider,
-    ) : Clock() {
-        override fun getZone(): ZoneId = ZoneOffset.UTC
-
-        override fun withZone(zone: ZoneId): Clock = this
-
-        override fun instant(): Instant = Instant.ofEpochMilli(provider.nowEpochMillis())
-    }
 
     companion object {
         const val CLAIM_TOKEN_TYPE: String = AuthenticatedPrincipalPayload.CLAIM_TOKEN_TYPE

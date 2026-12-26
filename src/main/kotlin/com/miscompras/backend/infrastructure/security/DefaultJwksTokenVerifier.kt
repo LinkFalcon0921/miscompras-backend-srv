@@ -3,30 +3,21 @@ package com.miscompras.backend.infrastructure.security
 import com.auth0.jwt.exceptions.JWTVerificationException
 import com.auth0.jwt.exceptions.TokenExpiredException
 import com.miscompras.backend.contracts.config.JwtConfig
-import com.miscompras.backend.contracts.security.TokenService
 import com.miscompras.backend.contracts.security.TokenVerificationResult
-import com.miscompras.backend.plugins.extractJwksPrincipalPayload
+import com.miscompras.backend.contracts.security.TokenVerifier
 
 /**
- * [TokenService] implementation registered in Koin when `JWT_MODE=jwks`.
+ * [TokenVerifier] implementation registered in Koin when `JWT_MODE=jwks`.
  *
- * Delegates verification to [DefaultJwksJwtVerifierProvider] and explicitly rejects token issuance
- * because access tokens are minted exclusively by the external OIDC IdP (Rauthy).
+ * Delegates verification to [DefaultJwksJwtVerifierProvider]; token issuance is intentionally
+ * omitted from this contract (ISP/LSP) because access tokens are minted exclusively by Rauthy OIDC.
  */
-class UnsupportedJwksTokenService(
+class DefaultJwksTokenVerifier(
     private val config: JwtConfig,
     private val verifierProvider: JwtVerifierProvider,
-) : TokenService {
+) : TokenVerifier {
     override val realm: String
         get() = config.realm
-
-    override fun generateToken(
-        userId: String,
-        expiresInSeconds: Long?,
-    ): String =
-        throw UnsupportedOperationException(
-            "Token issuance is not supported in JWKS mode; tokens must be issued by Rauthy OIDC.",
-        )
 
     override fun verifyToken(token: String): TokenVerificationResult {
         if (token.isBlank()) {
