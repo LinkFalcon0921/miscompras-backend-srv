@@ -416,6 +416,82 @@ data class SecurityConfig(
 )
 
 /**
+ * Runtime feature flag provider selection for the BFF Chain of Responsibility.
+ */
+enum class FlagProviderMode(
+    val value: String,
+) {
+    /** Uses only the deterministic local [EnvBootstrapFlagProviderLink] without outbound network calls. */
+    ENV_ONLY("env"),
+
+    /** Enables remote Unleash HTTP provider -> CacheStore -> EnvBootstrap fallback chain. */
+    UNLEASH("unleash"),
+    ;
+
+    companion object {
+        fun fromString(raw: String): FlagProviderMode =
+            when (raw.trim().lowercase()) {
+                "env", "env_only", "env-bootstrap", "bootstrap" -> ENV_ONLY
+                "unleash" -> UNLEASH
+                else ->
+                    throw IllegalArgumentException(
+                        "Invalid FLAGS_PROVIDER_MODE='$raw'. Expected one of: env, unleash.",
+                    )
+            }
+    }
+}
+
+/**
+ * Server-only fail-fast configuration for the runtime feature flag provider chain, snapshot cache,
+ * and rotatable backend bootstrap secrets. Never exported to `miscompras-shared-core` or clients.
+ */
+data class FeatureFlagRuntimeConfig(
+    val providerMode: FlagProviderMode = FlagProviderMode.ENV_ONLY,
+    val remoteApiUrl: String? = null,
+    val remoteApiToken: String? = null,
+    val remoteAppName: String = DEFAULT_APP_NAME,
+    val remoteConnectTimeoutMs: Long = DEFAULT_CONNECT_TIMEOUT_MS,
+    val remoteRequestTimeoutMs: Long = DEFAULT_REQUEST_TIMEOUT_MS,
+    val cacheEnabled: Boolean = true,
+    val cacheTtlSeconds: Long = DEFAULT_CACHE_TTL_SECONDS,
+    val backendBootstrapSecrets: List<String> = emptyList(),
+) {
+    init {
+        if (providerMode == FlagProviderMode.UNLEASH) {
+            require(!remoteApiUrl.isNullOrBlank()) {
+                "FeatureFlagRuntimeConfig.remoteApiUrl must not be blank when providerMode=UNLEASH."
+            }
+            require(remoteApiUrl.startsWith("https://") || remoteApiUrl.startsWith("http://")) {
+                "FeatureFlagRuntimeConfig.remoteApiUrl must start with 'https://' or 'http://'."
+            }
+            require(!remoteApiToken.isNullOrBlank()) {
+                "FeatureFlagRuntimeConfig.remoteApiToken must not be blank when providerMode=UNLEASH."
+            }
+        }
+        require(remoteAppName.isNotBlank()) { "FeatureFlagRuntimeConfig.remoteAppName must not be blank." }
+        require(remoteConnectTimeoutMs > 0L) {
+            "FeatureFlagRuntimeConfig.remoteConnectTimeoutMs must be > 0, got $remoteConnectTimeoutMs."
+        }
+        require(remoteRequestTimeoutMs > 0L) {
+            "FeatureFlagRuntimeConfig.remoteRequestTimeoutMs must be > 0, got $remoteRequestTimeoutMs."
+        }
+        require(cacheTtlSeconds > 0L) {
+            "FeatureFlagRuntimeConfig.cacheTtlSeconds must be > 0, got $cacheTtlSeconds."
+        }
+        require(backendBootstrapSecrets.all { it.isNotBlank() }) {
+            "FeatureFlagRuntimeConfig.backendBootstrapSecrets must not contain blank entries."
+        }
+    }
+
+    companion object {
+        const val DEFAULT_APP_NAME: String = VersionInfo.DEFAULT_SERVICE_NAME
+        const val DEFAULT_CONNECT_TIMEOUT_MS: Long = 2_000L
+        const val DEFAULT_REQUEST_TIMEOUT_MS: Long = 3_000L
+        const val DEFAULT_CACHE_TTL_SECONDS: Long = 30L
+    }
+}
+
+/**
  * Immutable root configuration aggregate validated fail-fast before server startup.
  */
 data class AppConfig(
@@ -432,13 +508,23 @@ data class AppConfig(
     val pagination: PaginationLimitsConfig = PaginationLimitsConfig(),
     val sse: SseConfig = SseConfig(),
     val featureFlags: Map<String, Boolean> = emptyMap(),
+    val backendBootstrapSecret: String? = null,
+    val featureFlagRuntime: FeatureFlagRuntimeConfig = FeatureFlagRuntimeConfig(),
     val versionInfo: VersionInfo =
         VersionInfo(
-            serviceVersion = "0.6.5",
-            coreVersion = "0.6.1",
+            serviceVersion = VersionInfo.DEFAULT_SERVICE_VERSION,
+            coreVersion = VersionInfo.DEFAULT_CORE_VERSION,
             environment = environment,
         ),
 ) {
+    /** All active non-blank secrets accepted for `platform=BACKEND` bootstrap requests (rotation-ready). */
+    val effectiveBackendBootstrapSecrets: List<String>
+        get() =
+            buildList {
+                addAll(featureFlagRuntime.backendBootstrapSecrets)
+                backendBootstrapSecret?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
+            }.distinct()
+
     init {
         require(port in 1..65535) { "AppConfig.port must be in 1..65535, got $port." }
         require(logLevel.isNotBlank()) { "AppConfig.logLevel must not be blank." }

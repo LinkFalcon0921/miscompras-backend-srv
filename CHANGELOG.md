@@ -6,6 +6,54 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-26
+
+### Added
+- **Endpoint consistente `GET /v1/rooms/{roomId}/snapshot` sobre `com.miscompras.core:0.8.0`:**
+  - Actualizada dependencia `miscompras-core = "0.8.0"` en `gradle/libs.versions.toml` y versión del servicio a `0.7.3` (`gradle.properties` y `VersionInfo`).
+  - Nuevo puerto `RoomSnapshotService` + `RoomSnapshotResult` en `:contracts` (`DomainServices.kt`) e implementación `DefaultRoomSnapshotService` registrada en `di/DomainModule.kt`, ejecutando una **única transacción de lectura consistente** (`TransactionMode.ReadOnlyReplica` + `TransactionIsolation.REPEATABLE_READ`) sobre `RoomRepository`, `MemberRepository`, `CardRepository` y `SettlementRepository` sin migraciones SQL ni columnas en claro.
+  - Nuevo archivo de rutas `RoomSnapshotRoutes.kt` exponiendo `GET /v1/rooms/{roomId}/snapshot` (`ApiRoutes.ROOM_SNAPSHOT`, `AUTH_JWT`, `API_AUTHENTICATED`, `?includeDeleted=false` por defecto) reutilizando `DomainDtoMappers.kt` (`RoomSnapshotResult.toResponse()` → `GetRoomSnapshotResponse` con `room`, `members`, `cards`, `settlements`, `snapshot_sequence >= room.current_sequence` y `server_time_epoch_ms`).
+  - Nuevas suites Kotest `RoomSnapshotRoutesSpec` (unitaria + HTTP `testApplication` en SQLite) y `RoomSnapshotPostgresIntegrationSpec` (Testcontainers PostgreSQL `REPEATABLE_READ`), más cobertura en `Ring0ContractsSpec` y `KoinModulesVerificationSpec`.
+
+### Changed
+- Actualizado `docs/ROADMAP_AND_VERSIONING.md` registrando `0.7.3` (`GET /v1/rooms/{roomId}/snapshot`) y difiriendo `POST /reconcile` a `0.7.4` por YAGNI.
+
+## [0.7.2] - 2026-12-26
+
+### Added
+- **Adopción de `com.miscompras.core:0.7.1` y cadena CoR Runtime de Feature Flags (`Unleash` → `CacheStore` → `EnvBootstrap`):**
+  - Actualizada dependencia `miscompras-core = "0.7.1"` en `gradle/libs.versions.toml` y versión del servicio a `0.7.2` (`gradle.properties` y `VersionInfo`).
+  - Nueva configuración fail-fast `FlagProviderMode` (`ENV_ONLY`, `UNLEASH`) y `FeatureFlagRuntimeConfig` en `:contracts` (`ConfigContracts.kt` + `DefaultEnvConfigLoader.kt`) con variables `FLAGS_PROVIDER_MODE`, `FLAGS_REMOTE_API_URL`, `FLAGS_REMOTE_API_TOKEN`, `FLAGS_REMOTE_APP_NAME`, `FLAGS_REMOTE_CONNECT_TIMEOUT_MS`, `FLAGS_REMOTE_REQUEST_TIMEOUT_MS`, `FLAGS_CACHE_ENABLED`, `FLAGS_CACHE_TTL_SECONDS` y `BOOTSTRAP_BACKEND_SECRETS`.
+  - Nuevo cliente HTTP cero-SDK `RemoteFlagClient` / `DefaultUnleashHttpFlagClient` y eslabón `UnleashFlagProviderLink` (`flags/remote/`) compatibles con Unleash Frontend/Edge (`/api/frontend`) y Client API (`/api/client/features`), aplicando `PUBLIC_BOOTSTRAP_ALLOWLIST`, filtro anti-secretos y traducción tipada a `FlagAccessException`.
+  - Nuevo `CachedFlagProviderLink` (`flags/cache/`) respaldado por `CacheStore` (Valkey/InMemory) para degradación resiliente cuando el proveedor remoto sufre `Offline` o `Timeout`, manteniendo `EnvBootstrapFlagProviderLink` como fallback determinista final.
+  - Nuevo `BackendBootstrapSecretVerifier` / `DefaultBackendBootstrapSecretVerifier` (`flags/security/`) con verificación multi-token en tiempo constante para rotación sin downtime de `X-Backend-Bootstrap-Secret` (`BOOTSTRAP_BACKEND_SECRETS` + retrocompatibilidad con `BOOTSTRAP_BACKEND_SECRET`).
+  - Ampliadas suites `Ring0ContractsSpec`, `KoinModulesVerificationSpec` y `EnvBootstrapFlagsSpec`.
+
+### Changed
+- **Deduplicación *Shared-Core First* (`core:0.7.1`):** eliminados `EnvEnvironmentKeyMapper.kt` y `ScopedFlagManagerFactory.kt` locales; `SharedCoreModule.kt`, `ConfigModule.kt`, `EnvBootstrapFlagProviderLink` y `BootstrapRoutes.kt` consumen directamente `FlagEnvironmentKeyMapper`, `ScopedFlagManagerFactory`, `FlagValueParser`, `FlagPlatform.fromWireOrNull`, `ApiHeaders.FLAG_PLATFORM`, `ApiHeaders.BACKEND_BOOTSTRAP_SECRET` y `ApiQueryParams.PLATFORM` de `com.miscompras.core:0.7.1`.
+- Actualizado `docs/ROADMAP_AND_VERSIONING.md` registrando la subfase `4.1.2` (`0.7.2`).
+
+## [0.7.1] - 2026-12-26
+
+### Added
+- **Adopción de `com.miscompras.core:0.7.0` y proveedor interno `EnvBootstrapFlagProviderLink` (`flags/`):**
+  - Actualizada dependencia `miscompras-core = "0.7.0"` en `gradle/libs.versions.toml` y soporte opcional `-PuseMavenLocalCore=true` en `build-logic` (`MiscomprasCoreRepositoriesPlugin`) para resolución local temporal mientras se publica `0.7.0` en GitHub Packages (en ramas protegidas/CI se debe resolver desde GitHub Packages sin `-PuseMavenLocalCore=true`).
+  - Nuevo paquete desacoplado `flags/` sin SDKs externos:
+    - `EnvEnvironmentKeyMapper` / `DefaultEnvEnvironmentKeyMapper` configurable vía `ConfigSource` (`FLAGS_ENV_ALIAS_*`, `FLAGS_ENV_KEY_*`) manteniendo `FlagEnvironment` acotado a `DEV`, `STAGING`, `PROD` (con fallback `DEV` para pruebas/QA).
+    - `EnvBootstrapFlagProviderLink : FlagProviderLink` (`sourceName = "env-bootstrap"`) alimentado desde `ConfigSource` + `BackendFeatureFlag` usando **claves planas exactas** (`wireKey`, ej. `sse_realtime_enabled`, sin forzar prefijos de acción ni `$scope.`), allowlist pública explícita para `FlagPlatform.MOBILE`, exclusión estricta de secretos/URLs de conexión/`EncryptedEnvelope`, manejo descriptivo no bloqueante ante mismatch de `environment`, `revision` determinista SHA-256 y reporte parcial per-flag `FlagEntry.Failed` (`FLAG_TYPE_MISMATCH`) sin tumbar el snapshot con `403`.
+    - `ScopedFlagManagerFactory` y bindings Koin (`FlagQualifiers.BOOTSTRAP_SCOPED_FLAGS`, `FlagQualifiers.BACKEND_SCOPED_FLAGS`, `FlagQualifiers.FLAG_ACCESS_ERROR_LINK`) enlazando `:shared-domain` exclusivamente en `di/SharedCoreModule.kt`.
+  - Integración aditiva de `flagSnapshot` en `GET /v1/bootstrap/config` (`BootstrapConfigDto`), manteniendo operativos los campos `@Deprecated` (`FeatureFlagsConfig`) para compatibilidad `0.6.x`/`0.7.x`, filtrando por `FlagPlatform.MOBILE` + allowlist pública (y resguardo `X-Backend-Bootstrap-Secret` para `platform=BACKEND`).
+  - Nuevo adaptador `FlagAccessErrorHandler` en `errors/` integrado en `DefaultErrorHandlerChainFactory` / `StatusPages` delegando en `DefaultFlagAccessErrorHandlerLink` para proyectar `FlagAccessException` a `StandardErrorResponse` (`snake_case`, con `Retry-After`): `Unauthorized` → `401`, `Ineligible` → `403`, `Offline` → `503`, `Timeout` → `504`, `ProviderUnavailable` → `503`.
+  - Nueva suite Kotest `EnvBootstrapFlagsSpec` y actualización de `KoinModulesVerificationSpec`.
+
+### Deprecated
+- Marcado `DefaultFeatureFlagProvider` como `@Deprecated` (junto con `FeatureFlagsConfig` de `core:0.7.0`), apuntando a `FeatureFlagEvaluator` / `ScopedFlagManager` respaldados por `EnvBootstrapFlagProviderLink`. Su retiro queda programado para `0.8.x` / `0.9.x` cuando Mobile y BFF consuman exclusivamente `FlagSnapshot`.
+
+### Changed
+- Centralizadas las constantes `VersionInfo.DEFAULT_SERVICE_VERSION` (`0.7.1`) y `VersionInfo.DEFAULT_CORE_VERSION` (`0.7.0`) eliminando el drift previo (`0.6.5` / `0.6.1`) en `AppConfig` y `DefaultEnvConfigLoader`.
+- Corregida la normalización case-insensitive de prefijos de entorno en `DefaultHierarchicalConfigSource.getAllWithPrefix`.
+- Actualizado `docs/ROADMAP_AND_VERSIONING.md` registrando `0.7.0` (adopción core) y `0.7.1` (`EnvBootstrapFlagProviderLink`).
+
 ## [0.6.7] - 2026-12-26
 
 ### Added
