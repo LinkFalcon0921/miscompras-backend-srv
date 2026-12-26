@@ -21,6 +21,7 @@ import com.miscompras.backend.di.configureKoin
 import com.miscompras.backend.errors.ErrorHandlingContext
 import com.miscompras.backend.errors.ErrorHandlingOutcome
 import com.miscompras.backend.flags.security.BackendBootstrapSecretVerifier
+import com.miscompras.backend.flags.unleash.UnleashSdkClient
 import com.miscompras.backend.infrastructure.redis.ValkeyClientProvider
 import com.miscompras.backend.infrastructure.security.JwtVerifierProvider
 import com.miscompras.backend.plugins.configureHttpSecurity
@@ -93,6 +94,19 @@ fun Application.module(
     val jwtVerifierProvider: JwtVerifierProvider by inject()
     val errorHandlerChain: ErrorHandlerChainLink<ErrorHandlingContext, ErrorHandlingOutcome> by inject()
 
+    val valkeyClientProvider: ValkeyClientProvider? =
+        if (config.redis.enabled) {
+            inject<ValkeyClientProvider>().value
+        } else {
+            null
+        }
+    val unleashSdkClient: UnleashSdkClient? =
+        if (config.featureFlagRuntime.isUnleashActive) {
+            inject<UnleashSdkClient>().value
+        } else {
+            null
+        }
+
     if (initializeInfrastructure) {
         val migrationReport = databaseLifecycle.init()
         logger.info(
@@ -124,12 +138,18 @@ fun Application.module(
         } catch (ex: Exception) {
             logger.debug("Error closing databaseLifecycle: {}", ex.message)
         }
-        if (config.redis.enabled) {
+        if (valkeyClientProvider != null) {
             try {
-                val valkeyClientProvider: ValkeyClientProvider by inject()
                 valkeyClientProvider.close()
             } catch (ex: Exception) {
                 logger.debug("Error closing ValkeyClientProvider: {}", ex.message)
+            }
+        }
+        if (unleashSdkClient != null) {
+            try {
+                unleashSdkClient.shutdown()
+            } catch (ex: Exception) {
+                logger.debug("Error shutting down UnleashSdkClient: {}", ex.message)
             }
         }
     }
@@ -145,7 +165,7 @@ fun Application.module(
     configureRateLimiting(
         rateLimitConfig = config.rateLimit,
         rateLimitStore = distributedRateLimitStore,
-        enabled = featureFlagProvider.isEnabled(BackendFeatureFlag.RATE_LIMITING_ENABLED),
+        isEnabled = { featureFlagProvider.isEnabled(BackendFeatureFlag.RATE_LIMITING_ENABLED) },
     )
     configureSecurity(jwtVerifierProvider)
     configureSse()
@@ -194,7 +214,10 @@ fun Application.module(
             idempotencyCoordinator = idempotencyCoordinator,
             maxBodyBytes = maxBodyBytes,
         )
-        roomSseRoutes(roomRealtimeService = roomRealtimeService)
+        roomSseRoutes(
+            roomRealtimeService = roomRealtimeService,
+            isRealtimeEnabled = { featureFlagProvider.isEnabled(BackendFeatureFlag.SSE_REALTIME_ENABLED) },
+        )
         systemRoutes()
     }
 }

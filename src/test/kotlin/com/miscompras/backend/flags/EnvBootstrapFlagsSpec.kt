@@ -9,7 +9,6 @@ import com.miscompras.backend.contracts.config.ConfigSource
 import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
 import com.miscompras.backend.contracts.config.FeatureFlagRuntimeConfig
-import com.miscompras.backend.contracts.config.FlagProviderMode
 import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.config.RateLimitConfig
 import com.miscompras.backend.contracts.config.RedisConfig
@@ -18,10 +17,9 @@ import com.miscompras.backend.errors.DefaultErrorHandlerChainFactory
 import com.miscompras.backend.errors.ErrorHandlingContext
 import com.miscompras.backend.errors.ErrorHandlingOutcome
 import com.miscompras.backend.flags.cache.CachedFlagProviderLink
-import com.miscompras.backend.flags.remote.DefaultUnleashHttpFlagClient
-import com.miscompras.backend.flags.remote.RemoteFlagClient
 import com.miscompras.backend.flags.remote.UnleashFlagProviderLink
 import com.miscompras.backend.flags.security.DefaultBackendBootstrapSecretVerifier
+import com.miscompras.backend.flags.unleash.UnleashSdkClient
 import com.miscompras.backend.infrastructure.common.DefaultClockProvider
 import com.miscompras.backend.infrastructure.redis.InMemoryCacheStore
 import com.miscompras.backend.module
@@ -44,7 +42,6 @@ import com.miscompras.core.models.FlagEntry
 import com.miscompras.core.models.FlagEnvironment
 import com.miscompras.core.models.FlagEvaluationContext
 import com.miscompras.core.models.FlagPlatform
-import com.miscompras.core.models.FlagSnapshot
 import com.miscompras.core.models.FlagValue
 import com.miscompras.core.models.FlagValueType
 import com.miscompras.core.models.createCoreJson
@@ -268,60 +265,8 @@ class EnvBootstrapFlagsSpec :
             }
         }
 
-        describe("0.7.2 Remote Unleash HTTP parser, CoR Cache/Env fallback chain, and multi-token secret rotation") {
-            it("parses Unleash Frontend/Client payloads enforcing MOBILE allowlist and secret filtering") {
-                val app = koinApplication { modules(allAppModules(baseConfig())) }
-                try {
-                    val parser = app.koin.get<FlagValueParser>()
-                    val client =
-                        DefaultUnleashHttpFlagClient(
-                            config =
-                                FeatureFlagRuntimeConfig(
-                                    providerMode = FlagProviderMode.UNLEASH,
-                                    remoteApiUrl = "https://flags.example.com/api/frontend",
-                                    remoteApiToken = "token-123",
-                                ),
-                            flagValueParser = parser,
-                        )
-
-                    val unleashFrontendJson =
-                        """
-                        {
-                          "toggles": [
-                            {"name": "sse_realtime_enabled", "enabled": true},
-                            {"name": "rate_limiting_enabled", "enabled": true},
-                            {"name": "database_url", "enabled": true},
-                            {
-                              "name": "e2ee_strict_aad_required",
-                              "enabled": true,
-                              "variant": {
-                                "enabled": true,
-                                "payload": {"type": "boolean", "value": "true"}
-                              }
-                            }
-                          ]
-                        }
-                        """.trimIndent()
-
-                    val mobileCtx = FlagEvaluationContext(platform = FlagPlatform.MOBILE, environment = FlagEnvironment.PROD)
-                    val mobileSnap = client.parseUnleashPayload(unleashFrontendJson, mobileCtx)
-                    mobileSnap.source shouldBe "unleash"
-                    mobileSnap.revision.startsWith("unleash-") shouldBe true
-                    mobileSnap.flags shouldContainKey "sse_realtime_enabled"
-                    mobileSnap.flags shouldContainKey "e2ee_strict_aad_required"
-                    mobileSnap.flags shouldNotContainKey "rate_limiting_enabled"
-                    mobileSnap.flags shouldNotContainKey "database_url"
-
-                    val backendCtx = FlagEvaluationContext(platform = FlagPlatform.BACKEND, environment = FlagEnvironment.PROD)
-                    val backendSnap = client.parseUnleashPayload(unleashFrontendJson, backendCtx)
-                    backendSnap.flags shouldContainKey "rate_limiting_enabled"
-                    backendSnap.flags shouldNotContainKey "database_url"
-                } finally {
-                    app.close()
-                }
-            }
-
-            it("executes Unleash -> Cache -> EnvBootstrap fallback on Timeout/Offline and short-circuits Unauthorized") {
+        describe("0.7.4 Unleash SDK provider chain and multi-token secret rotation") {
+            it("executes Unleash -> Cache -> EnvBootstrap fallback on Timeout/Unavailable and short-circuits Unauthorized") {
                 val source = DefaultHierarchicalConfigSource(emptyMap(), { null }, { emptyMap() })
                 val app = koinApplication { modules(allAppModules(baseConfig())) }
                 try {
@@ -330,44 +275,40 @@ class EnvBootstrapFlagsSpec :
                     val envLink = EnvBootstrapFlagProviderLink(baseConfig(), source, mapper, parser)
                     val cacheStore = InMemoryCacheStore(DefaultClockProvider(), maxEntries = 100)
                     val cacheLink = CachedFlagProviderLink(cacheStore, ttlSeconds = 60L)
-                    val remoteClient = mockk<RemoteFlagClient>()
+                    val unleashClient = mockk<UnleashSdkClient>()
                     val remoteLink =
                         UnleashFlagProviderLink(
-                            remoteClient = remoteClient,
+                            unleashClient = unleashClient,
                             environmentKeyMapper = mapper,
                             onSnapshotFetched = { ctx, snap -> cacheLink.store(ctx, snap) },
                         )
                     val chain = FlagProviderLink.link(remoteLink, cacheLink, envLink)
                     val ctx = FlagEvaluationContext(platform = FlagPlatform.MOBILE, environment = FlagEnvironment.DEV)
 
-                    // 1. Cold cache + remote Timeout -> falls back to env-bootstrap
-                    every { remoteClient.fetchSnapshot(ctx, any()) } throws
+                    // 1. Cold cache + Unleash Timeout -> falls back to env-bootstrap
+                    every { unleashClient.listToggleNames() } throws
                         FlagAccessException(FlagAccessError.Timeout(retryAfterSeconds = 5L))
                     chain.evaluateSnapshot(ctx)?.source shouldBe EnvBootstrapFlagProviderLink.SOURCE_NAME
 
-                    // 2. Remote succeeds -> returns unleash snapshot and populates cache
-                    val remoteSnap =
-                        FlagSnapshot(
-                            environment = FlagEnvironment.DEV,
-                            platform = FlagPlatform.MOBILE,
-                            revision = "unleash-rev-1",
-                            flags = mapOf("sse_realtime_enabled" to FlagEntry.Resolved(FlagValue.BooleanValue(false))),
-                            source = "unleash",
-                        )
-                    every { remoteClient.fetchSnapshot(ctx, any()) } returns remoteSnap
+                    // 2. Unleash succeeds -> returns unleash snapshot and populates cache
+                    every { unleashClient.listToggleNames() } returns
+                        setOf("sse_realtime_enabled", "rate_limiting_enabled")
+                    every { unleashClient.evaluateToggle("sse_realtime_enabled", ctx, any()) } returns
+                        FlagEntry.Resolved(FlagValue.BooleanValue(false))
                     val fetched = chain.evaluateSnapshot(ctx).shouldNotBeNull()
                     fetched.source shouldBe "unleash"
-                    fetched.revision shouldBe "unleash-rev-1"
+                    fetched.flags shouldContainKey "sse_realtime_enabled"
+                    fetched.flags shouldNotContainKey "rate_limiting_enabled"
 
-                    // 3. Subsequent remote Offline -> falls back to warm CacheStore snapshot
-                    every { remoteClient.fetchSnapshot(ctx, any()) } throws
-                        FlagAccessException(FlagAccessError.Offline(retryAfterSeconds = 10L))
+                    // 3. Subsequent Unleash ProviderUnavailable -> falls back to warm CacheStore snapshot
+                    every { unleashClient.listToggleNames() } throws
+                        FlagAccessException(FlagAccessError.ProviderUnavailable(retryAfterSeconds = 10L))
                     val cached = chain.evaluateSnapshot(ctx).shouldNotBeNull()
                     cached.source shouldBe CachedFlagProviderLink.SOURCE_NAME
                     cached.flags["sse_realtime_enabled"] shouldBe FlagEntry.Resolved(FlagValue.BooleanValue(false))
 
-                    // 4. Remote Unauthorized -> short-circuits immediately without falling back to cache/env
-                    every { remoteClient.fetchSnapshot(ctx, any()) } throws
+                    // 4. Unleash Unauthorized -> short-circuits immediately without falling back to cache/env
+                    every { unleashClient.listToggleNames() } throws
                         FlagAccessException(FlagAccessError.Unauthorized())
                     shouldThrow<FlagAccessException> {
                         chain.evaluateSnapshot(ctx)
