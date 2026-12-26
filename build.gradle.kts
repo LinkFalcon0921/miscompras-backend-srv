@@ -95,6 +95,9 @@ dependencies {
     implementation(libs.kotlinx.coroutines.reactive)
     implementation(libs.kotlinx.datetime)
 
+    // Feature Flags (official Unleash JVM SDK)
+    implementation(libs.unleash.client.java)
+
     // Unit & Local Endpoint Tests
     testImplementation(platform(libs.kotest.bom))
     testImplementation(libs.bundles.kotest)
