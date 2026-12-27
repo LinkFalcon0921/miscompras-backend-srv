@@ -1,5 +1,6 @@
 package com.miscompras.backend.di
 
+import com.miscompras.backend.contracts.auth.DeviceBindingStore
 import com.miscompras.backend.contracts.domain.CardRepository
 import com.miscompras.backend.contracts.domain.InviteRepository
 import com.miscompras.backend.contracts.domain.MemberRepository
@@ -7,6 +8,7 @@ import com.miscompras.backend.contracts.domain.RoomRepository
 import com.miscompras.backend.contracts.domain.SettlementRepository
 import com.miscompras.backend.contracts.domain.TimelineRepository
 import com.miscompras.backend.infrastructure.db.repositories.DefaultCardRepository
+import com.miscompras.backend.infrastructure.db.repositories.DefaultDeviceBindingStore
 import com.miscompras.backend.infrastructure.db.repositories.DefaultInviteRepository
 import com.miscompras.backend.infrastructure.db.repositories.DefaultMemberRepository
 import com.miscompras.backend.infrastructure.db.repositories.DefaultRoomRepository
@@ -25,4 +27,5 @@ val repositoryModule =
         single<CardRepository> { DefaultCardRepository(sqlExceptionMapper = get()) }
         single<TimelineRepository> { DefaultTimelineRepository(sqlExceptionMapper = get()) }
         single<SettlementRepository> { DefaultSettlementRepository(sqlExceptionMapper = get()) }
+        single<DeviceBindingStore> { DefaultDeviceBindingStore(sqlExceptionMapper = get()) }
     }

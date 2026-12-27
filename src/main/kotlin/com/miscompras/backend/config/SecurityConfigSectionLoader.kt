@@ -1,5 +1,6 @@
 package com.miscompras.backend.config
 
+import com.miscompras.backend.contracts.config.AnonymousAuthConfig
 import com.miscompras.backend.contracts.config.AppEnvironment
 import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.JwtConfig
@@ -10,6 +11,7 @@ internal data class SecurityConfigSection(
     val jwt: JwtConfig?,
     val cors: CorsConfig?,
     val rateLimit: RateLimitConfig,
+    val anonymousAuth: AnonymousAuthConfig?,
 )
 
 internal object SecurityConfigSectionLoader {
@@ -156,10 +158,44 @@ internal object SecurityConfigSectionLoader {
                     ctx.parseLong("rateLimit.refillPeriodSeconds", "RATE_LIMIT_REFILL_SECONDS", default = 60L),
             )
 
+        val anonTtlHours =
+            ctx.parseLong(
+                propertyKey = "auth.anonymous.ttlHours",
+                envKey = "ANON_ACCOUNT_TTL_HOURS",
+                default = AnonymousAuthConfig.DEFAULT_TTL_HOURS,
+                min = AnonymousAuthConfig.MIN_TTL_HOURS,
+            )
+        val anonTtlValid =
+            if (anonTtlHours > AnonymousAuthConfig.MAX_TTL_HOURS) {
+                ctx.errors +=
+                    "Invalid ANON_ACCOUNT_TTL_HOURS='$anonTtlHours'. " +
+                    "Must be between ${AnonymousAuthConfig.MIN_TTL_HOURS} and ${AnonymousAuthConfig.MAX_TTL_HOURS} hours."
+                false
+            } else {
+                anonTtlHours >= AnonymousAuthConfig.MIN_TTL_HOURS
+            }
+        val anonPepper =
+            ctx
+                .get("auth.anonymous.deviceHashPepper", "ANON_DEVICE_HASH_PEPPER")
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: AnonymousAuthConfig.DEFAULT_DEV_PEPPER
+
+        val anonymousAuthConfig =
+            if (anonTtlValid) {
+                AnonymousAuthConfig(
+                    ttlHours = anonTtlHours,
+                    deviceHashPepper = anonPepper,
+                )
+            } else {
+                null
+            }
+
         return SecurityConfigSection(
             jwt = jwtConfig,
             cors = corsConfig,
             rateLimit = rateLimitConfig,
+            anonymousAuth = anonymousAuthConfig,
         )
     }
 }

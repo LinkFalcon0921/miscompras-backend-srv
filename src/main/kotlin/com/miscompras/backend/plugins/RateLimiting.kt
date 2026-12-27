@@ -25,6 +25,7 @@ enum class RateLimitProfile(
     val wireName: String,
 ) {
     PUBLIC_BOOTSTRAP("public-bootstrap"),
+    AUTH_ANONYMOUS("auth-anonymous"),
     AUTH_STRICT("auth-strict"),
     API_MUTATIONS("api-mutations"),
     API_AUTHENTICATED("api-authenticated"),
@@ -36,6 +37,9 @@ enum class RateLimitProfile(
 object RateLimitNames {
     /** Moderate per-IP quota for public bootstrap endpoints (`/v1/bootstrap/config`). */
     val PUBLIC_BOOTSTRAP: RateLimitProfile = RateLimitProfile.PUBLIC_BOOTSTRAP
+
+    /** Per-IP quota for anonymous session creation (`POST /v1/auth/anonymous`). */
+    val AUTH_ANONYMOUS: RateLimitProfile = RateLimitProfile.AUTH_ANONYMOUS
 
     /** Strict per-user (or per-IP fallback) quota reserved for authentication and invite redemption endpoints. */
     val AUTH_STRICT: RateLimitProfile = RateLimitProfile.AUTH_STRICT
@@ -139,6 +143,9 @@ private fun resolveQuotaAndSubject(
     when (profile) {
         RateLimitNames.PUBLIC_BOOTSTRAP ->
             config.publicBootstrapRequestsPerMinute to "ip:${call.clientIpKey()}"
+
+        RateLimitNames.AUTH_ANONYMOUS ->
+            config.authRequestsPerMinute to "ip:${call.clientIpKey()}"
 
         RateLimitNames.AUTH_STRICT ->
             config.authRequestsPerMinute to userOrIpSubject(call)
