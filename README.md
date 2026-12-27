@@ -9,6 +9,8 @@ Backend oficial de **MisCompras** construido en **Kotlin 2.5.0**, **Java 21** y 
 - [DEPLOYMENT.md](DEPLOYMENT.md): ejecución local con `compose.yml` y guía paso a paso para Dokploy.
 - [TESTING.md](TESTING.md): estrategia de pruebas (Kotest, MockK, `testApplication`, Koin `verify()`, Testcontainers) y comandos Gradle.
 - [docs/ROADMAP_AND_VERSIONING.md](docs/ROADMAP_AND_VERSIONING.md): mapeo oficial de Fases ↔ Versiones (`0.1.x` a `1.0.0`) y regla de incremento `MAJOR.MINOR.HOTFIX`.
+- [docs/ENVIRONMENT_AND_CONFIG_REFERENCE.md](docs/ENVIRONMENT_AND_CONFIG_REFERENCE.md): documentación completa de `0.8.0`, variables de entorno, valores por defecto y validación *fail-fast*.
+- [docs/PROCESS_FLOWCHARTS.md](docs/PROCESS_FLOWCHARTS.md): diagramas de flujo Mermaid por categoría (auth anónima, bootstrap, salas/snapshot, invitaciones/miembros, tarjetas/SSE y salud/migración dual).
 - [docs/BUILD_AND_PLUGIN_PHASES.md](docs/BUILD_AND_PLUGIN_PHASES.md): evolución por fases (0.1–0.3) del stack, acceso a GitHub Packages, `build-logic` y jerarquía DSL de `miscompras-shared-core`.
 - [docs/BRANCHING_AND_RELEASES.md](docs/BRANCHING_AND_RELEASES.md): gobernanza de ramas (`feature/* -> develop -> staging -> main`), versionado `MAJOR.MINOR.HOTFIX`, workflows y etiquetado automático `vX.Y.Z`.
 - [docs/JWT_AUTH_MODES.md](docs/JWT_AUTH_MODES.md): guía de configuración y prueba de modos JWT (`hmac` vs `jwks` / Rauthy OIDC).

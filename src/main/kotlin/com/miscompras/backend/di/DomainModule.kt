@@ -1,6 +1,8 @@
 package com.miscompras.backend.di
 
+import com.miscompras.backend.application.services.DefaultAnonymousSessionCleanupJob
 import com.miscompras.backend.application.services.DefaultAnonymousSessionService
+import com.miscompras.backend.application.services.DefaultAnonymousSessionTtlPolicy
 import com.miscompras.backend.application.services.DefaultCardEditLockService
 import com.miscompras.backend.application.services.DefaultCardService
 import com.miscompras.backend.application.services.DefaultInviteService
@@ -11,7 +13,9 @@ import com.miscompras.backend.application.services.DefaultRoomService
 import com.miscompras.backend.application.services.DefaultRoomSnapshotService
 import com.miscompras.backend.application.services.DefaultSettlementService
 import com.miscompras.backend.application.services.DefaultTimelineService
+import com.miscompras.backend.contracts.auth.AnonymousSessionCleanupJob
 import com.miscompras.backend.contracts.auth.AnonymousSessionService
+import com.miscompras.backend.contracts.auth.AnonymousSessionTtlPolicy
 import com.miscompras.backend.contracts.auth.AuthIdentityPort
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.BackendFeatureFlag
@@ -137,6 +141,15 @@ val domainModule =
                 clockProvider = get(),
             )
         }
+        single<AnonymousSessionTtlPolicy> { DefaultAnonymousSessionTtlPolicy() }
+        single<AnonymousSessionCleanupJob> {
+            DefaultAnonymousSessionCleanupJob(
+                transactionRunner = get(),
+                deviceBindingStore = get(),
+                anonymousAuthConfig = get<AppConfig>().anonymousAuth,
+                clockProvider = get(),
+            )
+        }
         single<AnonymousSessionService> {
             val appConfig = get<AppConfig>()
             val flagEvaluator = get<FeatureFlagEvaluator>()
@@ -157,6 +170,7 @@ val domainModule =
                 deviceBindingStore = get(),
                 tokenIssuer = issuer,
                 anonymousAuthConfig = appConfig.anonymousAuth,
+                ttlPolicy = get(),
                 clockProvider = get(),
                 idGenerator = get(),
                 isAnonymousAuthEnabled = {

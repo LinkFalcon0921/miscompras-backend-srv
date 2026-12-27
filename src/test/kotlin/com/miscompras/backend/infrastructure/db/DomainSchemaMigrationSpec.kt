@@ -104,8 +104,8 @@ class DomainSchemaMigrationSpec :
                     )
                 try {
                     val report = provider.init()
-                    report.migrationsApplied shouldBeGreaterThanOrEqual 3
-                    report.currentSchemaVersion shouldBe "3"
+                    report.migrationsApplied shouldBeGreaterThanOrEqual 4
+                    report.currentSchemaVersion shouldBe "4"
 
                     val (fkEnabled, tables) =
                         provider.execute(mode = TransactionMode.ReadWrite) {

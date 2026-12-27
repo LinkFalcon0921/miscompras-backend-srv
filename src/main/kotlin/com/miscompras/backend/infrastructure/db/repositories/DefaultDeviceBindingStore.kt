@@ -7,7 +7,11 @@ import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.greater
+import org.jetbrains.exposed.v1.core.isNotNull
 import org.jetbrains.exposed.v1.core.isNull
+import org.jetbrains.exposed.v1.core.less
+import org.jetbrains.exposed.v1.core.lessEq
+import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
@@ -44,6 +48,15 @@ class DefaultDeviceBindingStore(
                 ?.toRecord()
         }
 
+    override fun findByPreviousRefreshTokenHash(previousRefreshTokenHash: String): AnonymousSessionRecord? =
+        sqlExceptionMapper.runMapped {
+            AnonymousAuthSessionsTable
+                .selectAll()
+                .where { AnonymousAuthSessionsTable.previousRefreshTokenHash eq previousRefreshTokenHash }
+                .firstOrNull()
+                ?.toRecord()
+        }
+
     override fun create(record: AnonymousSessionRecord): AnonymousSessionRecord =
         sqlExceptionMapper.runMapped {
             AnonymousAuthSessionsTable.insert {
@@ -51,7 +64,9 @@ class DefaultDeviceBindingStore(
                 it[deviceHash] = record.deviceHash
                 it[userId] = record.userId
                 it[refreshTokenHash] = record.refreshTokenHash
+                it[previousRefreshTokenHash] = record.previousRefreshTokenHash
                 it[createdAtEpochMs] = record.createdAtEpochMs
+                it[updatedAtEpochMs] = record.updatedAtEpochMs
                 it[expiresAtEpochMs] = record.expiresAtEpochMs
                 it[revokedAtEpochMs] = record.revokedAtEpochMs
             }
@@ -72,7 +87,9 @@ class DefaultDeviceBindingStore(
                         AnonymousAuthSessionsTable.revokedAtEpochMs.isNull() and
                         (AnonymousAuthSessionsTable.expiresAtEpochMs greater nowEpochMs)
                 }) { row ->
+                    row[previousRefreshTokenHash] = expectedRefreshTokenHash
                     row[refreshTokenHash] = newRefreshTokenHash
+                    row[updatedAtEpochMs] = nowEpochMs
                 }
             if (updated == 0) {
                 null
@@ -85,6 +102,22 @@ class DefaultDeviceBindingStore(
             }
         }
 
+    override fun revokeBySessionId(
+        sessionId: String,
+        revokedAtEpochMs: Long,
+    ): Boolean =
+        sqlExceptionMapper.runMapped {
+            val updated =
+                AnonymousAuthSessionsTable.update({
+                    (AnonymousAuthSessionsTable.id eq sessionId) and
+                        AnonymousAuthSessionsTable.revokedAtEpochMs.isNull()
+                }) { row ->
+                    row[AnonymousAuthSessionsTable.revokedAtEpochMs] = revokedAtEpochMs
+                    row[AnonymousAuthSessionsTable.updatedAtEpochMs] = revokedAtEpochMs
+                }
+            updated > 0
+        }
+
     override fun revokeByUserId(
         userId: String,
         revokedAtEpochMs: Long,
@@ -95,6 +128,7 @@ class DefaultDeviceBindingStore(
                     AnonymousAuthSessionsTable.revokedAtEpochMs.isNull()
             }) { row ->
                 row[AnonymousAuthSessionsTable.revokedAtEpochMs] = revokedAtEpochMs
+                row[AnonymousAuthSessionsTable.updatedAtEpochMs] = revokedAtEpochMs
             }
         }
 
@@ -105,13 +139,29 @@ class DefaultDeviceBindingStore(
             }
         }
 
+    override fun purgeExpiredAndRevoked(
+        nowEpochMs: Long,
+        revokedBeforeEpochMs: Long,
+    ): Int =
+        sqlExceptionMapper.runMapped {
+            AnonymousAuthSessionsTable.deleteWhere {
+                (AnonymousAuthSessionsTable.expiresAtEpochMs less nowEpochMs) or
+                    (
+                        AnonymousAuthSessionsTable.revokedAtEpochMs.isNotNull() and
+                            (AnonymousAuthSessionsTable.revokedAtEpochMs lessEq revokedBeforeEpochMs)
+                    )
+            }
+        }
+
     private fun ResultRow.toRecord(): AnonymousSessionRecord =
         AnonymousSessionRecord(
             id = this[AnonymousAuthSessionsTable.id],
             deviceHash = this[AnonymousAuthSessionsTable.deviceHash],
             userId = this[AnonymousAuthSessionsTable.userId],
             refreshTokenHash = this[AnonymousAuthSessionsTable.refreshTokenHash],
+            previousRefreshTokenHash = this[AnonymousAuthSessionsTable.previousRefreshTokenHash],
             createdAtEpochMs = this[AnonymousAuthSessionsTable.createdAtEpochMs],
+            updatedAtEpochMs = this[AnonymousAuthSessionsTable.updatedAtEpochMs],
             expiresAtEpochMs = this[AnonymousAuthSessionsTable.expiresAtEpochMs],
             revokedAtEpochMs = this[AnonymousAuthSessionsTable.revokedAtEpochMs],
         )

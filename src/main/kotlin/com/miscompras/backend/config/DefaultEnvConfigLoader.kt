@@ -82,6 +82,7 @@ class DefaultEnvConfigLoader(
             dbAccessMode = dbAccessMode,
             redis = redisConfig,
             jwt = checkNotNull(securitySection.jwt),
+            authProvider = checkNotNull(securitySection.authProvider),
             cors = checkNotNull(securitySection.cors),
             rateLimit = securitySection.rateLimit,
             anonymousAuth = checkNotNull(securitySection.anonymousAuth),

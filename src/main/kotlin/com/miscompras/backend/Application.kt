@@ -1,6 +1,7 @@
 package com.miscompras.backend
 
 import com.miscompras.backend.config.DefaultEnvConfigLoader
+import com.miscompras.backend.contracts.auth.AnonymousSessionCleanupJob
 import com.miscompras.backend.contracts.auth.AnonymousSessionService
 import com.miscompras.backend.contracts.cache.CacheStore
 import com.miscompras.backend.contracts.config.AppConfig
@@ -17,6 +18,7 @@ import com.miscompras.backend.contracts.health.HealthCheckPort
 import com.miscompras.backend.contracts.persistence.DatabaseLifecycle
 import com.miscompras.backend.contracts.realtime.RoomEventBroadcaster
 import com.miscompras.backend.contracts.realtime.RoomRealtimeService
+import com.miscompras.backend.contracts.security.AuthProviderManager
 import com.miscompras.backend.contracts.security.DistributedRateLimitStore
 import com.miscompras.backend.di.configureKoin
 import com.miscompras.backend.errors.ErrorHandlingContext
@@ -99,6 +101,7 @@ fun Application.module(
     val roomService: RoomService by inject()
     val roomSnapshotService: RoomSnapshotService by inject()
     val anonymousSessionService: AnonymousSessionService by inject()
+    val anonymousSessionCleanupJob: AnonymousSessionCleanupJob by inject()
     val memberService: MemberService by inject()
     val inviteService: InviteService by inject()
     val cardService: CardService by inject()
@@ -107,6 +110,7 @@ fun Application.module(
     val idempotencyCoordinator: IdempotencyCoordinator by inject()
     val distributedRateLimitStore: DistributedRateLimitStore by inject()
     val jwtVerifierProvider: JwtVerifierProvider by inject()
+    val authProviderManager: AuthProviderManager by inject()
     val errorHandlerChain: ErrorHandlerChainLink<ErrorHandlingContext, ErrorHandlingOutcome> by inject()
 
     val valkeyClientProvider: ValkeyClientProvider? =
@@ -142,6 +146,11 @@ fun Application.module(
         }
 
     monitor.subscribe(ApplicationStopping) {
+        try {
+            anonymousSessionCleanupJob.close()
+        } catch (ex: Exception) {
+            logger.debug("Error stopping anonymous session cleanup job: {}", ex.message)
+        }
         try {
             roomRealtimeService.close()
         } catch (ex: Exception) {
@@ -181,6 +190,7 @@ fun Application.module(
             migrationReport.migrationsApplied,
             migrationReport.currentSchemaVersion,
         )
+        anonymousSessionCleanupJob.start()
     }
 
     val activeFlagEnvironment = environmentKeyMapper.toFlagEnvironment(config.environment)
@@ -217,7 +227,10 @@ fun Application.module(
             )
         },
     )
-    configureSecurity(jwtVerifierProvider)
+    configureSecurity(
+        jwtVerifierProvider = jwtVerifierProvider,
+        authProviderManager = authProviderManager,
+    )
     configureSse()
 
     val maxBodyBytes = config.envelopePolicy.maxPayloadBytes + DEFAULT_BODY_JSON_OVERHEAD_BYTES
