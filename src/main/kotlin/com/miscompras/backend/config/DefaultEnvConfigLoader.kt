@@ -47,6 +47,7 @@ class DefaultEnvConfigLoader(
         }
 
         val databaseConfig = DatabaseConfigSectionLoader.load(ctx)
+        val dbAccessMode = DatabaseConfigSectionLoader.loadAccessMode(ctx)
         val redisConfig = RedisConfigSectionLoader.load(ctx)
         val securitySection = SecurityConfigSectionLoader.load(ctx, environment)
         val runtimeSection = RuntimePolicySectionLoader.load(ctx)
@@ -78,6 +79,7 @@ class DefaultEnvConfigLoader(
             port = port,
             logLevel = logLevel,
             database = checkNotNull(databaseConfig),
+            dbAccessMode = dbAccessMode,
             redis = redisConfig,
             jwt = checkNotNull(securitySection.jwt),
             cors = checkNotNull(securitySection.cors),

@@ -6,6 +6,15 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.7.9] - 2026-12-27
+
+### Added
+- **Fábrica JDBC ↔ R2DBC (`DatabaseRuntimeFactory` / `DefaultDatabaseRuntimeFactory`):** contratos `DbAccessMode` (`JDBC` activo, `R2DBC` reservado), `DatabaseRuntimeHandle` (`AutoCloseable`) y `DatabaseRuntimeFactory` en `:contracts`, con implementación en `infrastructure/db/` conectada en `DatabaseModule`.
+- **Configuración fail-fast `DB_ACCESS_MODE`:** soporte en `DatabaseConfigSectionLoader` (default `jdbc`), rechazo explícito con `ConfigValidationException` para `r2dbc` o valores inválidos, sanitización vía `SafeObjectLogFormatter`, documentación en `.env.example` / `docs/TESTING_AND_ENV_MATRIX.md`, y suite `DefaultDatabaseRuntimeFactorySpec`.
+
+### Changed
+- Versión del servicio actualizada a `0.7.9` (`gradle.properties` y `docs/ROADMAP_AND_VERSIONING.md`).
+
 ## [0.7.8] - 2026-12-27
 
 ### Added

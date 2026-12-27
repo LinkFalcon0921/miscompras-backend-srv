@@ -2,6 +2,7 @@ package com.miscompras.backend.contracts.config
 
 import com.miscompras.backend.contracts.common.SafeObjectLogFormatter
 import com.miscompras.backend.contracts.common.VersionInfo
+import com.miscompras.backend.contracts.persistence.DbAccessMode
 import com.miscompras.core.contracts.ApiLimits
 import com.miscompras.core.contracts.domain.EnvelopePolicyConfig
 
@@ -453,6 +454,7 @@ data class AppConfig(
     val port: Int,
     val logLevel: String,
     val database: DatabaseEngineConfig,
+    val dbAccessMode: DbAccessMode = DbAccessMode.JDBC,
     val redis: RedisConfig = RedisConfig(),
     val jwt: JwtConfig,
     val cors: CorsConfig,
@@ -515,6 +517,7 @@ data class AppConfig(
             "port" to port,
             "logLevel" to logLevel,
             "database" to database,
+            "dbAccessMode" to dbAccessMode,
             "redis" to redis,
             "jwt" to jwt,
             "featureFlagRuntime" to featureFlagRuntime,

@@ -12,6 +12,11 @@ Todas las variables booleanas (incluidas `REDIS_ENABLED`, `UNLEASH_ENABLED`, `FL
 - **Variable ausente o vacía:** aplica el default documentado (`false` para `REDIS_ENABLED` si `CACHE_ENGINE != redis`, `false` para `UNLEASH_ENABLED`).
 - **Cualquier otro texto** (p. ej. `tru`, `yes`, `1`, `2`): **aborta el arranque** agrupando el error en `ConfigValidationException` sin fallback silencioso.
 
+### Modo de persistencia (`DB_ACCESS_MODE`)
+
+- **Activo:** `jdbc` (default si se omite; usa Exposed + HikariCP / SQLite / Turso / PostgreSQL).
+- **Reservado:** `r2dbc` (aborta el arranque con `ConfigValidationException` hasta habilitar el driver no bloqueante).
+
 ---
 
 ## 2. Pruebas rápidas en Local sobre SQLite (sin Docker, Turso ni Supabase)
