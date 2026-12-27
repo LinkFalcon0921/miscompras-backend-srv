@@ -83,7 +83,9 @@ data class AnonymousSessionRecord(
     val deviceHash: String,
     val userId: String,
     val refreshTokenHash: String,
+    val previousRefreshTokenHash: String? = null,
     val createdAtEpochMs: Long,
+    val updatedAtEpochMs: Long = createdAtEpochMs,
     val expiresAtEpochMs: Long,
     val revokedAtEpochMs: Long? = null,
 ) {
@@ -106,7 +108,9 @@ data class AnonymousSessionRecord(
             "deviceHash" to deviceHash,
             "userId" to userId,
             "refreshTokenHash" to refreshTokenHash,
+            "previousRefreshTokenHash" to previousRefreshTokenHash,
             "createdAtEpochMs" to createdAtEpochMs,
+            "updatedAtEpochMs" to updatedAtEpochMs,
             "expiresAtEpochMs" to expiresAtEpochMs,
             "revokedAtEpochMs" to revokedAtEpochMs,
         )
@@ -126,6 +130,8 @@ interface DeviceBindingStore {
 
     fun findByRefreshTokenHash(refreshTokenHash: String): AnonymousSessionRecord?
 
+    fun findByPreviousRefreshTokenHash(previousRefreshTokenHash: String): AnonymousSessionRecord?
+
     fun create(record: AnonymousSessionRecord): AnonymousSessionRecord
 
     fun rotateRefreshToken(
@@ -135,12 +141,22 @@ interface DeviceBindingStore {
         nowEpochMs: Long,
     ): AnonymousSessionRecord?
 
+    fun revokeBySessionId(
+        sessionId: String,
+        revokedAtEpochMs: Long,
+    ): Boolean
+
     fun revokeByUserId(
         userId: String,
         revokedAtEpochMs: Long,
     ): Int
 
     fun deleteByDeviceHash(deviceHash: String): Int
+
+    fun purgeExpiredAndRevoked(
+        nowEpochMs: Long,
+        revokedBeforeEpochMs: Long,
+    ): Int
 }
 
 /**

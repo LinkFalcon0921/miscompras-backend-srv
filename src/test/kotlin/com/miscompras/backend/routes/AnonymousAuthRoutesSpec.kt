@@ -212,7 +212,7 @@ class AnonymousAuthRoutesSpec :
                     session3.expiresAt shouldBe session1.expiresAt
                     session3.refreshToken shouldNotBe session2.refreshToken
 
-                    // Reusing rotated-out refresh token must fail with 401
+                    // Reusing rotated-out refresh token triggers replay detection -> 401 and revokes entire session
                     val reuseResp =
                         client.post("/v1/auth/refresh") {
                             contentType(ContentType.Application.Json)
@@ -226,23 +226,50 @@ class AnonymousAuthRoutesSpec :
                     reuseResp.status shouldBe HttpStatusCode.Unauthorized
                     json.decodeFromString(StandardErrorResponse.serializer(), reuseResp.bodyAsText()).code shouldBe "UNAUTHORIZED"
 
-                    // 5. Logout revokes session in DB
-                    val logoutResp =
-                        client.post("/v1/auth/logout") {
-                            header(HttpHeaders.Authorization, "Bearer ${session3.accessToken}")
-                        }
-                    logoutResp.status shouldBe HttpStatusCode.OK
-                    val logoutBody = json.decodeFromString(AuthLogoutResponse.serializer(), logoutResp.bodyAsText())
-                    logoutBody.revoked shouldBe true
-
-                    // Refresh after logout must fail with 401
-                    val afterLogoutRefresh =
+                    // Because replay revoked the entire session, even the newer refresh token (session3) must now fail with 401
+                    val postReplayNewTokenResp =
                         client.post("/v1/auth/refresh") {
                             contentType(ContentType.Application.Json)
                             setBody(
                                 json.encodeToString(
                                     RefreshTokenRequest.serializer(),
                                     RefreshTokenRequest(refreshToken = session3.refreshToken),
+                                ),
+                            )
+                        }
+                    postReplayNewTokenResp.status shouldBe HttpStatusCode.Unauthorized
+
+                    // 5. Logout on already-revoked session returns revoked=false
+                    val logoutResp =
+                        client.post("/v1/auth/logout") {
+                            header(HttpHeaders.Authorization, "Bearer ${session3.accessToken}")
+                        }
+                    logoutResp.status shouldBe HttpStatusCode.OK
+                    val logoutBody = json.decodeFromString(AuthLogoutResponse.serializer(), logoutResp.bodyAsText())
+                    logoutBody.revoked shouldBe false
+
+                    // Fresh session logout revokes cleanly (revoked=true) and rejects subsequent refresh
+                    val freshCreate =
+                        client.post("/v1/auth/anonymous") {
+                            contentType(ContentType.Application.Json)
+                            setBody(json.encodeToString(AnonymousSessionRequest.serializer(), createReq))
+                        }
+                    freshCreate.status shouldBe HttpStatusCode.OK
+                    val session4 = json.decodeFromString(AuthSessionResponse.serializer(), freshCreate.bodyAsText())
+                    val freshLogout =
+                        client.post("/v1/auth/logout") {
+                            header(HttpHeaders.Authorization, "Bearer ${session4.accessToken}")
+                        }
+                    freshLogout.status shouldBe HttpStatusCode.OK
+                    json.decodeFromString(AuthLogoutResponse.serializer(), freshLogout.bodyAsText()).revoked shouldBe true
+
+                    val afterLogoutRefresh =
+                        client.post("/v1/auth/refresh") {
+                            contentType(ContentType.Application.Json)
+                            setBody(
+                                json.encodeToString(
+                                    RefreshTokenRequest.serializer(),
+                                    RefreshTokenRequest(refreshToken = session4.refreshToken),
                                 ),
                             )
                         }

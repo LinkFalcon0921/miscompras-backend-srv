@@ -3,6 +3,7 @@ package com.miscompras.backend.application.services
 import com.miscompras.backend.contracts.auth.AnonymousSessionRecord
 import com.miscompras.backend.contracts.auth.AnonymousSessionRequest
 import com.miscompras.backend.contracts.auth.AnonymousSessionService
+import com.miscompras.backend.contracts.auth.AnonymousSessionTtlPolicy
 import com.miscompras.backend.contracts.auth.AuthLogoutResponse
 import com.miscompras.backend.contracts.auth.AuthSessionResponse
 import com.miscompras.backend.contracts.auth.DeviceBindingStore
@@ -17,24 +18,27 @@ import com.miscompras.backend.contracts.persistence.TransactionMode
 import com.miscompras.backend.contracts.persistence.TransactionRunner
 import com.miscompras.backend.contracts.security.TokenIssuer
 import com.miscompras.core.contracts.ApiErrorCode
+import org.slf4j.LoggerFactory
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 
 /**
  * Default [AnonymousSessionService] managing device-bound anonymous sessions with
- * DB-persisted expiration (max 72h / 3 days), SHA-256 salted device hashing, and
- * refresh token rotation.
+ * stateless [AnonymousSessionTtlPolicy], SHA-256 salted device hashing, refresh token
+ * rotation, and replay detection (`previous_refresh_token_hash`).
  */
 class DefaultAnonymousSessionService(
     private val transactionRunner: TransactionRunner,
     private val deviceBindingStore: DeviceBindingStore,
     private val tokenIssuer: TokenIssuer?,
     private val anonymousAuthConfig: AnonymousAuthConfig,
+    private val ttlPolicy: AnonymousSessionTtlPolicy,
     private val clockProvider: ClockProvider,
     private val idGenerator: IdGenerator,
     private val isAnonymousAuthEnabled: () -> Boolean,
 ) : AnonymousSessionService {
+    private val logger = LoggerFactory.getLogger(DefaultAnonymousSessionService::class.java)
     private val secureRandom = SecureRandom()
 
     override suspend fun createOrResumeAnonymous(request: AnonymousSessionRequest): AuthSessionResponse {
@@ -57,7 +61,7 @@ class DefaultAnonymousSessionService(
         val record =
             transactionRunner.execute(TransactionMode.ReadWrite) {
                 val existing = deviceBindingStore.findActiveByDeviceHash(deviceHash = deviceHash, nowEpochMs = now)
-                if (existing != null) {
+                if (existing != null && !ttlPolicy.isExpired(existing.expiresAtEpochMs, now)) {
                     val rotated =
                         deviceBindingStore.rotateRefreshToken(
                             sessionId = existing.id,
@@ -74,14 +78,20 @@ class DefaultAnonymousSessionService(
                     )
                 } else {
                     deviceBindingStore.deleteByDeviceHash(deviceHash)
-                    val expiresAt = now + anonymousAuthConfig.ttlMillis
+                    val expiresAt =
+                        ttlPolicy.calculateExpiresAtEpochMs(
+                            ttlHours = anonymousAuthConfig.ttlHours.toInt(),
+                            nowEpochMs = now,
+                        )
                     val created =
                         AnonymousSessionRecord(
                             id = idGenerator.nextId(),
                             deviceHash = deviceHash,
                             userId = idGenerator.nextId(),
                             refreshTokenHash = refreshTokenHash,
+                            previousRefreshTokenHash = null,
                             createdAtEpochMs = now,
+                            updatedAtEpochMs = now,
                             expiresAtEpochMs = expiresAt,
                             revokedAtEpochMs = null,
                         )
@@ -116,27 +126,33 @@ class DefaultAnonymousSessionService(
 
         val rotated =
             transactionRunner.execute(TransactionMode.ReadWrite) {
-                val existing =
-                    deviceBindingStore.findByRefreshTokenHash(currentHash)
-                        ?: throw BackendDomainException(
-                            AppError.Unauthorized(message = "Refresh token is invalid, expired, or revoked."),
+                val existing = deviceBindingStore.findByRefreshTokenHash(currentHash)
+                if (existing != null) {
+                    if (existing.revokedAtEpochMs != null || ttlPolicy.isExpired(existing.expiresAtEpochMs, now)) {
+                        null
+                    } else {
+                        deviceBindingStore.rotateRefreshToken(
+                            sessionId = existing.id,
+                            expectedRefreshTokenHash = currentHash,
+                            newRefreshTokenHash = newRefreshTokenHash,
+                            nowEpochMs = now,
                         )
-
-                if (!existing.isActiveAt(now)) {
-                    throw BackendDomainException(
-                        AppError.Unauthorized(message = "Refresh token is invalid, expired, or revoked."),
-                    )
+                    }
+                } else {
+                    val replayed = deviceBindingStore.findByPreviousRefreshTokenHash(currentHash)
+                    if (replayed != null) {
+                        deviceBindingStore.revokeBySessionId(sessionId = replayed.id, revokedAtEpochMs = now)
+                        logger.warn(
+                            "Security alert: refresh token replay detected [event=refresh_token_replay, sessionId={}, userId={}]. Session revoked.",
+                            replayed.id,
+                            replayed.userId,
+                        )
+                    }
+                    null
                 }
-
-                deviceBindingStore.rotateRefreshToken(
-                    sessionId = existing.id,
-                    expectedRefreshTokenHash = currentHash,
-                    newRefreshTokenHash = newRefreshTokenHash,
-                    nowEpochMs = now,
-                ) ?: throw BackendDomainException(
-                    AppError.Unauthorized(message = "Refresh token is invalid, expired, or revoked."),
-                )
-            }
+            } ?: throw BackendDomainException(
+                AppError.Unauthorized(message = "Refresh token is invalid, expired, or revoked."),
+            )
 
         val accessToken = issuer.generateToken(userId = rotated.userId)
         return AuthSessionResponse(
