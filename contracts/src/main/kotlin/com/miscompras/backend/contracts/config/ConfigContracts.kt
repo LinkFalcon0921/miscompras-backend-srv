@@ -3,6 +3,7 @@ package com.miscompras.backend.contracts.config
 import com.miscompras.backend.contracts.common.SafeObjectLogFormatter
 import com.miscompras.backend.contracts.common.VersionInfo
 import com.miscompras.backend.contracts.persistence.DbAccessMode
+import com.miscompras.backend.contracts.security.AuthProviderKind
 import com.miscompras.core.contracts.ApiLimits
 import com.miscompras.core.contracts.domain.EnvelopePolicyConfig
 
@@ -457,6 +458,11 @@ data class AppConfig(
     val dbAccessMode: DbAccessMode = DbAccessMode.JDBC,
     val redis: RedisConfig = RedisConfig(),
     val jwt: JwtConfig,
+    val authProvider: AuthProviderKind =
+        when (jwt.mode) {
+            JwtMode.HMAC -> AuthProviderKind.LOCAL_HMAC
+            JwtMode.JWKS -> AuthProviderKind.RAUTHY_JWKS
+        },
     val cors: CorsConfig,
     val rateLimit: RateLimitConfig,
     val anonymousAuth: AnonymousAuthConfig = AnonymousAuthConfig(),
@@ -521,6 +527,7 @@ data class AppConfig(
             "dbAccessMode" to dbAccessMode,
             "redis" to redis,
             "jwt" to jwt,
+            "authProvider" to authProvider,
             "anonymousAuth" to anonymousAuth,
             "featureFlagRuntime" to featureFlagRuntime,
             "backendBootstrapSecret" to backendBootstrapSecret,

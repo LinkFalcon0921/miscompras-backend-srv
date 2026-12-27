@@ -1,6 +1,7 @@
 package com.miscompras.backend.plugins
 
 import com.miscompras.backend.contracts.config.JwtMode
+import com.miscompras.backend.contracts.security.AuthProviderManager
 import com.miscompras.backend.infrastructure.security.JwtVerifierProvider
 import com.miscompras.backend.infrastructure.security.extractHmacPrincipalPayload
 import com.miscompras.backend.infrastructure.security.extractJwksPrincipalPayload
@@ -29,10 +30,13 @@ data class AuthenticatedUserPrincipal(
         get() = userId
 }
 
-fun Application.configureSecurity(jwtVerifierProvider: JwtVerifierProvider) {
+fun Application.configureSecurity(
+    jwtVerifierProvider: JwtVerifierProvider,
+    authProviderManager: AuthProviderManager? = null,
+) {
     install(Authentication) {
         jwt(AUTH_JWT) {
-            realm = jwtVerifierProvider.realm
+            realm = authProviderManager?.activeStrategy?.realm ?: jwtVerifierProvider.realm
             verifier(jwtVerifierProvider.verifier())
             validate { credential ->
                 val principal =

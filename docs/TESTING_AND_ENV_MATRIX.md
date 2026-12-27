@@ -14,8 +14,17 @@ Todas las variables booleanas (incluidas `REDIS_ENABLED`, `UNLEASH_ENABLED`, `FL
 
 ### Modo de persistencia (`DB_ACCESS_MODE`)
 
-- **Activo:** `jdbc` (default si se omite; usa Exposed + HikariCP / SQLite / Turso / PostgreSQL).
+- **Activo:** `jdbc` (default si se omite; usa Exposed + HikariCP / SQLite / Turso / PostgreSQL con migraciones duales Flyway `V1`–`V3`).
 - **Reservado:** `r2dbc` (aborta el arranque con `ConfigValidationException` hasta habilitar el driver no bloqueante).
+
+### Sesiones Anónimas y `AuthProviderManager` (`0.8.0`–`0.8.1`)
+
+- **`AUTH_PROVIDER`:** `local_hmac` | `rauthy_jwks` (inferido automáticamente desde `JWT_MODE` si se omite; `supabase` está reservado para `0.9.0` y falla rápido con `ConfigValidationException`).
+- **`FEATURE_AUTH_ANONYMOUS_ENABLED`:** default `false` (booleano estricto). Habilita `POST /v1/auth/anonymous`, `/v1/auth/refresh` y `/v1/auth/logout`.
+- **`ANON_ACCOUNT_TTL_HOURS`:** default `72` (rango estricto `1..72` horas; valores `<= 0` o `> 72` abortan con `ConfigValidationException`).
+- **`ANON_DEVICE_HASH_PEPPER`:** pepper para hash SHA-256 de `device_installation_id` (default local de desarrollo; en staging/producción definir un secreto único).
+- **`ANON_CLEANUP_INTERVAL_SECONDS`:** default `3600` (`> 0`). Intervalo del job asíncrono de purga de sesiones vencidas/revocadas en BD.
+- **`ANON_REVOKED_RETENTION_SECONDS`:** default `86400` (`>= 0`). Retención de sesiones revocadas antes de su purga física.
 
 ---
 
@@ -30,7 +39,7 @@ Todas las variables booleanas (incluidas `REDIS_ENABLED`, `UNLEASH_ENABLED`, `FL
   ./gradlew testSqliteLocal
   ```
 
-Cubre `EnvConfigMatrixSpec` (incluyendo límite de `≤ 600` líneas por archivo en `src/main` y `contracts/src/main`), `LogbackConfigurationSpec`, `RoomSnapshotRoutesSpec`, `RoomSseRoutesSpec`, `EnvBootstrapFlagsSpec` y `AsyncHardeningAndSolidSpec`.
+Cubre `EnvConfigMatrixSpec` (incluyendo límite de `≤ 600` líneas por archivo en `src/main` y `contracts/src/main`), `LogbackConfigurationSpec`, `RoomSnapshotRoutesSpec`, `RoomSseRoutesSpec`, `AnonymousAuthRoutesSpec`, `EnvBootstrapFlagsSpec` y `AsyncHardeningAndSolidSpec`.
 
 ---
 
