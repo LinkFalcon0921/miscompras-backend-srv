@@ -11,6 +11,8 @@ import com.miscompras.backend.contracts.domain.TimelineService
 import com.miscompras.backend.contracts.persistence.TransactionMode
 import com.miscompras.backend.contracts.persistence.TransactionRunner
 import com.miscompras.backend.contracts.realtime.AuthorizedSseSession
+import com.miscompras.backend.contracts.realtime.CardEditLockService
+import com.miscompras.backend.contracts.realtime.CardEditLockSsePayload
 import com.miscompras.backend.contracts.realtime.RoomBroadcastMessage
 import com.miscompras.backend.contracts.realtime.RoomEventBroadcaster
 import com.miscompras.backend.contracts.realtime.RoomRealtimeService
@@ -29,6 +31,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -51,6 +54,7 @@ class DefaultRoomRealtimeService(
     private val roomEventBroadcaster: RoomEventBroadcaster,
     private val sseConfig: SseConfig,
     private val clockProvider: ClockProvider,
+    private val cardEditLockService: CardEditLockService? = null,
     private val liveBufferCapacity: Int = DEFAULT_LIVE_BUFFER_CAPACITY,
 ) : RoomRealtimeService {
     private val logger = LoggerFactory.getLogger(DefaultRoomRealtimeService::class.java)
@@ -171,6 +175,19 @@ class DefaultRoomRealtimeService(
                             break
                         }
 
+                        is RoomBroadcastMessage.CardEditLockUpdated -> {
+                            send(
+                                SseStreamFrame.CardEditLock(
+                                    CardEditLockSsePayload(
+                                        roomId = message.roomId,
+                                        cardId = message.cardId,
+                                        holderUserId = message.holderUserId,
+                                        expiresAtEpochMs = message.expiresAtEpochMs,
+                                    ),
+                                ),
+                            )
+                        }
+
                         is RoomBroadcastMessage.TimelineEvent -> {
                             val envelope = message.envelope
                             val seq = envelope.sequenceNumber
@@ -204,6 +221,11 @@ class DefaultRoomRealtimeService(
                 if (streamJob != null) {
                     activeStreams.remove(streamJob)
                 }
+                if (cardEditLockService != null) {
+                    withContext(kotlinx.coroutines.NonCancellable) {
+                        cardEditLockService.releaseAllForUser(session.roomId, session.actorUserId)
+                    }
+                }
             }
         }
 
@@ -227,6 +249,7 @@ class DefaultRoomRealtimeService(
         when (message) {
             is RoomBroadcastMessage.MemberRevoked,
             is RoomBroadcastMessage.RoomDeleted,
+            is RoomBroadcastMessage.CardEditLockUpdated,
             -> {
                 // Control signals must never be lost under backpressure: evict one buffered
                 // timeline event to make room, or close the buffer if still full.

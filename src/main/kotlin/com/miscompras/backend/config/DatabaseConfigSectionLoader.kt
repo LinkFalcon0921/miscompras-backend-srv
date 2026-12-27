@@ -2,10 +2,25 @@ package com.miscompras.backend.config
 
 import com.miscompras.backend.contracts.config.DatabaseEngine
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
+import com.miscompras.backend.contracts.persistence.DbAccessMode
 import org.slf4j.LoggerFactory
 
 internal object DatabaseConfigSectionLoader {
     private val logger = LoggerFactory.getLogger(DefaultEnvConfigLoader::class.java)
+
+    fun loadAccessMode(ctx: ConfigParsingContext): DbAccessMode {
+        val raw = ctx.get("db.accessMode", "DB_ACCESS_MODE") ?: DbAccessMode.JDBC.value
+        val parsed =
+            runCatching { DbAccessMode.fromString(raw) }
+                .onFailure { ctx.errors += it.message ?: "Invalid DB_ACCESS_MODE" }
+                .getOrNull()
+        if (parsed == DbAccessMode.R2DBC) {
+            ctx.errors +=
+                "DB_ACCESS_MODE='r2dbc' is reserved for future non-blocking driver support " +
+                "and is not enabled yet. Active modes: ${DbAccessMode.JDBC.value}."
+        }
+        return parsed ?: DbAccessMode.JDBC
+    }
 
     fun load(ctx: ConfigParsingContext): DatabaseEngineConfig? {
         val databaseUrl = ctx.requireNonBlank("db.url", "DATABASE_URL")

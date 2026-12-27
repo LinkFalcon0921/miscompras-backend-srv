@@ -100,6 +100,15 @@ enum class BackendFeatureFlag(
         defaultEnabled = false,
         exposeInBootstrap = true,
     ),
+
+    /** Enables anonymous device-bound sessions (`POST /v1/auth/anonymous`, `/refresh`, `/logout`). */
+    AUTH_ANONYMOUS_ENABLED(
+        wireKey = "auth_anonymous_enabled",
+        propertyKey = "feature.auth.anonymous.enabled",
+        envKey = "FEATURE_AUTH_ANONYMOUS_ENABLED",
+        defaultEnabled = false,
+        exposeInBootstrap = true,
+    ),
 }
 
 /**

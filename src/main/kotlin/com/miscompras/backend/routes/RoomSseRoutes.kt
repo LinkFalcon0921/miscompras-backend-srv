@@ -128,6 +128,12 @@ fun Route.roomSseRoutes(
                                             data = json.encodeToString(frame.payload),
                                             event = SseEventNames.HEARTBEAT,
                                         )
+
+                                    is SseStreamFrame.CardEditLock ->
+                                        ServerSentEvent(
+                                            data = json.encodeToString(frame.payload),
+                                            event = "card_edit_lock",
+                                        )
                                 }
                             sendSseEventHandlingDisconnect(
                                 roomId = session.roomId,
