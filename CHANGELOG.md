@@ -6,6 +6,16 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.7.8] - 2026-12-27
+
+### Added
+- **`M3` (`SafeObjectLogFormatter` CoR + Strategy):** nuevo formateador de redacción (`SecretKeyRedactionLink`, `UrlCredentialsRedactionLink`, `BearerAndJwtRedactionLink`) aplicado en `toString()` de `ConfigContracts.kt` y `FeatureFlagRuntimeContracts.kt`, cubierto por `SafeObjectLogFormatterSpec`.
+- **Coordinación SSE de edición concurrente de tarjetas:** `CardEditLockService` / `DefaultCardEditLockService` (lock-free `ConcurrentHashMap` + TTL vía `ClockProvider`, cero `runBlocking`), evento `RoomBroadcastMessage.CardEditLockUpdated` / `SseStreamFrame.CardEditLock` (`card_edit_lock`), liberación automática al desconectarse el cliente en `DefaultRoomRealtimeService`, y suite `CardEditLockServiceSpec`.
+- **Documentación JWT segregada y lineal:** nuevas guías autónomas `docs/JWT_MODE_HS256_GUIDE.md` y `docs/JWT_MODE_JWKS_GUIDE.md`, dejando `docs/JWT_AUTH_MODES.md` como índice mínimo de 2 enlaces.
+
+### Changed
+- Versión del servicio actualizada a `0.7.8` (`gradle.properties`, `VersionInfo.kt` y `docs/ROADMAP_AND_VERSIONING.md`).
+
 ## [0.7.7] - 2026-12-26
 
 ### Changed

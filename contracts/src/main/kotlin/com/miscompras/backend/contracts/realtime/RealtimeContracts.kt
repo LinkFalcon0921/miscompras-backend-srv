@@ -63,6 +63,15 @@ sealed interface RoomBroadcastMessage {
         override val roomId: String,
         val occurredAtEpochMs: Long,
     ) : RoomBroadcastMessage
+
+    @Serializable
+    @SerialName("card_edit_lock_updated")
+    data class CardEditLockUpdated(
+        override val roomId: String,
+        val cardId: String,
+        val holderUserId: String?,
+        val expiresAtEpochMs: Long?,
+    ) : RoomBroadcastMessage
 }
 
 /**
@@ -135,6 +144,83 @@ sealed interface SseStreamFrame {
     data class Heartbeat(
         val payload: RealtimeHeartbeatPayload,
     ) : SseStreamFrame
+
+    data class CardEditLock(
+        val payload: CardEditLockSsePayload,
+    ) : SseStreamFrame
+}
+
+/**
+ * Wire payload emitted to Mobile SSE subscribers on `card_edit_lock` events.
+ */
+@Serializable
+data class CardEditLockSsePayload(
+    @SerialName("room_id")
+    val roomId: String,
+    @SerialName("card_id")
+    val cardId: String,
+    @SerialName("holder_user_id")
+    val holderUserId: String?,
+    @SerialName("expires_at_epoch_ms")
+    val expiresAtEpochMs: Long?,
+)
+
+/**
+ * Ephemeral live-editing lock state for a card inside a room.
+ */
+data class CardEditLockState(
+    val roomId: String,
+    val cardId: String,
+    val holderUserId: String,
+    val acquiredAtEpochMs: Long,
+    val expiresAtEpochMs: Long,
+)
+
+/**
+ * Outcome of attempting to acquire an ephemeral live-editing lock on a card.
+ */
+sealed interface CardEditLockResult {
+    data class Acquired(
+        val lock: CardEditLockState,
+    ) : CardEditLockResult
+
+    data class Conflict(
+        val holderUserId: String,
+        val expiresAtEpochMs: Long,
+    ) : CardEditLockResult
+}
+
+/**
+ * Port coordinating ephemeral live card-editing locks over the existing SSE/broadcast channel
+ * without `runBlocking` or persistent database writes.
+ */
+interface CardEditLockService {
+    suspend fun acquireLock(
+        roomId: String,
+        cardId: String,
+        actorUserId: String,
+        leaseTtlMs: Long = DEFAULT_LEASE_TTL_MS,
+    ): CardEditLockResult
+
+    suspend fun releaseLock(
+        roomId: String,
+        cardId: String,
+        actorUserId: String,
+    ): Boolean
+
+    suspend fun releaseAllForUser(
+        roomId: String,
+        actorUserId: String,
+    ): Int
+
+    fun getActiveLock(
+        roomId: String,
+        cardId: String,
+    ): CardEditLockState?
+
+    companion object {
+        const val DEFAULT_LEASE_TTL_MS: Long = 30_000L
+    }
 }
 
 /**

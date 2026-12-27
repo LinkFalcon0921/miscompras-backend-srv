@@ -1,5 +1,6 @@
 package com.miscompras.backend.contracts.config
 
+import com.miscompras.backend.contracts.common.SafeObjectLogFormatter
 import com.miscompras.backend.contracts.common.VersionInfo
 import com.miscompras.core.contracts.ApiLimits
 import com.miscompras.core.contracts.domain.EnvelopePolicyConfig
@@ -102,6 +103,14 @@ sealed interface DatabaseEngineConfig {
 
         override val engine: DatabaseEngine = DatabaseEngine.TURSO_LIBSQL
 
+        override fun toString(): String =
+            SafeObjectLogFormatter.format(
+                "DatabaseEngineConfig.Turso",
+                "primaryUrl" to primaryUrl,
+                "authToken" to authToken,
+                "maxPoolSize" to maxPoolSize,
+            )
+
         companion object {
             const val DEFAULT_TURSO_POOL_SIZE: Int = 1
             const val DEFAULT_BUSY_TIMEOUT_MS: Long = 5_000L
@@ -127,6 +136,16 @@ sealed interface DatabaseEngineConfig {
         /** Effective JDBC URL used for Flyway migrations, falling back to [primaryUrl]. */
         val effectiveFlywayUrl: String
             get() = flywayUrl?.takeIf { it.isNotBlank() } ?: primaryUrl
+
+        override fun toString(): String =
+            SafeObjectLogFormatter.format(
+                "DatabaseEngineConfig.Postgres",
+                "primaryUrl" to primaryUrl,
+                "user" to user,
+                "password" to password,
+                "flywayUrl" to flywayUrl,
+                "maxPoolSize" to maxPoolSize,
+            )
 
         /**
          * Returns `true` when [primaryUrl] targets a transaction pooler on port `:6543`
@@ -191,6 +210,16 @@ data class RedisConfig(
             "RedisConfig.inMemoryMaxEntries must be > 0, got $inMemoryMaxEntries."
         }
     }
+
+    override fun toString(): String =
+        SafeObjectLogFormatter.format(
+            "RedisConfig",
+            "enabled" to enabled,
+            "uri" to uri,
+            "keyPrefix" to keyPrefix,
+            "connectTimeoutMs" to connectTimeoutMs,
+            "commandTimeoutMs" to commandTimeoutMs,
+        )
 
     companion object {
         const val DEFAULT_CONNECT_TIMEOUT_MS: Long = 2_000L
@@ -345,6 +374,17 @@ data class JwtConfig(
         }
     }
 
+    override fun toString(): String =
+        SafeObjectLogFormatter.format(
+            "JwtConfig",
+            "mode" to mode,
+            "secret" to secret,
+            "issuer" to issuer,
+            "audience" to audience,
+            "jwksUrl" to jwksUrl,
+            "expirationSeconds" to expirationSeconds,
+        )
+
     companion object {
         const val MIN_SECRET_BYTES: Int = 32
         const val DEFAULT_REALM: String = "miscompras-api"
@@ -467,6 +507,19 @@ data class AppConfig(
                 rateLimit = rateLimit,
                 trustForwardedHeaders = cors.trustForwardedHeaders,
             )
+
+    override fun toString(): String =
+        SafeObjectLogFormatter.format(
+            "AppConfig",
+            "environment" to environment,
+            "port" to port,
+            "logLevel" to logLevel,
+            "database" to database,
+            "redis" to redis,
+            "jwt" to jwt,
+            "featureFlagRuntime" to featureFlagRuntime,
+            "backendBootstrapSecret" to backendBootstrapSecret,
+        )
 }
 
 /**

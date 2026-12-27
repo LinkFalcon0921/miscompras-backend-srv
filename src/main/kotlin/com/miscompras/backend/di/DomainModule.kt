@@ -1,5 +1,6 @@
 package com.miscompras.backend.di
 
+import com.miscompras.backend.application.services.DefaultCardEditLockService
 import com.miscompras.backend.application.services.DefaultCardService
 import com.miscompras.backend.application.services.DefaultInviteService
 import com.miscompras.backend.application.services.DefaultMemberService
@@ -17,6 +18,7 @@ import com.miscompras.backend.contracts.domain.RoomService
 import com.miscompras.backend.contracts.domain.RoomSnapshotService
 import com.miscompras.backend.contracts.domain.SettlementService
 import com.miscompras.backend.contracts.domain.TimelineService
+import com.miscompras.backend.contracts.realtime.CardEditLockService
 import com.miscompras.backend.contracts.realtime.RealtimePublisherPort
 import com.miscompras.backend.contracts.realtime.RoomRealtimeService
 import org.koin.dsl.module
@@ -94,6 +96,12 @@ val domainModule =
                 clockProvider = get(),
                 idGenerator = get(),
                 realtimePublisher = get(),
+            )
+        }
+        single<CardEditLockService> {
+            DefaultCardEditLockService(
+                roomEventBroadcaster = get(),
+                clockProvider = get(),
             )
         }
         single<RoomRealtimeService> {

@@ -1,5 +1,6 @@
 package com.miscompras.backend.contracts.config
 
+import com.miscompras.backend.contracts.common.SafeObjectLogFormatter
 import com.miscompras.backend.contracts.common.VersionInfo
 
 /**
@@ -84,16 +85,17 @@ data class UnleashSdkConfig(
     }
 
     override fun toString(): String =
-        "UnleashSdkConfig(" +
-            "enabled=$enabled, " +
-            "apiUrl=$apiUrl, " +
-            "apiToken=${if (apiToken.isNullOrBlank()) "<empty>" else "***"}, " +
-            "appName=$appName, " +
-            "instanceId=$instanceId, " +
-            "fetchIntervalSeconds=$fetchIntervalSeconds, " +
-            "connectTimeoutMs=$connectTimeoutMs, " +
-            "readTimeoutMs=$readTimeoutMs" +
-            ")"
+        SafeObjectLogFormatter.format(
+            "UnleashSdkConfig",
+            "enabled" to enabled,
+            "apiUrl" to apiUrl,
+            "apiToken" to apiToken,
+            "appName" to appName,
+            "instanceId" to instanceId,
+            "fetchIntervalSeconds" to fetchIntervalSeconds,
+            "connectTimeoutMs" to connectTimeoutMs,
+            "readTimeoutMs" to readTimeoutMs,
+        )
 
     companion object {
         const val DEFAULT_APP_NAME: String = VersionInfo.DEFAULT_SERVICE_NAME
@@ -133,4 +135,14 @@ data class FeatureFlagRuntimeConfig(
     /** True whenever Unleash SDK is enabled either via `UNLEASH_ENABLED=true` or `FLAGS_PROVIDER_MODE=unleash`. */
     val isUnleashActive: Boolean
         get() = unleash.enabled || providerMode == FlagProviderMode.UNLEASH
+
+    override fun toString(): String =
+        SafeObjectLogFormatter.format(
+            "FeatureFlagRuntimeConfig",
+            "providerMode" to providerMode,
+            "unleash" to unleash,
+            "cacheEnabled" to cacheEnabled,
+            "cacheTtlSeconds" to cacheTtlSeconds,
+            "backendBootstrapSecrets" to backendBootstrapSecrets,
+        )
 }

@@ -66,3 +66,9 @@ El harness de carga/estrés vive en un repositorio separado. Para apuntarlo cont
    - Latencias `p95` / `p99` y tasa de `503` bajo picos.
    - Drops en buffer SSE (`liveBufferCapacity = 256` eventos por stream).
    - Hits de caché L1 (`DefaultCachedFlagProviderLink`) y descartes/cola de `ASYNC_STDOUT` (`queueSize = 1024`, `neverBlock = true`).
+
+---
+
+## Referencias
+
+- [`docs/JWT_AUTH_MODES.md`](JWT_AUTH_MODES.md) — Guía completa de modos JWT (`hmac` vs `jwks`), variables de entorno y diagnóstico `401`.

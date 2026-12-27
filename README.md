@@ -11,6 +11,7 @@ Backend oficial de **MisCompras** construido en **Kotlin 2.5.0**, **Java 21** y 
 - [docs/ROADMAP_AND_VERSIONING.md](docs/ROADMAP_AND_VERSIONING.md): mapeo oficial de Fases ↔ Versiones (`0.1.x` a `1.0.0`) y regla de incremento `MAJOR.MINOR.HOTFIX`.
 - [docs/BUILD_AND_PLUGIN_PHASES.md](docs/BUILD_AND_PLUGIN_PHASES.md): evolución por fases (0.1–0.3) del stack, acceso a GitHub Packages, `build-logic` y jerarquía DSL de `miscompras-shared-core`.
 - [docs/BRANCHING_AND_RELEASES.md](docs/BRANCHING_AND_RELEASES.md): gobernanza de ramas (`feature/* -> develop -> staging -> main`), versionado `MAJOR.MINOR.HOTFIX`, workflows y etiquetado automático `vX.Y.Z`.
+- [docs/JWT_AUTH_MODES.md](docs/JWT_AUTH_MODES.md): guía de configuración y prueba de modos JWT (`hmac` vs `jwks` / Rauthy OIDC).
 - [contracts/README.md](contracts/README.md): estatuto normativo, catálogo y reglas estrictas del submódulo puro `:contracts`.
 - [docs/PHASE_1_ARCHITECTURE_AND_CONTRACTS.md](docs/PHASE_1_ARCHITECTURE_AND_CONTRACTS.md): diseño de Fase 1 por anillos (Anillo 0, 1 y 2), alineación con `com.miscompras.core` v2.1, matriz de tests Kotest y plan 1.1–1.3.
 - [docs/PHASE_3_STATELESS_BFF_PLAN.md](docs/PHASE_3_STATELESS_BFF_PLAN.md): plan técnico de Fase 3 (`0.4.0`–`0.6.0`) y auditoría *Shared-Core First*.
