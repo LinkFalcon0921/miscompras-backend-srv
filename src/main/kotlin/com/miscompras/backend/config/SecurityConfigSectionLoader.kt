@@ -1,0 +1,165 @@
+package com.miscompras.backend.config
+
+import com.miscompras.backend.contracts.config.AppEnvironment
+import com.miscompras.backend.contracts.config.CorsConfig
+import com.miscompras.backend.contracts.config.JwtConfig
+import com.miscompras.backend.contracts.config.JwtMode
+import com.miscompras.backend.contracts.config.RateLimitConfig
+
+internal data class SecurityConfigSection(
+    val jwt: JwtConfig?,
+    val cors: CorsConfig?,
+    val rateLimit: RateLimitConfig,
+)
+
+internal object SecurityConfigSectionLoader {
+    fun load(
+        ctx: ConfigParsingContext,
+        environment: AppEnvironment?,
+    ): SecurityConfigSection {
+        val jwtModeRaw = ctx.get("jwt.mode", "JWT_MODE") ?: "hmac"
+        val jwtMode =
+            runCatching { JwtMode.fromString(jwtModeRaw) }
+                .onFailure { ctx.errors += it.message ?: "Invalid JWT_MODE" }
+                .getOrNull()
+
+        val jwtIssuer = ctx.requireNonBlank("jwt.issuer", "JWT_ISSUER")
+        val jwtAudience = ctx.requireNonBlank("jwt.audience", "JWT_AUDIENCE")
+        val jwtRealm = ctx.get("jwt.realm", "JWT_REALM") ?: JwtConfig.DEFAULT_REALM
+        val jwtExpirationSeconds =
+            ctx.parseLong("jwt.expirationSeconds", "JWT_EXPIRATION_SECONDS", default = JwtConfig.DEFAULT_EXPIRATION_SECONDS)
+        val jwtLeewaySeconds =
+            ctx.parseLong("jwt.leewaySeconds", "JWT_LEEWAY_SECONDS", default = JwtConfig.DEFAULT_LEEWAY_SECONDS, min = 0L)
+
+        val jwtSecret =
+            if (jwtMode == JwtMode.HMAC) {
+                val secret = ctx.requireNonBlank("jwt.secret", "JWT_SECRET")
+                if (secret.isNotEmpty() && secret.encodeToByteArray().size < JwtConfig.MIN_SECRET_BYTES) {
+                    ctx.errors += "Invalid JWT_SECRET length: must be at least ${JwtConfig.MIN_SECRET_BYTES} bytes."
+                }
+                secret
+            } else {
+                ""
+            }
+
+        val jwksUrl =
+            if (jwtMode == JwtMode.JWKS) {
+                val url = ctx.requireNonBlank("jwt.jwksUrl", "JWT_JWKS_URL")
+                if (url.isNotEmpty()) {
+                    ctx.validateHttpUrl(url, "JWT_JWKS_URL")
+                    if ((environment == AppEnvironment.STAGING || environment == AppEnvironment.PRODUCTION) &&
+                        !url.startsWith("https://", ignoreCase = true)
+                    ) {
+                        ctx.errors += "JWT_JWKS_URL must use https:// when APP_ENV is staging or production."
+                    }
+                }
+                url
+            } else {
+                null
+            }
+
+        val jwksCacheSize =
+            ctx.parseLong("jwt.jwksCacheSize", "JWT_JWKS_CACHE_SIZE", default = JwtConfig.DEFAULT_JWKS_CACHE_SIZE)
+        val jwksCacheTtlSeconds =
+            ctx.parseLong("jwt.jwksCacheTtlSeconds", "JWT_JWKS_CACHE_TTL_SECONDS", default = JwtConfig.DEFAULT_JWKS_CACHE_TTL_SECONDS)
+        val jwksRateLimitBucketSize =
+            ctx.parseLong(
+                "jwt.jwksRateLimitBucketSize",
+                "JWT_JWKS_RATE_LIMIT_BUCKET_SIZE",
+                default = JwtConfig.DEFAULT_JWKS_RATE_LIMIT_BUCKET_SIZE,
+            )
+        val jwksConnectTimeoutMs =
+            ctx.parseInt(
+                "jwt.jwksConnectTimeoutMs",
+                "JWT_JWKS_CONNECT_TIMEOUT_MS",
+                default = JwtConfig.DEFAULT_JWKS_CONNECT_TIMEOUT_MS,
+            )
+        val jwksReadTimeoutMs =
+            ctx.parseInt(
+                "jwt.jwksReadTimeoutMs",
+                "JWT_JWKS_READ_TIMEOUT_MS",
+                default = JwtConfig.DEFAULT_JWKS_READ_TIMEOUT_MS,
+            )
+
+        val jwtConfig =
+            if (jwtMode != null && jwtIssuer.isNotEmpty() && jwtAudience.isNotEmpty()) {
+                when (jwtMode) {
+                    JwtMode.HMAC ->
+                        if (jwtSecret.encodeToByteArray().size >= JwtConfig.MIN_SECRET_BYTES) {
+                            JwtConfig(
+                                mode = JwtMode.HMAC,
+                                secret = jwtSecret,
+                                issuer = jwtIssuer,
+                                audience = jwtAudience,
+                                realm = jwtRealm,
+                                expirationSeconds = jwtExpirationSeconds,
+                                leewaySeconds = jwtLeewaySeconds,
+                            )
+                        } else {
+                            null
+                        }
+
+                    JwtMode.JWKS ->
+                        if (!jwksUrl.isNullOrBlank() && ctx.errors.none { it.contains("JWT_JWKS_URL") }) {
+                            JwtConfig(
+                                mode = JwtMode.JWKS,
+                                jwksUrl = jwksUrl,
+                                issuer = jwtIssuer,
+                                audience = jwtAudience,
+                                realm = jwtRealm,
+                                expirationSeconds = jwtExpirationSeconds,
+                                leewaySeconds = jwtLeewaySeconds,
+                                jwksCacheSize = jwksCacheSize,
+                                jwksCacheTtlSeconds = jwksCacheTtlSeconds,
+                                jwksRateLimitBucketSize = jwksRateLimitBucketSize,
+                                jwksConnectTimeoutMs = jwksConnectTimeoutMs,
+                                jwksReadTimeoutMs = jwksReadTimeoutMs,
+                            )
+                        } else {
+                            null
+                        }
+                }
+            } else {
+                null
+            }
+
+        val corsRaw = ctx.get("cors.allowedOrigins", "CORS_ALLOWED_ORIGINS") ?: ""
+        val corsOrigins = corsRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        if (corsOrigins.isEmpty()) {
+            ctx.errors += "Missing required configuration: cors.allowedOrigins (or env CORS_ALLOWED_ORIGINS)"
+        } else if (environment == AppEnvironment.PRODUCTION && corsOrigins.contains("*")) {
+            ctx.errors += "CORS_ALLOWED_ORIGINS cannot contain '*' when APP_ENV=production."
+        }
+        val corsTrustForwardedHeaders =
+            ctx.parseStrictBoolean("cors.trustForwardedHeaders", "CORS_TRUST_FORWARDED_HEADERS", default = false)
+        val corsConfig =
+            if (corsOrigins.isNotEmpty() && !(environment == AppEnvironment.PRODUCTION && corsOrigins.contains("*"))) {
+                CorsConfig(
+                    allowedOrigins = corsOrigins,
+                    trustForwardedHeaders = corsTrustForwardedHeaders,
+                )
+            } else {
+                null
+            }
+
+        val rateLimitConfig =
+            RateLimitConfig(
+                defaultRequestsPerMinute =
+                    ctx.parseInt("rateLimit.defaultRequestsPerMinute", "RATE_LIMIT_DEFAULT_RPM", default = 120),
+                authRequestsPerMinute =
+                    ctx.parseInt("rateLimit.authRequestsPerMinute", "RATE_LIMIT_AUTH_RPM", default = 10),
+                mutationsRequestsPerMinute =
+                    ctx.parseInt("rateLimit.mutationsRequestsPerMinute", "RATE_LIMIT_MUTATIONS_RPM", default = 60),
+                publicBootstrapRequestsPerMinute =
+                    ctx.parseInt("rateLimit.publicBootstrapRequestsPerMinute", "RATE_LIMIT_PUBLIC_BOOTSTRAP_RPM", default = 60),
+                refillPeriodSeconds =
+                    ctx.parseLong("rateLimit.refillPeriodSeconds", "RATE_LIMIT_REFILL_SECONDS", default = 60L),
+            )
+
+        return SecurityConfigSection(
+            jwt = jwtConfig,
+            cors = corsConfig,
+            rateLimit = rateLimitConfig,
+        )
+    }
+}
