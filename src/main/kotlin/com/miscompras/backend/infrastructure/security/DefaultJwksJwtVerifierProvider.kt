@@ -14,10 +14,6 @@ import com.miscompras.backend.contracts.config.JwtMode
 import java.net.URI
 import java.security.interfaces.RSAPrivateKey
 import java.security.interfaces.RSAPublicKey
-import java.time.Clock
-import java.time.Instant
-import java.time.ZoneId
-import java.time.ZoneOffset
 import java.util.concurrent.TimeUnit
 
 /**
@@ -93,16 +89,6 @@ class DefaultJwksJwtVerifierProvider(
         get() = config.audience
 
     override fun verifier(): JWTVerifier = jwtVerifier
-
-    private class ClockProviderAdapter(
-        private val provider: ClockProvider,
-    ) : Clock() {
-        override fun getZone(): ZoneId = ZoneOffset.UTC
-
-        override fun withZone(zone: ZoneId): Clock = this
-
-        override fun instant(): Instant = Instant.ofEpochMilli(provider.nowEpochMillis())
-    }
 
     private companion object {
         const val CLAIM_SUBJECT: String = "sub"

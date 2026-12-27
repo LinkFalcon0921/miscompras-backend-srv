@@ -4,6 +4,7 @@ import com.miscompras.backend.contracts.common.BackendDomainException
 import com.miscompras.backend.contracts.realtime.AuthorizedSseSession
 import com.miscompras.backend.contracts.realtime.RoomRealtimeService
 import com.miscompras.backend.contracts.realtime.SseStreamFrame
+import com.miscompras.backend.errors.isClientDisconnect
 import com.miscompras.backend.plugins.AUTH_JWT
 import com.miscompras.backend.plugins.AuthenticatedUserPrincipal
 import com.miscompras.backend.plugins.RateLimitNames
@@ -25,14 +26,11 @@ import io.ktor.server.routing.route
 import io.ktor.server.sse.sse
 import io.ktor.sse.ServerSentEvent
 import io.ktor.util.AttributeKey
-import io.ktor.util.cio.ChannelWriteException
-import io.ktor.utils.io.ClosedWriteChannelException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.serialization.encodeToString
 import org.slf4j.LoggerFactory
-import java.io.IOException
 
 private val logger = LoggerFactory.getLogger("com.miscompras.backend.routes.RoomSseRoutes")
 private val AuthorizedSseSessionKey = AttributeKey<AuthorizedSseSession>("AuthorizedSseSession")
@@ -163,15 +161,6 @@ private fun parseSseCursor(
     }
     return parsed
 }
-
-internal fun Throwable.isClientDisconnect(): Boolean =
-    generateSequence(this) { it.cause }
-        .take(16)
-        .any { cause ->
-            cause is ClosedWriteChannelException ||
-                cause is ChannelWriteException ||
-                (cause is IOException && cause.message.isDisconnectMessage())
-        }
 
 internal suspend fun sendSseEventHandlingDisconnect(
     roomId: String,

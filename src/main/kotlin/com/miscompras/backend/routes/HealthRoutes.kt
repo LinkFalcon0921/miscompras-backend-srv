@@ -1,7 +1,7 @@
 package com.miscompras.backend.routes
 
-import com.miscompras.backend.contracts.cache.CacheStore
-import com.miscompras.backend.contracts.persistence.DatabaseLifecycle
+import com.miscompras.backend.contracts.health.HealthCheckPort
+import com.miscompras.backend.contracts.health.HealthStatus
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
@@ -26,17 +26,21 @@ data class ReadinessResponse(
 )
 
 fun Route.healthRoutes(
-    databaseLifecycle: DatabaseLifecycle,
-    cacheStore: CacheStore,
+    healthCheckPort: HealthCheckPort,
+    redisEnabled: Boolean = true,
 ) {
     get("/health/live") {
         call.respond(HttpStatusCode.OK, LivenessResponse(status = "UP"))
     }
 
     get("/health/ready") {
-        val dbHealth = databaseLifecycle.checkHealth()
-        val cacheHealth = cacheStore.checkHealth()
-        val overallUp = dbHealth.isHealthy && cacheHealth.isHealthy
+        val report = healthCheckPort.checkReadiness()
+        val dbHealth = report.components.firstOrNull { !it.component.contains("cache", ignoreCase = true) }
+        val cacheHealth = report.components.firstOrNull { it.component.contains("cache", ignoreCase = true) }
+
+        val dbHealthy = dbHealth?.isHealthy ?: (report.status is HealthStatus.Healthy)
+        val cacheHealthy = if (redisEnabled) (cacheHealth?.isHealthy ?: true) else true
+        val overallUp = dbHealthy && cacheHealthy
 
         val statusCode = if (overallUp) HttpStatusCode.OK else HttpStatusCode.ServiceUnavailable
         call.respond(
@@ -46,8 +50,8 @@ fun Route.healthRoutes(
                     status = if (overallUp) "UP" else "DOWN",
                     dependencies =
                         ReadinessDependencies(
-                            database = dbHealth.status.label,
-                            cache = cacheHealth.status.label,
+                            database = dbHealth?.status?.label ?: report.status.label,
+                            cache = if (redisEnabled) (cacheHealth?.status?.label ?: "UP") else "disabled",
                         ),
                 ),
         )

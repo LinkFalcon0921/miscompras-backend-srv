@@ -37,6 +37,7 @@ import com.miscompras.backend.contracts.realtime.RoomEventBroadcaster
 import com.miscompras.backend.contracts.realtime.RoomRealtimeService
 import com.miscompras.backend.contracts.security.DistributedRateLimitStore
 import com.miscompras.backend.contracts.security.TokenService
+import com.miscompras.backend.contracts.security.TokenVerifier
 import com.miscompras.backend.contracts.validation.ZeroKnowledgeGuard
 import com.miscompras.backend.errors.ErrorHandlerChainFactory
 import com.miscompras.backend.errors.ErrorHandlingContext
@@ -48,9 +49,9 @@ import com.miscompras.backend.infrastructure.redis.InMemoryIdempotencyStore
 import com.miscompras.backend.infrastructure.redis.InMemoryRateLimitStore
 import com.miscompras.backend.infrastructure.redis.InMemoryRoomEventBroadcaster
 import com.miscompras.backend.infrastructure.security.DefaultJwksJwtVerifierProvider
+import com.miscompras.backend.infrastructure.security.DefaultJwksTokenVerifier
 import com.miscompras.backend.infrastructure.security.DefaultJwtTokenService
 import com.miscompras.backend.infrastructure.security.JwtVerifierProvider
-import com.miscompras.backend.infrastructure.security.UnsupportedJwksTokenService
 import com.miscompras.core.contracts.ErrorHandlerChainLink
 import com.miscompras.core.contracts.domain.AccessPolicy
 import com.miscompras.core.contracts.domain.EnvelopeValidator
@@ -176,7 +177,7 @@ class KoinModulesVerificationSpec :
                 val koin = app.koin
 
                 koin.get<JwtVerifierProvider>().shouldBeInstanceOf<DefaultJwksJwtVerifierProvider>()
-                koin.get<TokenService>().shouldBeInstanceOf<UnsupportedJwksTokenService>()
+                koin.get<TokenVerifier>().shouldBeInstanceOf<DefaultJwksTokenVerifier>()
 
                 app.close()
             }

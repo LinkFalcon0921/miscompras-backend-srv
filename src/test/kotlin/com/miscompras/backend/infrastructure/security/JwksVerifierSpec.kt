@@ -14,7 +14,6 @@ import com.miscompras.backend.plugins.configureSse
 import com.miscompras.backend.plugins.configureStatusPages
 import com.miscompras.backend.routes.systemRoutes
 import com.sun.net.httpserver.HttpServer
-import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldStartWith
@@ -95,7 +94,7 @@ class JwksVerifierSpec :
             return builder.sign(Algorithm.RSA256(keyPair.public as RSAPublicKey, keyPair.private as RSAPrivateKey))
         }
 
-        describe("DefaultJwksJwtVerifierProvider & UnsupportedJwksTokenService (RS256)") {
+        describe("DefaultJwksJwtVerifierProvider & DefaultJwksTokenVerifier (RS256)") {
             val key1 = generateRsaKeyPair()
             val key2 = generateRsaKeyPair()
             val unknownKey = generateRsaKeyPair()
@@ -129,11 +128,7 @@ class JwksVerifierSpec :
             it("validates RS256 tokens, supports kid rotation without restart, and derives deterministic tokenId when jti is absent") {
                 val clock = MutableClock(epochMs = 1_750_000_100_000L)
                 val verifierProvider = DefaultJwksJwtVerifierProvider(config = jwksConfig, clockProvider = clock)
-                val tokenService = UnsupportedJwksTokenService(config = jwksConfig, verifierProvider = verifierProvider)
-
-                shouldThrow<UnsupportedOperationException> {
-                    tokenService.generateToken("user-rauthy-1")
-                }
+                val tokenService = DefaultJwksTokenVerifier(config = jwksConfig, verifierProvider = verifierProvider)
 
                 val token1 = signRs256(keyPair = key1, kid = "kid-1", jti = null, payloadTyp = "Bearer")
                 val res1 = tokenService.verifyToken(token1).shouldBeInstanceOf<TokenVerificationResult.Valid>()
@@ -155,7 +150,7 @@ class JwksVerifierSpec :
             it("rejects invalid signature, wrong issuer, wrong audience, expired tokens, and Refresh/ID typ claims") {
                 val clock = MutableClock(epochMs = 1_750_000_100_000L)
                 val verifierProvider = DefaultJwksJwtVerifierProvider(config = jwksConfig, clockProvider = clock)
-                val tokenService = UnsupportedJwksTokenService(config = jwksConfig, verifierProvider = verifierProvider)
+                val tokenService = DefaultJwksTokenVerifier(config = jwksConfig, verifierProvider = verifierProvider)
 
                 // Invalid signature (signed with unknown RSA key claiming kid-1)
                 val badSig = signRs256(keyPair = unknownKey, kid = "kid-1")

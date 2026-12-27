@@ -19,27 +19,32 @@ import io.ktor.server.routing.RoutingResolveContext
 import io.ktor.util.AttributeKey
 
 /**
- * Identifier for a distributed rate-limit profile.
+ * Closed set of distributed rate-limit profiles (OCP).
  */
-data class RateLimitProfile(
-    val name: String,
-)
+enum class RateLimitProfile(
+    val wireName: String,
+) {
+    PUBLIC_BOOTSTRAP("public-bootstrap"),
+    AUTH_STRICT("auth-strict"),
+    API_MUTATIONS("api-mutations"),
+    API_AUTHENTICATED("api-authenticated"),
+}
 
 /**
  * Reusable stateless rate-limit profile identifiers shared across HTTP route groups.
  */
 object RateLimitNames {
     /** Moderate per-IP quota for public bootstrap endpoints (`/v1/bootstrap/config`). */
-    val PUBLIC_BOOTSTRAP: RateLimitProfile = RateLimitProfile("public-bootstrap")
+    val PUBLIC_BOOTSTRAP: RateLimitProfile = RateLimitProfile.PUBLIC_BOOTSTRAP
 
     /** Strict per-user (or per-IP fallback) quota reserved for authentication and invite redemption endpoints. */
-    val AUTH_STRICT: RateLimitProfile = RateLimitProfile("auth-strict")
+    val AUTH_STRICT: RateLimitProfile = RateLimitProfile.AUTH_STRICT
 
     /** Per-user quota for mutating REST endpoints (`POST`, `PATCH`, `DELETE`). */
-    val API_MUTATIONS: RateLimitProfile = RateLimitProfile("api-mutations")
+    val API_MUTATIONS: RateLimitProfile = RateLimitProfile.API_MUTATIONS
 
     /** Per-user quota keyed by authenticated JWT `userId` with fallback to client IP (reads & SSE). */
-    val API_AUTHENTICATED: RateLimitProfile = RateLimitProfile("api-authenticated")
+    val API_AUTHENTICATED: RateLimitProfile = RateLimitProfile.API_AUTHENTICATED
 }
 
 private data class DistributedRateLimitSettings(
@@ -63,7 +68,7 @@ private class RateLimitRouteSelector(
         segmentIndex: Int,
     ): RouteSelectorEvaluation = RouteSelectorEvaluation.Transparent
 
-    override fun toString(): String = "(rateLimit:${profile.name})"
+    override fun toString(): String = "(rateLimit:${profile.wireName})"
 }
 
 private val DistributedRateLimitRoutePlugin =
@@ -81,7 +86,7 @@ private val DistributedRateLimitRoutePlugin =
             val (limit, subject) = resolveQuotaAndSubject(call, profile, settings.config)
             val decision =
                 settings.store.checkAndIncrement(
-                    bucket = profile.name,
+                    bucket = profile.wireName,
                     subject = subject,
                     limit = limit,
                     windowSeconds = settings.config.refillPeriodSeconds,

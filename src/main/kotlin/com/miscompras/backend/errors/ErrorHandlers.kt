@@ -2,7 +2,6 @@ package com.miscompras.backend.errors
 
 import com.miscompras.backend.contracts.common.BackendDomainException
 import com.miscompras.backend.infrastructure.db.repositories.SqlExceptionMapper
-import com.miscompras.backend.routes.isClientDisconnect
 import com.miscompras.core.contracts.ApiErrorCode
 import com.miscompras.core.contracts.ApiHeaders
 import com.miscompras.core.contracts.ErrorCategory
