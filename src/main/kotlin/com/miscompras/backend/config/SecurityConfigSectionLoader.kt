@@ -6,9 +6,11 @@ import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.config.JwtMode
 import com.miscompras.backend.contracts.config.RateLimitConfig
+import com.miscompras.backend.contracts.security.AuthProviderKind
 
 internal data class SecurityConfigSection(
     val jwt: JwtConfig?,
+    val authProvider: AuthProviderKind?,
     val cors: CorsConfig?,
     val rateLimit: RateLimitConfig,
     val anonymousAuth: AnonymousAuthConfig?,
@@ -19,11 +21,53 @@ internal object SecurityConfigSectionLoader {
         ctx: ConfigParsingContext,
         environment: AppEnvironment?,
     ): SecurityConfigSection {
-        val jwtModeRaw = ctx.get("jwt.mode", "JWT_MODE") ?: "hmac"
+        val rawAuthProvider = ctx.get("auth.provider", "AUTH_PROVIDER")?.trim()?.takeIf { it.isNotEmpty() }
+        val explicitAuthProvider =
+            if (rawAuthProvider != null) {
+                runCatching { AuthProviderKind.fromString(rawAuthProvider) }
+                    .onFailure { ctx.errors += it.message ?: "Invalid AUTH_PROVIDER" }
+                    .getOrNull()
+            } else {
+                null
+            }
+        if (explicitAuthProvider == AuthProviderKind.SUPABASE) {
+            ctx.errors +=
+                "AUTH_PROVIDER='supabase' is reserved for 0.9.0 and is not enabled yet. " +
+                "Active providers: ${AuthProviderKind.LOCAL_HMAC.wireName}, ${AuthProviderKind.RAUTHY_JWKS.wireName}."
+        }
+
+        val rawJwtMode = ctx.get("jwt.mode", "JWT_MODE")?.trim()?.takeIf { it.isNotEmpty() }
+        val inferredJwtModeRaw =
+            rawJwtMode
+                ?: when (explicitAuthProvider) {
+                    AuthProviderKind.RAUTHY_JWKS -> JwtMode.JWKS.value
+                    AuthProviderKind.LOCAL_HMAC, AuthProviderKind.SUPABASE, null -> JwtMode.HMAC.value
+                }
         val jwtMode =
-            runCatching { JwtMode.fromString(jwtModeRaw) }
+            runCatching { JwtMode.fromString(inferredJwtModeRaw) }
                 .onFailure { ctx.errors += it.message ?: "Invalid JWT_MODE" }
                 .getOrNull()
+
+        val resolvedAuthProvider =
+            explicitAuthProvider
+                ?: when (jwtMode) {
+                    JwtMode.HMAC -> AuthProviderKind.LOCAL_HMAC
+                    JwtMode.JWKS -> AuthProviderKind.RAUTHY_JWKS
+                    null -> null
+                }
+
+        if (explicitAuthProvider != null && jwtMode != null && explicitAuthProvider != AuthProviderKind.SUPABASE) {
+            val expectedMode =
+                when (explicitAuthProvider) {
+                    AuthProviderKind.LOCAL_HMAC -> JwtMode.HMAC
+                    AuthProviderKind.RAUTHY_JWKS -> JwtMode.JWKS
+                    AuthProviderKind.SUPABASE -> jwtMode
+                }
+            if (jwtMode != expectedMode) {
+                ctx.errors +=
+                    "Conflicting AUTH_PROVIDER='${explicitAuthProvider.wireName}' and JWT_MODE='${jwtMode.value}'."
+            }
+        }
 
         val jwtIssuer = ctx.requireNonBlank("jwt.issuer", "JWT_ISSUER")
         val jwtAudience = ctx.requireNonBlank("jwt.audience", "JWT_AUDIENCE")
@@ -180,12 +224,28 @@ internal object SecurityConfigSectionLoader {
                 ?.trim()
                 ?.takeIf { it.isNotEmpty() }
                 ?: AnonymousAuthConfig.DEFAULT_DEV_PEPPER
+        val anonCleanupIntervalSeconds =
+            ctx.parseLong(
+                propertyKey = "auth.anonymous.cleanupIntervalSeconds",
+                envKey = "ANON_CLEANUP_INTERVAL_SECONDS",
+                default = AnonymousAuthConfig.DEFAULT_CLEANUP_INTERVAL_SECONDS,
+                min = 1L,
+            )
+        val anonRevokedRetentionSeconds =
+            ctx.parseLong(
+                propertyKey = "auth.anonymous.revokedRetentionSeconds",
+                envKey = "ANON_REVOKED_RETENTION_SECONDS",
+                default = AnonymousAuthConfig.DEFAULT_REVOKED_RETENTION_SECONDS,
+                min = 0L,
+            )
 
         val anonymousAuthConfig =
-            if (anonTtlValid) {
+            if (anonTtlValid && anonCleanupIntervalSeconds > 0L && anonRevokedRetentionSeconds >= 0L) {
                 AnonymousAuthConfig(
                     ttlHours = anonTtlHours,
                     deviceHashPepper = anonPepper,
+                    cleanupIntervalSeconds = anonCleanupIntervalSeconds,
+                    revokedRetentionSeconds = anonRevokedRetentionSeconds,
                 )
             } else {
                 null
@@ -193,6 +253,7 @@ internal object SecurityConfigSectionLoader {
 
         return SecurityConfigSection(
             jwt = jwtConfig,
+            authProvider = resolvedAuthProvider,
             cors = corsConfig,
             rateLimit = rateLimitConfig,
             anonymousAuth = anonymousAuthConfig,
