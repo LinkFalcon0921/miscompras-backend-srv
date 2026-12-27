@@ -17,12 +17,15 @@ Todas las variables booleanas (incluidas `REDIS_ENABLED`, `UNLEASH_ENABLED`, `FL
 - **Activo:** `jdbc` (default si se omite; usa Exposed + HikariCP / SQLite / Turso / PostgreSQL con migraciones duales Flyway `V1`–`V3`).
 - **Reservado:** `r2dbc` (aborta el arranque con `ConfigValidationException` hasta habilitar el driver no bloqueante).
 
-### Sesiones Anónimas y `AuthProviderManager` (`0.8.0`–`0.8.1`)
+### Sesiones Anónimas y `AuthProviderManager` (`0.8.0`–`0.8.3`)
 
 - **`AUTH_PROVIDER`:** `local_hmac` | `rauthy_jwks` (inferido automáticamente desde `JWT_MODE` si se omite; `supabase` está reservado para `0.9.0` y falla rápido con `ConfigValidationException`).
 - **`FEATURE_AUTH_ANONYMOUS_ENABLED`:** default `false` (booleano estricto). Habilita `POST /v1/auth/anonymous`, `/v1/auth/refresh` y `/v1/auth/logout`.
+- **`FEATURE_AUTH_ANONYMOUS_DYNAMIC_TTL_ENABLED`:** default `false` (booleano estricto). Activa el TTL dinámico `24 h` base → `72 h` al crear sala o canjear invitación.
 - **`ANON_ACCOUNT_TTL_HOURS`:** default `72` (rango estricto `1..72` horas; valores `<= 0` o `> 72` abortan con `ConfigValidationException`).
-- **`ANON_DEVICE_HASH_PEPPER`:** pepper para hash SHA-256 de `device_installation_id` (default local de desarrollo; en staging/producción definir un secreto único).
+- **`ANON_ACCOUNT_BASE_TTL_HOURS`:** default `24` (rango estricto `1..ANON_ACCOUNT_TTL_HOURS`).
+- **`ANON_DEVICE_HASH_PEPPER` / `ANON_DEVICE_HASH_PREVIOUS_PEPPER`:** pepper actual y anterior opcional para rotación sin corte (*lazy re-hash* CAS); si son iguales aborta con `ConfigValidationException`.
+- **`RATE_LIMIT_AUTH_ANONYMOUS_DEVICE_RPM`:** default `5` (`> 0`). Cuota por dispositivo (Etapa 2, complementaria a la cuota IP pre-body en `AUTH_ANONYMOUS`).
 - **`ANON_CLEANUP_INTERVAL_SECONDS`:** default `3600` (`> 0`). Intervalo del job asíncrono de purga de sesiones vencidas/revocadas en BD.
 - **`ANON_REVOKED_RETENTION_SECONDS`:** default `86400` (`>= 0`). Retención de sesiones revocadas antes de su purga física.
 

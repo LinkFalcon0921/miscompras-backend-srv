@@ -6,6 +6,17 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-27
+
+### Added
+- **Rate limiting combinado IP + dispositivo en `AUTH_ANONYMOUS`:** Etapa 1 por IP pre-body en `RateLimiting.kt` + Etapa 2 por `device_hash` (`RATE_LIMIT_AUTH_ANONYMOUS_DEVICE_RPM`, default `5`) en `DefaultAnonymousSessionService` vía `DistributedRateLimitStore` (respetando `rate_limiting_enabled`, compatible con Valkey y `DefaultInMemoryRateLimitStore`, devolviendo `429 RATE_LIMIT_EXCEEDED` + `Retry-After`).
+- **Rotación de `pepper` sin corte (*lazy re-hash* CAS):** soporte opcional de `ANON_DEVICE_HASH_PREVIOUS_PEPPER` (validación fail-fast si es igual al pepper actual y redacción vía `SafeObjectLogFormatter`) + `migrateDeviceHash` / `deleteInactiveByDeviceHash` en `DefaultDeviceBindingStore` sobre el esquema `V3`/`V4` existente.
+- **Upgrade real de TTL dinámico (`24 h → 72 h`):** `DefaultAnonymousSessionTtlUpgradeHook` gobernado por `FEATURE_AUTH_ANONYMOUS_DYNAMIC_TTL_ENABLED` (default `false`) y `ANON_ACCOUNT_BASE_TTL_HOURS` (default `24`), promoviendo `expires_at` de forma idempotente y monotónica hacia `created_at + 72h` (`extendExpirationIfGreater`) al crear una sala o aceptar una invitación.
+- **Pruebas:** suite `AnonymousHardening083Spec` (integrada en `testSqliteLocal`) y casos nuevos en `AnonymousAuthContractsSpec`.
+
+### Changed
+- Versión del servicio actualizada a `0.8.3` (`gradle.properties`, `VersionInfo.kt`, `CHANGELOG.md`, `docs/ROADMAP_AND_VERSIONING.md`, `.env.example` y `docs/TESTING_AND_ENV_MATRIX.md`).
+
 ## [0.8.2] - 2026-12-27
 
 ### Added

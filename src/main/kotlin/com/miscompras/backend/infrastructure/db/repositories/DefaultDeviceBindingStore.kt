@@ -9,6 +9,7 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.greater
 import org.jetbrains.exposed.v1.core.isNotNull
 import org.jetbrains.exposed.v1.core.isNull
+import org.jetbrains.exposed.v1.core.less
 import org.jetbrains.exposed.v1.core.lessEq
 import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
@@ -154,6 +155,59 @@ class DefaultDeviceBindingStore(
             AnonymousAuthSessionsTable.deleteWhere {
                 AnonymousAuthSessionsTable.deviceHash eq deviceHash
             }
+        }
+
+    override fun deleteInactiveByDeviceHash(
+        deviceHash: String,
+        nowEpochMs: Long,
+    ): Int =
+        sqlExceptionMapper.runMapped {
+            AnonymousAuthSessionsTable.deleteWhere {
+                (AnonymousAuthSessionsTable.deviceHash eq deviceHash) and
+                    (
+                        (AnonymousAuthSessionsTable.expiresAtEpochMs lessEq nowEpochMs) or
+                            AnonymousAuthSessionsTable.revokedAtEpochMs.isNotNull()
+                    )
+            }
+        }
+
+    override fun migrateDeviceHash(
+        sessionId: String,
+        expectedOldDeviceHash: String,
+        newDeviceHash: String,
+        nowEpochMs: Long,
+    ): Boolean =
+        sqlExceptionMapper.runMapped {
+            val updated =
+                AnonymousAuthSessionsTable.update({
+                    (AnonymousAuthSessionsTable.id eq sessionId) and
+                        (AnonymousAuthSessionsTable.deviceHash eq expectedOldDeviceHash) and
+                        AnonymousAuthSessionsTable.revokedAtEpochMs.isNull() and
+                        (AnonymousAuthSessionsTable.expiresAtEpochMs greater nowEpochMs)
+                }) { row ->
+                    row[deviceHash] = newDeviceHash
+                    row[updatedAtEpochMs] = nowEpochMs
+                }
+            updated > 0
+        }
+
+    override fun extendExpirationIfGreater(
+        userId: String,
+        newExpiresAtEpochMs: Long,
+        nowEpochMs: Long,
+    ): Boolean =
+        sqlExceptionMapper.runMapped {
+            val updated =
+                AnonymousAuthSessionsTable.update({
+                    (AnonymousAuthSessionsTable.userId eq userId) and
+                        AnonymousAuthSessionsTable.revokedAtEpochMs.isNull() and
+                        (AnonymousAuthSessionsTable.expiresAtEpochMs greater nowEpochMs) and
+                        (AnonymousAuthSessionsTable.expiresAtEpochMs less newExpiresAtEpochMs)
+                }) { row ->
+                    row[expiresAtEpochMs] = newExpiresAtEpochMs
+                    row[updatedAtEpochMs] = nowEpochMs
+                }
+            updated > 0
         }
 
     override fun purgeExpiredAndRevoked(

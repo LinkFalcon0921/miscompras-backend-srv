@@ -15,9 +15,11 @@ import com.miscompras.backend.contracts.common.IdGenerator
 import com.miscompras.backend.contracts.common.InfrastructureError
 import com.miscompras.backend.contracts.config.AnonymousAuthConfig
 import com.miscompras.backend.contracts.config.JwtConfig
+import com.miscompras.backend.contracts.config.RateLimitConfig
 import com.miscompras.backend.contracts.persistence.TransactionMode
 import com.miscompras.backend.contracts.persistence.TransactionRunner
 import com.miscompras.backend.contracts.security.AuthenticatedPrincipalPayload
+import com.miscompras.backend.contracts.security.DistributedRateLimitStore
 import com.miscompras.backend.contracts.security.TokenIssuer
 import com.miscompras.core.contracts.ApiErrorCode
 import org.slf4j.LoggerFactory
@@ -40,6 +42,10 @@ class DefaultAnonymousSessionService(
     private val idGenerator: IdGenerator,
     private val isAnonymousAuthEnabled: () -> Boolean,
     private val jwtExpirationSeconds: Long = JwtConfig.DEFAULT_EXPIRATION_SECONDS,
+    private val rateLimitStore: DistributedRateLimitStore? = null,
+    private val rateLimitWindowSeconds: Long = RateLimitConfig.DEFAULT_REFILL_PERIOD_SECONDS,
+    private val isRateLimitingEnabled: () -> Boolean = { true },
+    private val isDynamicTtlEnabled: () -> Boolean = { false },
 ) : AnonymousSessionService {
     private val logger = LoggerFactory.getLogger(DefaultAnonymousSessionService::class.java)
     private val secureRandom = SecureRandom()
@@ -58,12 +64,19 @@ class DefaultAnonymousSessionService(
 
         val now = clockProvider.nowEpochMillis()
         val deviceHash = sha256Hex("${anonymousAuthConfig.deviceHashPepper}:$deviceId")
+        val previousDeviceHash =
+            anonymousAuthConfig.previousDeviceHashPepper?.let { prevPepper ->
+                sha256Hex("$prevPepper:$deviceId")
+            }
+
+        enforceDeviceRateLimit(deviceHash)
+
         val rawRefreshToken = generateOpaqueRefreshToken()
         val refreshTokenHash = sha256Hex(rawRefreshToken)
 
         val record =
             transactionRunner.execute(TransactionMode.ReadWrite) {
-                val existing = deviceBindingStore.findActiveByDeviceHash(deviceHash = deviceHash, nowEpochMs = now)
+                val existing = resolveOrMigrateActiveSession(deviceHash, previousDeviceHash, now)
                 if (existing != null && !ttlPolicy.isExpired(existing.expiresAtEpochMs, now)) {
                     val rotated =
                         deviceBindingStore.rotateRefreshToken(
@@ -81,9 +94,18 @@ class DefaultAnonymousSessionService(
                     )
                 } else {
                     deviceBindingStore.deleteByDeviceHash(deviceHash)
+                    if (previousDeviceHash != null) {
+                        deviceBindingStore.deleteInactiveByDeviceHash(previousDeviceHash, now)
+                    }
+                    val initialTtlHours =
+                        if (isDynamicTtlEnabled()) {
+                            anonymousAuthConfig.baseTtlHours
+                        } else {
+                            anonymousAuthConfig.ttlHours
+                        }
                     val expiresAt =
                         ttlPolicy.calculateExpiresAtEpochMs(
-                            ttlHours = anonymousAuthConfig.ttlHours.toInt(),
+                            ttlHours = initialTtlHours.toInt(),
                             nowEpochMs = now,
                         )
                     val created =
@@ -226,6 +248,52 @@ class DefaultAnonymousSessionService(
             ),
         )
 
+    private suspend fun enforceDeviceRateLimit(deviceHash: String) {
+        val store = rateLimitStore ?: return
+        if (!isRateLimitingEnabled()) return
+        val decision =
+            store.checkAndIncrement(
+                bucket = DEVICE_RATE_LIMIT_BUCKET,
+                subject = "device:$deviceHash",
+                limit = anonymousAuthConfig.deviceRequestsPerMinute,
+                windowSeconds = rateLimitWindowSeconds,
+            )
+        if (!decision.allowed) {
+            throw BackendDomainException(
+                AppError.RateLimited(
+                    details = mapOf("retryAfterSeconds" to decision.retryAfterSeconds.toString()),
+                ),
+            )
+        }
+    }
+
+    private fun resolveOrMigrateActiveSession(
+        currentDeviceHash: String,
+        previousDeviceHash: String?,
+        nowEpochMs: Long,
+    ): AnonymousSessionRecord? {
+        val current = deviceBindingStore.findActiveByDeviceHash(deviceHash = currentDeviceHash, nowEpochMs = nowEpochMs)
+        if (current != null || previousDeviceHash == null) {
+            return current
+        }
+        val legacy =
+            deviceBindingStore.findActiveByDeviceHash(deviceHash = previousDeviceHash, nowEpochMs = nowEpochMs)
+                ?: return null
+        deviceBindingStore.deleteInactiveByDeviceHash(deviceHash = currentDeviceHash, nowEpochMs = nowEpochMs)
+        val migrated =
+            deviceBindingStore.migrateDeviceHash(
+                sessionId = legacy.id,
+                expectedOldDeviceHash = previousDeviceHash,
+                newDeviceHash = currentDeviceHash,
+                nowEpochMs = nowEpochMs,
+            )
+        return if (migrated) {
+            legacy.copy(deviceHash = currentDeviceHash, updatedAtEpochMs = nowEpochMs)
+        } else {
+            deviceBindingStore.findActiveByDeviceHash(deviceHash = currentDeviceHash, nowEpochMs = nowEpochMs)
+        }
+    }
+
     private fun issueCappedAnonymousToken(
         issuer: TokenIssuer,
         userId: String,
@@ -256,5 +324,6 @@ class DefaultAnonymousSessionService(
         const val MAX_DEVICE_ID_LENGTH: Int = 256
         const val REFRESH_TOKEN_BYTES: Int = 32
         const val MILLIS_PER_SECOND: Long = 1_000L
+        const val DEVICE_RATE_LIMIT_BUCKET: String = "auth-anonymous-device"
     }
 }

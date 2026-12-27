@@ -157,6 +157,24 @@ interface DeviceBindingStore {
 
     fun deleteByDeviceHash(deviceHash: String): Int
 
+    fun deleteInactiveByDeviceHash(
+        deviceHash: String,
+        nowEpochMs: Long,
+    ): Int
+
+    fun migrateDeviceHash(
+        sessionId: String,
+        expectedOldDeviceHash: String,
+        newDeviceHash: String,
+        nowEpochMs: Long,
+    ): Boolean
+
+    fun extendExpirationIfGreater(
+        userId: String,
+        newExpiresAtEpochMs: Long,
+        nowEpochMs: Long,
+    ): Boolean
+
     fun purgeExpiredAndRevoked(
         nowEpochMs: Long,
         revokedBeforeEpochMs: Long,
