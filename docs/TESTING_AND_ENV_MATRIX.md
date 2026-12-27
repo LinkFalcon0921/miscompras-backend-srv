@@ -51,6 +51,7 @@ Cubre `EnvConfigMatrixSpec` (incluyendo límite de `≤ 600` líneas por archivo
 | `postgres-valkey-env` | PostgreSQL 17 | `true` (`200 UP`, `cache: "UP"`) | `false` (`FLAGS_CACHE_ENABLED=true`) | Bootstrap, Snapshot, SSE (`testDockerEnvMatrix`) |
 | `postgres-valkey-unleash-prod` | PostgreSQL 17 | `on` | `on` (mock HTTP en contenedor) | `logback-prod.xml` JSON (`ASYNC_STDOUT` + `requestId`) |
 | `invalid-fail-fast` | SQLite / env inválido | `tru` (inválido) | — | `ConfigValidationException` agrupada, cero fuga de secretos |
+| `postgres-valkey-anonymous-auth` | PostgreSQL 17 (`V1`–`V4`) | `true` | `false` (`FEATURE_AUTH_ANONYMOUS_ENABLED=true`) | `session_expiring_soon`, `401 ANONYMOUS_SESSION_EXPIRED`, liberación `card_edit_lock` y cero fugas en JSON (`ASYNC_STDOUT`) |
 
 - **Windows:**
   ```powershell

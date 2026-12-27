@@ -132,6 +132,26 @@ class DefaultCardEditLockService(
         return releasedCards.size
     }
 
+    override suspend fun releaseAllForUserAcrossRooms(actorUserId: String): Int {
+        val released = mutableListOf<LockKey>()
+        locks.entries.forEach { (key, state) ->
+            if (state.holderUserId == actorUserId && locks.remove(key, state)) {
+                released += key
+            }
+        }
+        released.forEach { key ->
+            publishBestEffort(
+                RoomBroadcastMessage.CardEditLockUpdated(
+                    roomId = key.roomId,
+                    cardId = key.cardId,
+                    holderUserId = null,
+                    expiresAtEpochMs = null,
+                ),
+            )
+        }
+        return released.size
+    }
+
     override fun getActiveLock(
         roomId: String,
         cardId: String,

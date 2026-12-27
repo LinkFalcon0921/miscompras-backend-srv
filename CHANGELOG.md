@@ -6,6 +6,17 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-27
+
+### Added
+- **Evento SSE `session_expiring_soon` y cierre controlado por TTL:** nuevo colaborador `DefaultAnonymousSessionSseMonitor` + `SseStreamFrame.SessionExpiringSoon` (`{ "expires_at": ..., "remaining_seconds": ... }`) con emisión única anti-spam al cruzar `warningThresholdEpochMs` (e inmediata una vez al reconectar en la última hora) y cierre limpio del stream al vencer la sesión.
+- **Código autoritativo `401 ANONYMOUS_SESSION_EXPIRED`:** acotado stateless de `exp` del JWT anónimo al TTL restante + claim `account_state="anonymous"` en `DefaultJwtTokenService` / `DefaultAnonymousSessionService`, mapeo a `StandardErrorResponse(code = "ANONYMOUS_SESSION_EXPIRED")` en `Security.kt` y `AuthErrorHandler` (REST, `/v1/auth/refresh` y admisión SSE).
+- **Reglas colaborativas al expirar y cableado de locks SSE:** `DefaultAnonymousSessionExpirationHandler` (invocado desde `DefaultAnonymousSessionCleanupJob`) libera locks en todas las salas (`releaseAllForUserAcrossRooms`), mantiene activas salas compartidas y archiva idempotente (`RoomState.ARCHIVED`, sin migración `V5`) salas de creador único; cableado `cardEditLockService = get()` en `DefaultRoomRealtimeService` (`DomainModule.kt`); hook `AnonymousSessionTtlUpgradeHook` (`NoOpAnonymousSessionTtlUpgradeHook`) en `createRoom` y `redeemInvite`.
+- **Pruebas y perfil Docker PostgreSQL:** suites `AnonymousSessionExpirationSpec` y `AnonymousSessionExpirationFlowSpec` (en `testSqliteLocal`) + perfil `postgres-valkey-anonymous-auth` en `DockerEnvMatrixIntegrationSpec` (`testDockerEnvMatrix`).
+
+### Changed
+- Versión del servicio actualizada a `0.8.2` (`gradle.properties`, `VersionInfo.kt`, `CHANGELOG.md`, `docs/ROADMAP_AND_VERSIONING.md` y `docs/TESTING_AND_ENV_MATRIX.md`).
+
 ## [0.8.1] - 2026-12-27
 
 ### Added

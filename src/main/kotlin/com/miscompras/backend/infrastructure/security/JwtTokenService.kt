@@ -65,6 +65,7 @@ class DefaultJwtTokenService(
     override fun generateToken(
         userId: String,
         expiresInSeconds: Long?,
+        accountState: String?,
     ): String {
         require(userId.isNotBlank()) { "userId must not be blank." }
         val ttlSeconds = expiresInSeconds ?: config.expirationSeconds
@@ -77,17 +78,23 @@ class DefaultJwtTokenService(
         val tokenId = idGenerator.nextId()
         require(tokenId.isNotBlank()) { "Generated tokenId (jti) must not be blank." }
 
-        return JWT
-            .create()
-            .withJWTId(tokenId)
-            .withIssuer(config.issuer)
-            .withAudience(config.audience)
-            .withSubject(userId)
-            .withClaim(CLAIM_TOKEN_TYPE, AuthenticatedPrincipalPayload.TOKEN_TYPE_ACCESS)
-            .withIssuedAt(issuedAt)
-            .withNotBefore(issuedAt)
-            .withExpiresAt(expiresAt)
-            .sign(algorithm)
+        val builder =
+            JWT
+                .create()
+                .withJWTId(tokenId)
+                .withIssuer(config.issuer)
+                .withAudience(config.audience)
+                .withSubject(userId)
+                .withClaim(CLAIM_TOKEN_TYPE, AuthenticatedPrincipalPayload.TOKEN_TYPE_ACCESS)
+                .withIssuedAt(issuedAt)
+                .withNotBefore(issuedAt)
+                .withExpiresAt(expiresAt)
+
+        if (!accountState.isNullOrBlank()) {
+            builder.withClaim(AuthenticatedPrincipalPayload.CLAIM_ACCOUNT_STATE, accountState.trim())
+        }
+
+        return builder.sign(algorithm)
     }
 
     override fun verifyToken(token: String): TokenVerificationResult {

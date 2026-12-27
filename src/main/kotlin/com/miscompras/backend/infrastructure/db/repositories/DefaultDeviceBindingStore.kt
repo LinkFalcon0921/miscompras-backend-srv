@@ -9,7 +9,6 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.greater
 import org.jetbrains.exposed.v1.core.isNotNull
 import org.jetbrains.exposed.v1.core.isNull
-import org.jetbrains.exposed.v1.core.less
 import org.jetbrains.exposed.v1.core.lessEq
 import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
@@ -55,6 +54,24 @@ class DefaultDeviceBindingStore(
                 .where { AnonymousAuthSessionsTable.previousRefreshTokenHash eq previousRefreshTokenHash }
                 .firstOrNull()
                 ?.toRecord()
+        }
+
+    override fun findByUserId(userId: String): AnonymousSessionRecord? =
+        sqlExceptionMapper.runMapped {
+            AnonymousAuthSessionsTable
+                .selectAll()
+                .where { AnonymousAuthSessionsTable.userId eq userId }
+                .firstOrNull()
+                ?.toRecord()
+        }
+
+    override fun findExpiredSessionUserIds(nowEpochMs: Long): List<String> =
+        sqlExceptionMapper.runMapped {
+            AnonymousAuthSessionsTable
+                .selectAll()
+                .where { AnonymousAuthSessionsTable.expiresAtEpochMs lessEq nowEpochMs }
+                .map { it[AnonymousAuthSessionsTable.userId] }
+                .distinct()
         }
 
     override fun create(record: AnonymousSessionRecord): AnonymousSessionRecord =
@@ -145,7 +162,7 @@ class DefaultDeviceBindingStore(
     ): Int =
         sqlExceptionMapper.runMapped {
             AnonymousAuthSessionsTable.deleteWhere {
-                (AnonymousAuthSessionsTable.expiresAtEpochMs less nowEpochMs) or
+                (AnonymousAuthSessionsTable.expiresAtEpochMs lessEq nowEpochMs) or
                     (
                         AnonymousAuthSessionsTable.revokedAtEpochMs.isNotNull() and
                             (AnonymousAuthSessionsTable.revokedAtEpochMs lessEq revokedBeforeEpochMs)

@@ -14,8 +14,10 @@ import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.common.IdGenerator
 import com.miscompras.backend.contracts.common.InfrastructureError
 import com.miscompras.backend.contracts.config.AnonymousAuthConfig
+import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.persistence.TransactionMode
 import com.miscompras.backend.contracts.persistence.TransactionRunner
+import com.miscompras.backend.contracts.security.AuthenticatedPrincipalPayload
 import com.miscompras.backend.contracts.security.TokenIssuer
 import com.miscompras.core.contracts.ApiErrorCode
 import org.slf4j.LoggerFactory
@@ -37,6 +39,7 @@ class DefaultAnonymousSessionService(
     private val clockProvider: ClockProvider,
     private val idGenerator: IdGenerator,
     private val isAnonymousAuthEnabled: () -> Boolean,
+    private val jwtExpirationSeconds: Long = JwtConfig.DEFAULT_EXPIRATION_SECONDS,
 ) : AnonymousSessionService {
     private val logger = LoggerFactory.getLogger(DefaultAnonymousSessionService::class.java)
     private val secureRandom = SecureRandom()
@@ -99,7 +102,13 @@ class DefaultAnonymousSessionService(
                 }
             }
 
-        val accessToken = issuer.generateToken(userId = record.userId)
+        val accessToken =
+            issueCappedAnonymousToken(
+                issuer = issuer,
+                userId = record.userId,
+                nowEpochMs = now,
+                sessionExpiresAtEpochMs = record.expiresAtEpochMs,
+            )
         return AuthSessionResponse(
             accessToken = accessToken,
             refreshToken = rawRefreshToken,
@@ -124,11 +133,15 @@ class DefaultAnonymousSessionService(
         val newRawRefreshToken = generateOpaqueRefreshToken()
         val newRefreshTokenHash = sha256Hex(newRawRefreshToken)
 
+        var expiredDetected = false
         val rotated =
             transactionRunner.execute(TransactionMode.ReadWrite) {
                 val existing = deviceBindingStore.findByRefreshTokenHash(currentHash)
                 if (existing != null) {
-                    if (existing.revokedAtEpochMs != null || ttlPolicy.isExpired(existing.expiresAtEpochMs, now)) {
+                    if (existing.revokedAtEpochMs != null) {
+                        null
+                    } else if (ttlPolicy.isExpired(existing.expiresAtEpochMs, now)) {
+                        expiredDetected = true
                         null
                     } else {
                         deviceBindingStore.rotateRefreshToken(
@@ -150,11 +163,26 @@ class DefaultAnonymousSessionService(
                     }
                     null
                 }
-            } ?: throw BackendDomainException(
-                AppError.Unauthorized(message = "Refresh token is invalid, expired, or revoked."),
-            )
+            } ?: if (expiredDetected) {
+                throw BackendDomainException(
+                    AppError.Unauthorized(
+                        message = "Anonymous session has expired.",
+                        details = mapOf("reason" to AuthenticatedPrincipalPayload.ERROR_CODE_ANONYMOUS_SESSION_EXPIRED),
+                    ),
+                )
+            } else {
+                throw BackendDomainException(
+                    AppError.Unauthorized(message = "Refresh token is invalid, expired, or revoked."),
+                )
+            }
 
-        val accessToken = issuer.generateToken(userId = rotated.userId)
+        val accessToken =
+            issueCappedAnonymousToken(
+                issuer = issuer,
+                userId = rotated.userId,
+                nowEpochMs = now,
+                sessionExpiresAtEpochMs = rotated.expiresAtEpochMs,
+            )
         return AuthSessionResponse(
             accessToken = accessToken,
             refreshToken = newRawRefreshToken,
@@ -198,6 +226,21 @@ class DefaultAnonymousSessionService(
             ),
         )
 
+    private fun issueCappedAnonymousToken(
+        issuer: TokenIssuer,
+        userId: String,
+        nowEpochMs: Long,
+        sessionExpiresAtEpochMs: Long,
+    ): String {
+        val remainingSeconds = ((sessionExpiresAtEpochMs - nowEpochMs) / MILLIS_PER_SECOND).coerceAtLeast(1L)
+        val effectiveTtlSeconds = minOf(jwtExpirationSeconds, remainingSeconds)
+        return issuer.generateToken(
+            userId = userId,
+            expiresInSeconds = effectiveTtlSeconds,
+            accountState = AuthSessionResponse.ACCOUNT_STATE_ANONYMOUS,
+        )
+    }
+
     private fun generateOpaqueRefreshToken(): String {
         val bytes = ByteArray(REFRESH_TOKEN_BYTES)
         secureRandom.nextBytes(bytes)
@@ -212,5 +255,6 @@ class DefaultAnonymousSessionService(
     private companion object {
         const val MAX_DEVICE_ID_LENGTH: Int = 256
         const val REFRESH_TOKEN_BYTES: Int = 32
+        const val MILLIS_PER_SECOND: Long = 1_000L
     }
 }
