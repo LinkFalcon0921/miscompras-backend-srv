@@ -84,6 +84,7 @@ class DefaultEnvConfigLoader(
             jwt = checkNotNull(securitySection.jwt),
             cors = checkNotNull(securitySection.cors),
             rateLimit = securitySection.rateLimit,
+            anonymousAuth = checkNotNull(securitySection.anonymousAuth),
             envelopePolicy = runtimeSection.envelopePolicy,
             pagination = runtimeSection.pagination,
             sse = runtimeSection.sse,

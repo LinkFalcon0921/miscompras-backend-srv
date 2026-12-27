@@ -6,6 +6,17 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-27
+
+### Added
+- **Contratos de sesiones anónimas (`:contracts`):** interfaces segregadas `AnonymousSessionService`, `AuthIdentityPort` y `DeviceBindingStore`, junto con DTOs inmutables (`AnonymousSessionRequest`, `RefreshTokenRequest`, `AuthSessionResponse`, `AuthLogoutResponse`, `AnonymousSessionRecord`) y `AnonymousAuthConfig` sanitizados mediante `SafeObjectLogFormatter`.
+- **Persistencia dual Flyway `V3__anonymous_auth_sessions.sql` (PostgreSQL y SQLite):** tabla `anonymous_auth_sessions` con `device_hash` (SHA-256 con pepper), `user_id`, `refresh_token_hash`, `created_at_epoch_ms`, `expires_at_epoch_ms` (persistido en BD, no en Valkey) y `revoked_at_epoch_ms`, más `AnonymousAuthSessionsTable` y `DefaultDeviceBindingStore` JDBC no-`suspend`.
+- **Endpoints `/v1/auth/*` y seguridad:** `POST /v1/auth/anonymous` (público con `RateLimitProfile.AUTH_ANONYMOUS`), `POST /v1/auth/refresh` (rotación atómica y rechazo `401` tras expirar o revocar) y `POST /v1/auth/logout` (autenticado), gobernados por el feature flag `auth_anonymous_enabled` y configuración fail-fast `ANON_ACCOUNT_TTL_HOURS` (`1..72` h, default `72`).
+- **Sanitización de logs y pruebas:** redacción explícita de `/v1/auth/*` en `Logging.kt`, `AnonymousAuthContractsSpec` y `AnonymousAuthRoutesSpec` integrada en `testSqliteLocal`.
+
+### Changed
+- Versión del servicio actualizada a `0.8.0` (`gradle.properties`, `VersionInfo.kt`, `CHANGELOG.md` y `docs/ROADMAP_AND_VERSIONING.md`).
+
 ## [0.7.9] - 2026-12-27
 
 ### Added

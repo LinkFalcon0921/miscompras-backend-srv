@@ -64,7 +64,22 @@ class SecretKeyRedactionLink : SafeRedactionChainLink() {
 
     private companion object {
         val SENSITIVE_KEY_MARKERS =
-            setOf("password", "secret", "token", "apikey", "api_key", "credential", "private", "auth")
+            setOf(
+                "password",
+                "secret",
+                "token",
+                "apikey",
+                "api_key",
+                "credential",
+                "private",
+                "auth",
+                "email",
+                "deviceinstallation",
+                "device_installation",
+                "devicehash",
+                "device_hash",
+                "pepper",
+            )
     }
 }
 

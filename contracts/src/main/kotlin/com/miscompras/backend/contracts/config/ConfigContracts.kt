@@ -459,6 +459,7 @@ data class AppConfig(
     val jwt: JwtConfig,
     val cors: CorsConfig,
     val rateLimit: RateLimitConfig,
+    val anonymousAuth: AnonymousAuthConfig = AnonymousAuthConfig(),
     val server: ServerConfig = ServerConfig(port = port, logLevel = logLevel),
     val envelopePolicy: EnvelopePolicyConfig = EnvelopePolicyConfig(),
     val pagination: PaginationLimitsConfig = PaginationLimitsConfig(),
@@ -520,6 +521,7 @@ data class AppConfig(
             "dbAccessMode" to dbAccessMode,
             "redis" to redis,
             "jwt" to jwt,
+            "anonymousAuth" to anonymousAuth,
             "featureFlagRuntime" to featureFlagRuntime,
             "backendBootstrapSecret" to backendBootstrapSecret,
         )

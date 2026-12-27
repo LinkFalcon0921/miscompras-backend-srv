@@ -1,5 +1,6 @@
 package com.miscompras.backend.di
 
+import com.miscompras.backend.application.services.DefaultAnonymousSessionService
 import com.miscompras.backend.application.services.DefaultCardEditLockService
 import com.miscompras.backend.application.services.DefaultCardService
 import com.miscompras.backend.application.services.DefaultInviteService
@@ -10,7 +11,11 @@ import com.miscompras.backend.application.services.DefaultRoomService
 import com.miscompras.backend.application.services.DefaultRoomSnapshotService
 import com.miscompras.backend.application.services.DefaultSettlementService
 import com.miscompras.backend.application.services.DefaultTimelineService
+import com.miscompras.backend.contracts.auth.AnonymousSessionService
+import com.miscompras.backend.contracts.auth.AuthIdentityPort
 import com.miscompras.backend.contracts.config.AppConfig
+import com.miscompras.backend.contracts.config.BackendFeatureFlag
+import com.miscompras.backend.contracts.config.JwtMode
 import com.miscompras.backend.contracts.domain.CardService
 import com.miscompras.backend.contracts.domain.InviteService
 import com.miscompras.backend.contracts.domain.MemberService
@@ -21,6 +26,13 @@ import com.miscompras.backend.contracts.domain.TimelineService
 import com.miscompras.backend.contracts.realtime.CardEditLockService
 import com.miscompras.backend.contracts.realtime.RealtimePublisherPort
 import com.miscompras.backend.contracts.realtime.RoomRealtimeService
+import com.miscompras.backend.contracts.security.TokenIssuer
+import com.miscompras.backend.flags.toFlagEnvironment
+import com.miscompras.core.contracts.flags.FeatureFlagEvaluator
+import com.miscompras.core.contracts.flags.FlagEnvironmentKeyMapper
+import com.miscompras.core.models.FlagEvaluationContext
+import com.miscompras.core.models.FlagPlatform
+import org.koin.dsl.binds
 import org.koin.dsl.module
 
 val domainModule =
@@ -125,4 +137,35 @@ val domainModule =
                 clockProvider = get(),
             )
         }
+        single<AnonymousSessionService> {
+            val appConfig = get<AppConfig>()
+            val flagEvaluator = get<FeatureFlagEvaluator>()
+            val envKeyMapper = get<FlagEnvironmentKeyMapper>()
+            val backendContext =
+                FlagEvaluationContext(
+                    platform = FlagPlatform.BACKEND,
+                    environment = envKeyMapper.toFlagEnvironment(appConfig.environment),
+                )
+            val issuer =
+                if (appConfig.jwt.mode == JwtMode.HMAC) {
+                    get<TokenIssuer>()
+                } else {
+                    null
+                }
+            DefaultAnonymousSessionService(
+                transactionRunner = get(),
+                deviceBindingStore = get(),
+                tokenIssuer = issuer,
+                anonymousAuthConfig = appConfig.anonymousAuth,
+                clockProvider = get(),
+                idGenerator = get(),
+                isAnonymousAuthEnabled = {
+                    flagEvaluator.evaluateBoolean(
+                        key = BackendFeatureFlag.AUTH_ANONYMOUS_ENABLED.wireKey,
+                        context = backendContext,
+                        defaultValue = BackendFeatureFlag.AUTH_ANONYMOUS_ENABLED.defaultEnabled,
+                    )
+                },
+            )
+        } binds arrayOf(AuthIdentityPort::class)
     }

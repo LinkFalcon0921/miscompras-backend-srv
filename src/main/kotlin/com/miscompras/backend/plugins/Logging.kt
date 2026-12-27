@@ -33,8 +33,13 @@ fun Application.configureLogging() {
             val status = call.response.status()?.value ?: 0
             val method = call.request.httpMethod.value
             val path = call.request.path()
-            // Zero-Knowledge / Security boundary: never log Authorization, Cookie, X-Client-Attestation, or payloads.
-            "$method $path -> $status"
+            // Zero-Knowledge / Security boundary: never log Authorization, Cookie, X-Client-Attestation,
+            // query parameters, tokens, or request/response payloads (especially on /v1/auth/*).
+            if (path.startsWith("/v1/auth/")) {
+                "$method $path [redacted-auth] -> $status"
+            } else {
+                "$method $path -> $status"
+            }
         }
     }
 }
