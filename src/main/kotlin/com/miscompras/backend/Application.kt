@@ -1,6 +1,7 @@
 package com.miscompras.backend
 
 import com.miscompras.backend.config.DefaultEnvConfigLoader
+import com.miscompras.backend.contracts.auth.AnonymousSessionService
 import com.miscompras.backend.contracts.cache.CacheStore
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.BackendFeatureFlag
@@ -35,6 +36,7 @@ import com.miscompras.backend.plugins.configureSerialization
 import com.miscompras.backend.plugins.configureSse
 import com.miscompras.backend.plugins.configureStatusPages
 import com.miscompras.backend.routes.DEFAULT_BODY_JSON_OVERHEAD_BYTES
+import com.miscompras.backend.routes.anonymousAuthRoutes
 import com.miscompras.backend.routes.bootstrapRoutes
 import com.miscompras.backend.routes.cardRoutes
 import com.miscompras.backend.routes.healthRoutes
@@ -96,6 +98,7 @@ fun Application.module(
     val roomRealtimeService: RoomRealtimeService by inject()
     val roomService: RoomService by inject()
     val roomSnapshotService: RoomSnapshotService by inject()
+    val anonymousSessionService: AnonymousSessionService by inject()
     val memberService: MemberService by inject()
     val inviteService: InviteService by inject()
     val cardService: CardService by inject()
@@ -230,6 +233,7 @@ fun Application.module(
             environmentKeyMapper = environmentKeyMapper,
             backendSecretVerifier = backendSecretVerifier,
         )
+        anonymousAuthRoutes(anonymousSessionService = anonymousSessionService)
         roomRoutes(
             roomService = roomService,
             idempotencyCoordinator = idempotencyCoordinator,

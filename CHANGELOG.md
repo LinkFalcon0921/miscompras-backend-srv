@@ -6,6 +6,36 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-27
+
+### Added
+- **Contratos de sesiones anónimas (`:contracts`):** interfaces segregadas `AnonymousSessionService`, `AuthIdentityPort` y `DeviceBindingStore`, junto con DTOs inmutables (`AnonymousSessionRequest`, `RefreshTokenRequest`, `AuthSessionResponse`, `AuthLogoutResponse`, `AnonymousSessionRecord`) y `AnonymousAuthConfig` sanitizados mediante `SafeObjectLogFormatter`.
+- **Persistencia dual Flyway `V3__anonymous_auth_sessions.sql` (PostgreSQL y SQLite):** tabla `anonymous_auth_sessions` con `device_hash` (SHA-256 con pepper), `user_id`, `refresh_token_hash`, `created_at_epoch_ms`, `expires_at_epoch_ms` (persistido en BD, no en Valkey) y `revoked_at_epoch_ms`, más `AnonymousAuthSessionsTable` y `DefaultDeviceBindingStore` JDBC no-`suspend`.
+- **Endpoints `/v1/auth/*` y seguridad:** `POST /v1/auth/anonymous` (público con `RateLimitProfile.AUTH_ANONYMOUS`), `POST /v1/auth/refresh` (rotación atómica y rechazo `401` tras expirar o revocar) y `POST /v1/auth/logout` (autenticado), gobernados por el feature flag `auth_anonymous_enabled` y configuración fail-fast `ANON_ACCOUNT_TTL_HOURS` (`1..72` h, default `72`).
+- **Sanitización de logs y pruebas:** redacción explícita de `/v1/auth/*` en `Logging.kt`, `AnonymousAuthContractsSpec` y `AnonymousAuthRoutesSpec` integrada en `testSqliteLocal`.
+
+### Changed
+- Versión del servicio actualizada a `0.8.0` (`gradle.properties`, `VersionInfo.kt`, `CHANGELOG.md` y `docs/ROADMAP_AND_VERSIONING.md`).
+
+## [0.7.9] - 2026-12-27
+
+### Added
+- **Fábrica JDBC ↔ R2DBC (`DatabaseRuntimeFactory` / `DefaultDatabaseRuntimeFactory`):** contratos `DbAccessMode` (`JDBC` activo, `R2DBC` reservado), `DatabaseRuntimeHandle` (`AutoCloseable`) y `DatabaseRuntimeFactory` en `:contracts`, con implementación en `infrastructure/db/` conectada en `DatabaseModule`.
+- **Configuración fail-fast `DB_ACCESS_MODE`:** soporte en `DatabaseConfigSectionLoader` (default `jdbc`), rechazo explícito con `ConfigValidationException` para `r2dbc` o valores inválidos, sanitización vía `SafeObjectLogFormatter`, documentación en `.env.example` / `docs/TESTING_AND_ENV_MATRIX.md`, y suite `DefaultDatabaseRuntimeFactorySpec`.
+
+### Changed
+- Versión del servicio actualizada a `0.7.9` (`gradle.properties` y `docs/ROADMAP_AND_VERSIONING.md`).
+
+## [0.7.8] - 2026-12-27
+
+### Added
+- **`M3` (`SafeObjectLogFormatter` CoR + Strategy):** nuevo formateador de redacción (`SecretKeyRedactionLink`, `UrlCredentialsRedactionLink`, `BearerAndJwtRedactionLink`) aplicado en `toString()` de `ConfigContracts.kt` y `FeatureFlagRuntimeContracts.kt`, cubierto por `SafeObjectLogFormatterSpec`.
+- **Coordinación SSE de edición concurrente de tarjetas:** `CardEditLockService` / `DefaultCardEditLockService` (lock-free `ConcurrentHashMap` + TTL vía `ClockProvider`, cero `runBlocking`), evento `RoomBroadcastMessage.CardEditLockUpdated` / `SseStreamFrame.CardEditLock` (`card_edit_lock`), liberación automática al desconectarse el cliente en `DefaultRoomRealtimeService`, y suite `CardEditLockServiceSpec`.
+- **Documentación JWT segregada y lineal:** nuevas guías autónomas `docs/JWT_MODE_HS256_GUIDE.md` y `docs/JWT_MODE_JWKS_GUIDE.md`, dejando `docs/JWT_AUTH_MODES.md` como índice mínimo de 2 enlaces.
+
+### Changed
+- Versión del servicio actualizada a `0.7.8` (`gradle.properties`, `VersionInfo.kt` y `docs/ROADMAP_AND_VERSIONING.md`).
+
 ## [0.7.7] - 2026-12-26
 
 ### Changed
