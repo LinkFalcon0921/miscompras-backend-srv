@@ -1,5 +1,6 @@
 package com.miscompras.backend.routes
 
+import com.miscompras.backend.errors.isClientDisconnect
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.booleans.shouldBeFalse
