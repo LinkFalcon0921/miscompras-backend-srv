@@ -1,0 +1,246 @@
+package com.miscompras.backend.application.services
+
+import com.auth0.jwt.JWT
+import com.miscompras.backend.contracts.auth.AuthLogoutResponse
+import com.miscompras.backend.contracts.auth.OidcAuthClient
+import com.miscompras.backend.contracts.auth.OidcCallbackRedirect
+import com.miscompras.backend.contracts.auth.OidcHandoffPayload
+import com.miscompras.backend.contracts.auth.OidcPendingState
+import com.miscompras.backend.contracts.auth.OidcSessionResponse
+import com.miscompras.backend.contracts.auth.OidcStateStore
+import com.miscompras.backend.contracts.auth.RauthyOidcAuthService
+import com.miscompras.backend.contracts.common.AppError
+import com.miscompras.backend.contracts.common.BackendDomainException
+import com.miscompras.backend.contracts.common.ClockProvider
+import com.miscompras.backend.contracts.common.InfrastructureError
+import com.miscompras.backend.contracts.config.RauthyOidcConfig
+import com.miscompras.backend.contracts.security.AuthProviderManager
+import com.miscompras.backend.contracts.security.TokenVerificationResult
+import com.miscompras.backend.infrastructure.auth.rauthy.PkceGenerator
+import io.ktor.http.encodeURLParameter
+import java.security.MessageDigest
+
+/**
+ * Orchestrates Rauthy OIDC Authorization Code + PKCE (`S256`) using Valkey atomic `getAndDelete`
+ * for both `state` and single-use `handoff_code` exchange (`0.8.4`).
+ */
+class DefaultRauthyOidcAuthService(
+    private val config: RauthyOidcConfig,
+    private val stateStore: OidcStateStore,
+    private val oidcClient: OidcAuthClient,
+    private val authProviderManager: AuthProviderManager,
+    private val clockProvider: ClockProvider,
+    private val isRauthyOidcEnabled: () -> Boolean,
+    private val pkceGenerator: PkceGenerator = PkceGenerator(),
+) : RauthyOidcAuthService {
+    override suspend fun buildLoginRedirectUrl(returnTo: String?): String {
+        ensureEnabled()
+        val validatedReturnTo = validateReturnToOrNull(returnTo)
+        val state = pkceGenerator.generateOpaqueValue()
+        val nonce = pkceGenerator.generateOpaqueValue()
+        val codeVerifier = pkceGenerator.generateOpaqueValue(PkceGenerator.CODE_VERIFIER_BYTES)
+        val codeChallenge = pkceGenerator.generateCodeChallengeS256(codeVerifier)
+
+        stateStore.saveState(
+            rawState = state,
+            pending =
+                OidcPendingState(
+                    nonce = nonce,
+                    codeVerifier = codeVerifier,
+                    redirectUri = config.redirectUri,
+                    returnTo = validatedReturnTo,
+                    createdAtEpochMs = clockProvider.nowEpochMillis(),
+                ),
+            ttlSeconds = config.stateTtlSeconds,
+        )
+
+        val authorizeBase = "${config.normalizedPublicBaseUrl}$AUTHORIZE_PATH"
+        return buildString {
+            append(authorizeBase)
+            append("?response_type=code")
+            append("&client_id=").append(config.clientId.encodeURLParameter())
+            append("&redirect_uri=").append(config.redirectUri.encodeURLParameter())
+            append("&scope=").append(config.scopes.encodeURLParameter())
+            append("&state=").append(state.encodeURLParameter())
+            append("&nonce=").append(nonce.encodeURLParameter())
+            append("&code_challenge=").append(codeChallenge.encodeURLParameter())
+            append("&code_challenge_method=S256")
+        }
+    }
+
+    override suspend fun handleCallback(
+        code: String,
+        state: String,
+    ): OidcCallbackRedirect {
+        ensureEnabled()
+        val trimmedCode = code.trim()
+        val trimmedState = state.trim()
+        if (trimmedCode.isEmpty() || trimmedState.isEmpty()) {
+            throw BackendDomainException(
+                AppError.Unauthorized(message = "Missing OIDC authorization code or state."),
+            )
+        }
+
+        val pending =
+            stateStore.consumeState(trimmedState)
+                ?: throw BackendDomainException(
+                    AppError.Unauthorized(message = "OIDC state is invalid, expired, or already used."),
+                )
+
+        val tokenResponse =
+            oidcClient.exchangeAuthorizationCode(
+                code = trimmedCode,
+                codeVerifier = pending.codeVerifier,
+                redirectUri = pending.redirectUri,
+            )
+
+        verifyNonceIfPresent(idToken = tokenResponse.idToken, expectedNonce = pending.nonce)
+
+        val verified = authProviderManager.verifyToken(tokenResponse.accessToken)
+        val principal =
+            when (verified) {
+                is TokenVerificationResult.Valid -> verified.principal
+                is TokenVerificationResult.Expired,
+                is TokenVerificationResult.Invalid,
+                -> throw BackendDomainException(
+                    AppError.Unauthorized(message = "OIDC access token failed verification."),
+                )
+            }
+
+        val handoffCode = pkceGenerator.generateOpaqueValue()
+        stateStore.saveHandoff(
+            rawHandoffCode = handoffCode,
+            payload =
+                OidcHandoffPayload(
+                    accessToken = tokenResponse.accessToken,
+                    refreshToken = tokenResponse.refreshToken,
+                    expiresIn = tokenResponse.expiresIn,
+                    tokenType = tokenResponse.tokenType,
+                    userId = principal.userId,
+                ),
+            ttlSeconds = config.handoffTtlSeconds,
+        )
+
+        val targetBase = pending.returnTo ?: config.allowedReturnUris.firstOrNull() ?: DEFAULT_MOBILE_CALLBACK_URI
+        val separator = if (targetBase.contains('?')) '&' else '?'
+        return OidcCallbackRedirect(
+            redirectUrl = "$targetBase${separator}code=${handoffCode.encodeURLParameter()}",
+        )
+    }
+
+    override suspend fun exchangeHandoffCode(handoffCode: String): OidcSessionResponse {
+        ensureEnabled()
+        val trimmed = handoffCode.trim()
+        if (trimmed.isEmpty()) {
+            throw BackendDomainException(
+                AppError.Unauthorized(message = "Handoff code is missing or invalid."),
+            )
+        }
+        val payload =
+            stateStore.consumeHandoff(trimmed)
+                ?: throw BackendDomainException(
+                    AppError.Unauthorized(message = "Handoff code is invalid, expired, or already used."),
+                )
+        return OidcSessionResponse(
+            accessToken = payload.accessToken,
+            refreshToken = payload.refreshToken,
+            expiresIn = payload.expiresIn,
+            tokenType = payload.tokenType,
+            userId = payload.userId,
+            accountState = ACCOUNT_STATE_AUTHENTICATED,
+        )
+    }
+
+    override suspend fun refreshSession(refreshToken: String): OidcSessionResponse {
+        ensureEnabled()
+        val trimmed = refreshToken.trim()
+        if (trimmed.isEmpty()) {
+            throw BackendDomainException(
+                AppError.Unauthorized(message = "Refresh token is missing or invalid."),
+            )
+        }
+        val tokenResponse = oidcClient.refreshToken(trimmed)
+        val verified = authProviderManager.verifyToken(tokenResponse.accessToken)
+        val principal =
+            when (verified) {
+                is TokenVerificationResult.Valid -> verified.principal
+                is TokenVerificationResult.Expired,
+                is TokenVerificationResult.Invalid,
+                -> throw BackendDomainException(
+                    AppError.Unauthorized(message = "Refreshed OIDC access token failed verification."),
+                )
+            }
+        return OidcSessionResponse(
+            accessToken = tokenResponse.accessToken,
+            refreshToken = tokenResponse.refreshToken,
+            expiresIn = tokenResponse.expiresIn,
+            tokenType = tokenResponse.tokenType,
+            userId = principal.userId,
+            accountState = ACCOUNT_STATE_AUTHENTICATED,
+        )
+    }
+
+    override suspend fun logout(refreshToken: String?): AuthLogoutResponse {
+        if (!refreshToken.isNullOrBlank()) {
+            oidcClient.revokeRefreshToken(refreshToken.trim())
+        }
+        return AuthLogoutResponse(revoked = true)
+    }
+
+    private fun ensureEnabled() {
+        if (!isRauthyOidcEnabled() || !config.enabled) {
+            throw BackendDomainException(
+                AppError.Infrastructure(
+                    cause =
+                        InfrastructureError.Unavailable(
+                            component = "rauthy_oidc",
+                            message = "Rauthy OIDC authentication is currently disabled.",
+                        ),
+                ),
+            )
+        }
+    }
+
+    private fun validateReturnToOrNull(rawReturnTo: String?): String? {
+        val candidate = rawReturnTo?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val allowed = config.allowedReturnUris
+        if (allowed.isEmpty() || allowed.none { prefix -> candidate.startsWith(prefix) }) {
+            throw BackendDomainException(
+                AppError.InvalidPayload(message = "Requested return_to URI is not in RAUTHY_ALLOWED_RETURN_URIS."),
+            )
+        }
+        return candidate
+    }
+
+    private fun verifyNonceIfPresent(
+        idToken: String?,
+        expectedNonce: String,
+    ) {
+        if (idToken.isNullOrBlank()) {
+            throw BackendDomainException(
+                AppError.Unauthorized(message = "OIDC response is missing id_token required for nonce verification."),
+            )
+        }
+        val actualNonce =
+            runCatching { JWT.decode(idToken).getClaim("nonce")?.asString() }.getOrNull()
+                ?: throw BackendDomainException(
+                    AppError.Unauthorized(message = "OIDC id_token is missing nonce claim."),
+                )
+        val matches =
+            MessageDigest.isEqual(
+                actualNonce.toByteArray(Charsets.UTF_8),
+                expectedNonce.toByteArray(Charsets.UTF_8),
+            )
+        if (!matches) {
+            throw BackendDomainException(
+                AppError.Unauthorized(message = "OIDC nonce verification failed."),
+            )
+        }
+    }
+
+    companion object {
+        const val AUTHORIZE_PATH: String = "/auth/v1/oidc/authorize"
+        const val DEFAULT_MOBILE_CALLBACK_URI: String = "miscompras://auth/callback"
+        const val ACCOUNT_STATE_AUTHENTICATED: String = "authenticated"
+    }
+}
