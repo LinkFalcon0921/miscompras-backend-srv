@@ -1,5 +1,6 @@
 package com.miscompras.backend.application.services
 
+import com.miscompras.backend.contracts.auth.AnonymousSessionTtlUpgradeHook
 import com.miscompras.backend.contracts.common.BackendDomainException
 import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.common.IdGenerator
@@ -40,6 +41,7 @@ class DefaultInviteService(
     private val idGenerator: IdGenerator,
     private val secureRandom: SecureRandom = SecureRandom(),
     private val realtimePublisher: RealtimePublisherPort? = null,
+    private val ttlUpgradeHook: AnonymousSessionTtlUpgradeHook? = null,
 ) : InviteService {
     override suspend fun createInvite(command: CreateInviteCommand): CreatedInviteResult {
         if (command.maxUses <= 0 || command.ttlSeconds <= 0L) {
@@ -220,6 +222,7 @@ class DefaultInviteService(
                     )
             }
         realtimePublisher?.publishTimelineEvent(envelope)
+        ttlUpgradeHook?.onRoomMembershipEstablished(userId = command.actorUserId, roomId = redeemedResult.invite.roomId)
         return redeemedResult
     }
 

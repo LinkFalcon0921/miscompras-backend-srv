@@ -1,8 +1,11 @@
 package com.miscompras.backend.di
 
 import com.miscompras.backend.application.services.DefaultAnonymousSessionCleanupJob
+import com.miscompras.backend.application.services.DefaultAnonymousSessionExpirationHandler
 import com.miscompras.backend.application.services.DefaultAnonymousSessionService
+import com.miscompras.backend.application.services.DefaultAnonymousSessionSseMonitor
 import com.miscompras.backend.application.services.DefaultAnonymousSessionTtlPolicy
+import com.miscompras.backend.application.services.DefaultAnonymousSessionTtlUpgradeHook
 import com.miscompras.backend.application.services.DefaultCardEditLockService
 import com.miscompras.backend.application.services.DefaultCardService
 import com.miscompras.backend.application.services.DefaultInviteService
@@ -14,8 +17,10 @@ import com.miscompras.backend.application.services.DefaultRoomSnapshotService
 import com.miscompras.backend.application.services.DefaultSettlementService
 import com.miscompras.backend.application.services.DefaultTimelineService
 import com.miscompras.backend.contracts.auth.AnonymousSessionCleanupJob
+import com.miscompras.backend.contracts.auth.AnonymousSessionExpirationHandler
 import com.miscompras.backend.contracts.auth.AnonymousSessionService
 import com.miscompras.backend.contracts.auth.AnonymousSessionTtlPolicy
+import com.miscompras.backend.contracts.auth.AnonymousSessionTtlUpgradeHook
 import com.miscompras.backend.contracts.auth.AuthIdentityPort
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.BackendFeatureFlag
@@ -46,6 +51,30 @@ val domainModule =
                 roomEventBroadcaster = get(),
             )
         }
+        single<AnonymousSessionTtlUpgradeHook> {
+            val appConfig = get<AppConfig>()
+            val flagEvaluator = get<FeatureFlagEvaluator>()
+            val envKeyMapper = get<FlagEnvironmentKeyMapper>()
+            val backendContext =
+                FlagEvaluationContext(
+                    platform = FlagPlatform.BACKEND,
+                    environment = envKeyMapper.toFlagEnvironment(appConfig.environment),
+                )
+            DefaultAnonymousSessionTtlUpgradeHook(
+                transactionRunner = get(),
+                deviceBindingStore = get(),
+                anonymousAuthConfig = appConfig.anonymousAuth,
+                ttlPolicy = get(),
+                clockProvider = get(),
+                isDynamicTtlEnabled = {
+                    flagEvaluator.evaluateBoolean(
+                        key = BackendFeatureFlag.AUTH_ANONYMOUS_DYNAMIC_TTL_ENABLED.wireKey,
+                        context = backendContext,
+                        defaultValue = BackendFeatureFlag.AUTH_ANONYMOUS_DYNAMIC_TTL_ENABLED.defaultEnabled,
+                    )
+                },
+            )
+        }
         single<RoomService> {
             DefaultRoomService(
                 transactionRunner = get(),
@@ -57,6 +86,7 @@ val domainModule =
                 clockProvider = get(),
                 idGenerator = get(),
                 realtimePublisher = get(),
+                ttlUpgradeHook = get(),
             )
         }
         single<MemberService> {
@@ -78,6 +108,7 @@ val domainModule =
                 clockProvider = get(),
                 idGenerator = get(),
                 realtimePublisher = get(),
+                ttlUpgradeHook = get(),
             )
         }
         single<CardService> {
@@ -120,6 +151,21 @@ val domainModule =
                 clockProvider = get(),
             )
         }
+        single<AnonymousSessionTtlPolicy> { DefaultAnonymousSessionTtlPolicy() }
+        single<DefaultAnonymousSessionSseMonitor> {
+            DefaultAnonymousSessionSseMonitor(
+                ttlPolicy = get(),
+                clockProvider = get(),
+            )
+        }
+        single<AnonymousSessionExpirationHandler> {
+            DefaultAnonymousSessionExpirationHandler(
+                transactionRunner = get(),
+                roomRepository = get(),
+                memberRepository = get(),
+                cardEditLockService = get(),
+            )
+        }
         single<RoomRealtimeService> {
             DefaultRoomRealtimeService(
                 transactionRunner = get(),
@@ -129,6 +175,10 @@ val domainModule =
                 roomEventBroadcaster = get(),
                 sseConfig = get<AppConfig>().sse,
                 clockProvider = get(),
+                cardEditLockService = get(),
+                deviceBindingStore = get(),
+                ttlPolicy = get(),
+                sessionSseMonitor = get(),
             )
         }
         single<RoomSnapshotService> {
@@ -141,13 +191,13 @@ val domainModule =
                 clockProvider = get(),
             )
         }
-        single<AnonymousSessionTtlPolicy> { DefaultAnonymousSessionTtlPolicy() }
         single<AnonymousSessionCleanupJob> {
             DefaultAnonymousSessionCleanupJob(
                 transactionRunner = get(),
                 deviceBindingStore = get(),
                 anonymousAuthConfig = get<AppConfig>().anonymousAuth,
                 clockProvider = get(),
+                expirationHandler = get(),
             )
         }
         single<AnonymousSessionService> {
@@ -178,6 +228,23 @@ val domainModule =
                         key = BackendFeatureFlag.AUTH_ANONYMOUS_ENABLED.wireKey,
                         context = backendContext,
                         defaultValue = BackendFeatureFlag.AUTH_ANONYMOUS_ENABLED.defaultEnabled,
+                    )
+                },
+                jwtExpirationSeconds = appConfig.jwt.expirationSeconds,
+                rateLimitStore = get(),
+                rateLimitWindowSeconds = appConfig.rateLimit.refillPeriodSeconds,
+                isRateLimitingEnabled = {
+                    flagEvaluator.evaluateBoolean(
+                        key = BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey,
+                        context = backendContext,
+                        defaultValue = BackendFeatureFlag.RATE_LIMITING_ENABLED.defaultEnabled,
+                    )
+                },
+                isDynamicTtlEnabled = {
+                    flagEvaluator.evaluateBoolean(
+                        key = BackendFeatureFlag.AUTH_ANONYMOUS_DYNAMIC_TTL_ENABLED.wireKey,
+                        context = backendContext,
+                        defaultValue = BackendFeatureFlag.AUTH_ANONYMOUS_DYNAMIC_TTL_ENABLED.defaultEnabled,
                     )
                 },
             )

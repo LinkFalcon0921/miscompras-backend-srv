@@ -1,7 +1,9 @@
 package com.miscompras.backend.infrastructure.security
 
+import com.auth0.jwt.JWT
 import com.auth0.jwt.interfaces.DecodedJWT
 import com.auth0.jwt.interfaces.Payload
+import com.miscompras.backend.contracts.auth.AuthSessionResponse
 import com.miscompras.backend.contracts.security.AuthenticatedPrincipalPayload
 import java.security.MessageDigest
 
@@ -23,13 +25,44 @@ internal fun extractHmacPrincipalPayload(
     if (tokenType != AuthenticatedPrincipalPayload.TOKEN_TYPE_ACCESS || !hasValidAudience) {
         return null
     }
+    val accountState =
+        payload
+            .getClaim(AuthenticatedPrincipalPayload.CLAIM_ACCOUNT_STATE)
+            ?.asString()
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+
     return AuthenticatedPrincipalPayload(
         userId = subject,
         tokenId = tokenId,
         tokenType = tokenType,
         issuedAtEpochSeconds = payload.issuedAtAsInstant?.epochSecond,
         expiresAtEpochSeconds = payload.expiresAtAsInstant?.epochSecond,
+        accountState = accountState,
     )
+}
+
+/**
+ * Inspects an already-rejected Bearer token inside Ktor's `challenge` hook to determine
+ * whether the rejection was caused by an expired anonymous JWT (`ANONYMOUS_SESSION_EXPIRED`).
+ * Never grants access.
+ */
+internal fun isExpiredAnonymousBearerToken(
+    rawAuthorizationHeader: String?,
+    nowEpochSeconds: Long,
+): Boolean {
+    val trimmed = rawAuthorizationHeader?.trim() ?: return false
+    if (!trimmed.startsWith("Bearer ", ignoreCase = true)) return false
+    val rawToken = trimmed.substringAfter(' ').trim()
+    if (rawToken.isEmpty()) return false
+    val decoded = runCatching { JWT.decode(rawToken) }.getOrNull() ?: return false
+    val accountState =
+        decoded
+            .getClaim(AuthenticatedPrincipalPayload.CLAIM_ACCOUNT_STATE)
+            ?.asString()
+            ?.trim()
+    val expSeconds = decoded.expiresAtAsInstant?.epochSecond ?: return false
+    return accountState == AuthSessionResponse.ACCOUNT_STATE_ANONYMOUS && expSeconds <= nowEpochSeconds
 }
 
 /**

@@ -4,6 +4,7 @@ import com.miscompras.backend.config.DefaultEnvConfigLoader
 import com.miscompras.backend.contracts.auth.AnonymousSessionCleanupJob
 import com.miscompras.backend.contracts.auth.AnonymousSessionService
 import com.miscompras.backend.contracts.cache.CacheStore
+import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.domain.CardService
@@ -111,6 +112,7 @@ fun Application.module(
     val distributedRateLimitStore: DistributedRateLimitStore by inject()
     val jwtVerifierProvider: JwtVerifierProvider by inject()
     val authProviderManager: AuthProviderManager by inject()
+    val clockProvider: ClockProvider by inject()
     val errorHandlerChain: ErrorHandlerChainLink<ErrorHandlingContext, ErrorHandlingOutcome> by inject()
 
     val valkeyClientProvider: ValkeyClientProvider? =
@@ -230,6 +232,7 @@ fun Application.module(
     configureSecurity(
         jwtVerifierProvider = jwtVerifierProvider,
         authProviderManager = authProviderManager,
+        clockProvider = clockProvider,
     )
     configureSse()
 

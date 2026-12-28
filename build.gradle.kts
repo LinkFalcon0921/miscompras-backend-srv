@@ -142,6 +142,9 @@ val testSqliteLocal =
             includeTestsMatching("com.miscompras.backend.routes.RoomSseRoutesSpec")
             includeTestsMatching("com.miscompras.backend.routes.AnonymousAuthRoutesSpec")
             includeTestsMatching("com.miscompras.backend.auth.AnonymousHardeningAndAuthManagerSpec")
+            includeTestsMatching("com.miscompras.backend.auth.AnonymousSessionExpirationSpec")
+            includeTestsMatching("com.miscompras.backend.routes.AnonymousSessionExpirationFlowSpec")
+            includeTestsMatching("com.miscompras.backend.auth.AnonymousHardening083Spec")
             includeTestsMatching("com.miscompras.backend.flags.EnvBootstrapFlagsSpec")
             includeTestsMatching("com.miscompras.backend.concurrency.AsyncHardeningAndSolidSpec")
         }

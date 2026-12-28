@@ -8,7 +8,14 @@ import ch.qos.logback.classic.joran.JoranConfigurator
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.classic.spi.LoggingEvent
 import ch.qos.logback.core.ConsoleAppender
+import com.miscompras.backend.application.services.DefaultAnonymousSessionSseMonitor
 import com.miscompras.backend.config.DefaultEnvConfigLoader
+import com.miscompras.backend.contracts.auth.AnonymousSessionRequest
+import com.miscompras.backend.contracts.auth.AuthSessionResponse
+import com.miscompras.backend.contracts.common.ClockProvider
+import com.miscompras.backend.contracts.realtime.CardEditLockService
+import com.miscompras.backend.contracts.realtime.SessionExpiringSoonSsePayload
+import com.miscompras.backend.contracts.security.AuthenticatedPrincipalPayload
 import com.miscompras.backend.infrastructure.common.DefaultClockProvider
 import com.miscompras.backend.infrastructure.common.DefaultIdGenerator
 import com.miscompras.backend.infrastructure.security.DefaultJwtTokenService
@@ -20,6 +27,7 @@ import com.miscompras.core.contracts.ApiRoutes
 import com.miscompras.core.contracts.CreateRoomRequest
 import com.miscompras.core.contracts.GetRoomSnapshotResponse
 import com.miscompras.core.contracts.RoomResponse
+import com.miscompras.core.contracts.StandardErrorResponse
 import com.miscompras.core.models.BootstrapConfigDto
 import com.miscompras.core.models.DefaultEncryptionAlgorithms
 import com.miscompras.core.models.EncryptedEnvelope
@@ -30,6 +38,9 @@ import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
+import io.ktor.client.plugins.sse.SSE
+import io.ktor.client.plugins.sse.sse
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -40,8 +51,12 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.delay
+import org.koin.dsl.module
+import org.koin.ktor.ext.get
 import java.net.InetSocketAddress
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 
 class DockerEnvMatrixIntegrationSpec :
     DescribeSpec({
@@ -202,6 +217,152 @@ class DockerEnvMatrixIntegrationSpec :
                     }
                 } finally {
                     unleashServer.stop(0)
+                }
+            }
+        }
+
+        describe("Profile 5 (postgres-valkey-anonymous-auth): PostgreSQL + Valkey + FEATURE_AUTH_ANONYMOUS_ENABLED=true") {
+            it("validates V3/V4 migrations, session_expiring_soon, 401 ANONYMOUS_SESSION_EXPIRED, lock release, and zero JSON log leaks") {
+                val nowMs = AtomicLong(1_700_000_000_000L)
+                val deviceId = "docker-pg-device-secret-999"
+                val env =
+                    mapOf(
+                        "APP_ENV" to "staging",
+                        "DB_ENGINE" to "postgres",
+                        "DATABASE_URL" to postgres.jdbcUrl,
+                        "DATABASE_USER" to postgres.username,
+                        "DATABASE_PASSWORD" to postgres.password,
+                        "REDIS_ENABLED" to "true",
+                        "REDIS_URI" to valkey.valkeyUri(),
+                        "JWT_MODE" to "hmac",
+                        "JWT_SECRET" to "docker-anon-jwt-secret-key-32-bytes!!!!",
+                        "JWT_ISSUER" to "miscompras-docker",
+                        "JWT_AUDIENCE" to "miscompras-clients",
+                        "CORS_ALLOWED_ORIGINS" to "http://localhost:3000",
+                        "FEATURE_AUTH_ANONYMOUS_ENABLED" to "true",
+                        "ANON_ACCOUNT_TTL_HOURS" to "1",
+                    )
+                val config = DefaultEnvConfigLoader { env[it] }.load()
+                lateinit var lockServiceRef: CardEditLockService
+                val overrides =
+                    module {
+                        single<ClockProvider> {
+                            object : ClockProvider {
+                                override fun nowEpochMillis(): Long = nowMs.get()
+
+                                override fun nowIsoUtc(): String = "2026-12-27T00:00:00Z"
+                            }
+                        }
+                        single<DefaultAnonymousSessionSseMonitor> {
+                            DefaultAnonymousSessionSseMonitor(
+                                ttlPolicy = get(),
+                                clockProvider = get(),
+                                warningLeadHours = 1,
+                                delayFn = {
+                                    delay(50L)
+                                    nowMs.set(1_700_000_000_000L + 3_600_000L)
+                                },
+                            )
+                        }
+                    }
+
+                testApplication {
+                    application {
+                        module(appConfig = config, overrideModules = listOf(overrides), initializeInfrastructure = true)
+                        lockServiceRef = get()
+                    }
+
+                    val anonReq = AnonymousSessionRequest(deviceInstallationId = deviceId)
+                    anonReq.toString() shouldNotContain deviceId
+
+                    val anonResp =
+                        client.post("/v1/auth/anonymous") {
+                            contentType(ContentType.Application.Json)
+                            setBody(json.encodeToString(AnonymousSessionRequest.serializer(), anonReq))
+                        }
+                    anonResp.status shouldBe HttpStatusCode.OK
+                    val session = json.decodeFromString(AuthSessionResponse.serializer(), anonResp.bodyAsText())
+                    session.toString() shouldNotContain session.accessToken
+                    session.toString() shouldNotContain session.refreshToken
+
+                    val envelope =
+                        EncryptedEnvelope(
+                            keyVersion = 1,
+                            algorithm = DefaultEncryptionAlgorithms.AES_256_GCM,
+                            nonce = "nonce-docker-anon",
+                            ciphertext = "cipher-docker-anon",
+                            byteLength = 32,
+                            schemaVersion = 1,
+                        )
+                    val roomResp =
+                        client.post(ApiRoutes.ROOMS) {
+                            contentType(ContentType.Application.Json)
+                            header(HttpHeaders.Authorization, "Bearer ${session.accessToken}")
+                            header(ApiHeaders.IDEMPOTENCY_KEY, "idem-docker-anon-${UUID.randomUUID()}")
+                            setBody(
+                                json.encodeToString(
+                                    CreateRoomRequest.serializer(),
+                                    CreateRoomRequest(
+                                        lifecycleMode = RoomLifecycleMode.PERMANENT,
+                                        encryptedMetadata = envelope,
+                                        ownerEncryptedMemberKey = "enc-owner-key-docker",
+                                    ),
+                                ),
+                            )
+                        }
+                    roomResp.status shouldBe HttpStatusCode.Created
+                    val roomId = json.decodeFromString(RoomResponse.serializer(), roomResp.bodyAsText()).room.id
+
+                    lockServiceRef.acquireLock(roomId = roomId, cardId = "card-docker-1", actorUserId = session.userId)
+
+                    val sseClient = createClient { install(SSE) }
+                    val warnings = mutableListOf<SessionExpiringSoonSsePayload>()
+                    sseClient.sse(
+                        urlString = "/v1/rooms/$roomId/stream",
+                        request = { header(HttpHeaders.Authorization, "Bearer ${session.accessToken}") },
+                    ) {
+                        incoming.collect { event ->
+                            if (event.event == "session_expiring_soon" && event.data != null) {
+                                warnings += json.decodeFromString(SessionExpiringSoonSsePayload.serializer(), event.data!!)
+                            }
+                        }
+                    }
+                    warnings.size shouldBe 1
+                    warnings.single().expiresAt shouldBe session.expiresAt
+                    lockServiceRef.getActiveLock(roomId, "card-docker-1") shouldBe null
+
+                    val expiredResp =
+                        client.get(ApiRoutes.ROOMS) {
+                            header(HttpHeaders.Authorization, "Bearer ${session.accessToken}")
+                        }
+                    expiredResp.status shouldBe HttpStatusCode.Unauthorized
+                    json.decodeFromString(StandardErrorResponse.serializer(), expiredResp.bodyAsText()).code shouldBe
+                        AuthenticatedPrincipalPayload.ERROR_CODE_ANONYMOUS_SESSION_EXPIRED
+                }
+
+                // Verify ASYNC_STDOUT JSON log output never leaks device_installation_id or tokens
+                val loggerContext = LoggerContext()
+                val configurator = JoranConfigurator().apply { context = loggerContext }
+                val url = requireNotNull(Thread.currentThread().contextClassLoader.getResource("logback-prod.xml"))
+                configurator.doConfigure(url)
+                try {
+                    val root = loggerContext.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME)
+                    val async = root.getAppender("ASYNC_STDOUT") as AsyncAppender
+                    val stdout = async.getAppender("STDOUT") as ConsoleAppender<ILoggingEvent>
+                    val encoder = stdout.encoder as JsonEncoder
+                    val logger = loggerContext.getLogger("com.miscompras.auth") as Logger
+                    val safeMsg = AnonymousSessionRequest(deviceInstallationId = deviceId).toString()
+                    val event =
+                        LoggingEvent(Logger.FQCN, logger, ch.qos.logback.classic.Level.INFO, safeMsg, null, null)
+                            .apply {
+                                mdcPropertyMap = mapOf("requestId" to "req-anon-matrix-1")
+                                prepareForDeferredProcessing()
+                            }
+                    val encoded = encoder.encode(event).decodeToString()
+                    encoded shouldContain """"requestId":"req-anon-matrix-1""""
+                    encoded shouldNotContain deviceId
+                } finally {
+                    loggerContext.stop()
                 }
             }
         }

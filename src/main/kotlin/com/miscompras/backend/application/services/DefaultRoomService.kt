@@ -1,5 +1,6 @@
 package com.miscompras.backend.application.services
 
+import com.miscompras.backend.contracts.auth.AnonymousSessionTtlUpgradeHook
 import com.miscompras.backend.contracts.common.BackendDomainException
 import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.common.IdGenerator
@@ -36,6 +37,7 @@ class DefaultRoomService(
     private val clockProvider: ClockProvider,
     private val idGenerator: IdGenerator,
     private val realtimePublisher: RealtimePublisherPort? = null,
+    private val ttlUpgradeHook: AnonymousSessionTtlUpgradeHook? = null,
 ) : RoomService {
     override suspend fun createRoom(command: CreateRoomCommand): RoomRecord {
         zeroKnowledgeGuard.validateEnvelope(command.encryptedMetadata).requireAllowed()
@@ -108,6 +110,7 @@ class DefaultRoomService(
                     )
             }
         realtimePublisher?.publishTimelineEvent(envelope)
+        ttlUpgradeHook?.onRoomMembershipEstablished(userId = command.actorUserId, roomId = createdRoom.id)
         return createdRoom
     }
 

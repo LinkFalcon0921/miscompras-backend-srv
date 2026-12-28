@@ -1,5 +1,8 @@
 package com.miscompras.backend.application.services
 
+import com.miscompras.backend.contracts.auth.AnonymousSessionTtlPolicy
+import com.miscompras.backend.contracts.auth.DeviceBindingStore
+import com.miscompras.backend.contracts.common.AppError
 import com.miscompras.backend.contracts.common.BackendDomainException
 import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.config.PaginationLimitsConfig
@@ -17,6 +20,7 @@ import com.miscompras.backend.contracts.realtime.RoomBroadcastMessage
 import com.miscompras.backend.contracts.realtime.RoomEventBroadcaster
 import com.miscompras.backend.contracts.realtime.RoomRealtimeService
 import com.miscompras.backend.contracts.realtime.SseStreamFrame
+import com.miscompras.backend.contracts.security.AuthenticatedPrincipalPayload
 import com.miscompras.core.contracts.ApiErrorCode
 import com.miscompras.core.contracts.ApiLimits
 import com.miscompras.core.contracts.RealtimeEventEnvelope
@@ -55,6 +59,9 @@ class DefaultRoomRealtimeService(
     private val sseConfig: SseConfig,
     private val clockProvider: ClockProvider,
     private val cardEditLockService: CardEditLockService? = null,
+    private val deviceBindingStore: DeviceBindingStore? = null,
+    private val ttlPolicy: AnonymousSessionTtlPolicy? = null,
+    private val sessionSseMonitor: DefaultAnonymousSessionSseMonitor? = null,
     private val liveBufferCapacity: Int = DEFAULT_LIVE_BUFFER_CAPACITY,
 ) : RoomRealtimeService {
     private val logger = LoggerFactory.getLogger(DefaultRoomRealtimeService::class.java)
@@ -88,6 +95,22 @@ class DefaultRoomRealtimeService(
         }
 
         return transactionRunner.execute(mode = TransactionMode.ReadOnlyReplica()) {
+            val anonSession = deviceBindingStore?.findByUserId(actorUserId)
+            if (anonSession != null) {
+                val now = clockProvider.nowEpochMillis()
+                val isExpired =
+                    ttlPolicy?.isExpired(anonSession.expiresAtEpochMs, now)
+                        ?: (now >= anonSession.expiresAtEpochMs)
+                if (anonSession.revokedAtEpochMs != null || isExpired) {
+                    throw BackendDomainException(
+                        AppError.Unauthorized(
+                            message = "Anonymous session has expired.",
+                            details = mapOf("reason" to AuthenticatedPrincipalPayload.ERROR_CODE_ANONYMOUS_SESSION_EXPIRED),
+                        ),
+                    )
+                }
+            }
+
             memberRepository.findMember(roomId, actorUserId)
                 ?: throw BackendDomainException(
                     errorCode = ApiErrorCode.FORBIDDEN,
@@ -111,6 +134,7 @@ class DefaultRoomRealtimeService(
                 actorUserId = actorUserId,
                 afterSequence = effectiveAfterSequence,
                 latestSequenceAtAdmission = latestSequence,
+                sessionExpiresAtEpochMs = anonSession?.expiresAtEpochMs,
             )
         }
     }
@@ -158,6 +182,20 @@ class DefaultRoomRealtimeService(
                             ),
                         )
                     }
+                }
+
+            val expiresAtMs = session.sessionExpiresAtEpochMs
+            val expirationJob =
+                if (expiresAtMs != null && sessionSseMonitor != null) {
+                    launch {
+                        sessionSseMonitor.monitor(
+                            expiresAtEpochMs = expiresAtMs,
+                            emitFrame = { frame -> send(frame) },
+                            onExpired = { liveBuffer.close() },
+                        )
+                    }
+                } else {
+                    null
                 }
 
             try {
@@ -215,6 +253,7 @@ class DefaultRoomRealtimeService(
                     }
                 }
             } finally {
+                expirationJob?.cancel()
                 heartbeatJob.cancel()
                 subscriberJob.cancel()
                 liveBuffer.close()
