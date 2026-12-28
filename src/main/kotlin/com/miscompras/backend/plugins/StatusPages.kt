@@ -35,6 +35,7 @@ fun Application.configureStatusPages(errorHandlerChain: ErrorHandlerChainLink<Er
         }
 
         status(HttpStatusCode.Unauthorized) { call, _ ->
+            if (call.attributes.getOrNull(AuthChallengeHandledKey) == true) return@status
             call.handleAppError(errorHandlerChain, logger, AppError.Unauthorized())
         }
 

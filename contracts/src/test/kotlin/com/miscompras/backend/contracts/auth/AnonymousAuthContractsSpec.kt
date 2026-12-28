@@ -10,24 +10,33 @@ import io.kotest.matchers.string.shouldNotContain
 class AnonymousAuthContractsSpec :
     DescribeSpec({
         describe("AnonymousAuthConfig") {
-            it("enforces 1..72 hour TTL bounds, cleanup/retention bounds, and redacts pepper in toString") {
+            it("enforces 1..72 hour TTL bounds, base TTL, pepper rotation, device RPM, and redacts peppers in toString") {
                 val cfg =
                     AnonymousAuthConfig(
                         ttlHours = 72L,
+                        baseTtlHours = 24L,
                         deviceHashPepper = "super-secret-pepper-value",
+                        previousDeviceHashPepper = "older-secret-pepper-value",
                         cleanupIntervalSeconds = 1800L,
                         revokedRetentionSeconds = 3600L,
+                        deviceRequestsPerMinute = 5,
                     )
                 cfg.ttlMillis shouldBe 72L * 3_600_000L
                 cfg.cleanupIntervalMillis shouldBe 1_800_000L
                 cfg.revokedRetentionMillis shouldBe 3_600_000L
                 cfg.toString() shouldNotContain "super-secret-pepper-value"
+                cfg.toString() shouldNotContain "older-secret-pepper-value"
 
                 shouldThrow<IllegalArgumentException> { AnonymousAuthConfig(ttlHours = 0L) }
                 shouldThrow<IllegalArgumentException> { AnonymousAuthConfig(ttlHours = 73L) }
+                shouldThrow<IllegalArgumentException> { AnonymousAuthConfig(ttlHours = 24L, baseTtlHours = 25L) }
                 shouldThrow<IllegalArgumentException> { AnonymousAuthConfig(deviceHashPepper = "   ") }
+                shouldThrow<IllegalArgumentException> {
+                    AnonymousAuthConfig(deviceHashPepper = "same", previousDeviceHashPepper = "same")
+                }
                 shouldThrow<IllegalArgumentException> { AnonymousAuthConfig(cleanupIntervalSeconds = 0L) }
                 shouldThrow<IllegalArgumentException> { AnonymousAuthConfig(revokedRetentionSeconds = -1L) }
+                shouldThrow<IllegalArgumentException> { AnonymousAuthConfig(deviceRequestsPerMinute = 0) }
             }
         }
 

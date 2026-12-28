@@ -118,6 +118,7 @@ data class AuthorizedSseSession(
     val actorUserId: String,
     val afterSequence: Long,
     val latestSequenceAtAdmission: Long,
+    val sessionExpiresAtEpochMs: Long? = null,
 ) {
     init {
         require(roomId.isNotBlank()) { "AuthorizedSseSession.roomId must not be blank." }
@@ -148,7 +149,22 @@ sealed interface SseStreamFrame {
     data class CardEditLock(
         val payload: CardEditLockSsePayload,
     ) : SseStreamFrame
+
+    data class SessionExpiringSoon(
+        val payload: SessionExpiringSoonSsePayload,
+    ) : SseStreamFrame
 }
+
+/**
+ * Wire payload emitted to Mobile SSE subscribers on `session_expiring_soon` events (`0.8.2`).
+ */
+@Serializable
+data class SessionExpiringSoonSsePayload(
+    @SerialName("expires_at")
+    val expiresAt: Long,
+    @SerialName("remaining_seconds")
+    val remainingSeconds: Long,
+)
 
 /**
  * Wire payload emitted to Mobile SSE subscribers on `card_edit_lock` events.
@@ -212,6 +228,8 @@ interface CardEditLockService {
         roomId: String,
         actorUserId: String,
     ): Int
+
+    suspend fun releaseAllForUserAcrossRooms(actorUserId: String): Int
 
     fun getActiveLock(
         roomId: String,

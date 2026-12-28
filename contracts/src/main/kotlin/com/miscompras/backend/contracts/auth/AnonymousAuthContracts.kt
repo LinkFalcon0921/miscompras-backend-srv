@@ -132,6 +132,10 @@ interface DeviceBindingStore {
 
     fun findByPreviousRefreshTokenHash(previousRefreshTokenHash: String): AnonymousSessionRecord?
 
+    fun findByUserId(userId: String): AnonymousSessionRecord?
+
+    fun findExpiredSessionUserIds(nowEpochMs: Long): List<String>
+
     fun create(record: AnonymousSessionRecord): AnonymousSessionRecord
 
     fun rotateRefreshToken(
@@ -152,6 +156,24 @@ interface DeviceBindingStore {
     ): Int
 
     fun deleteByDeviceHash(deviceHash: String): Int
+
+    fun deleteInactiveByDeviceHash(
+        deviceHash: String,
+        nowEpochMs: Long,
+    ): Int
+
+    fun migrateDeviceHash(
+        sessionId: String,
+        expectedOldDeviceHash: String,
+        newDeviceHash: String,
+        nowEpochMs: Long,
+    ): Boolean
+
+    fun extendExpirationIfGreater(
+        userId: String,
+        newExpiresAtEpochMs: Long,
+        nowEpochMs: Long,
+    ): Boolean
 
     fun purgeExpiredAndRevoked(
         nowEpochMs: Long,

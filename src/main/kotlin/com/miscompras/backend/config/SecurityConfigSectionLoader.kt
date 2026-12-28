@@ -224,6 +224,41 @@ internal object SecurityConfigSectionLoader {
                 ?.trim()
                 ?.takeIf { it.isNotEmpty() }
                 ?: AnonymousAuthConfig.DEFAULT_DEV_PEPPER
+        val anonPreviousPepper =
+            ctx
+                .get("auth.anonymous.previousDeviceHashPepper", "ANON_DEVICE_HASH_PREVIOUS_PEPPER")
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+        val anonPreviousPepperValid =
+            if (anonPreviousPepper != null && anonPreviousPepper == anonPepper) {
+                ctx.errors +=
+                    "Invalid ANON_DEVICE_HASH_PREVIOUS_PEPPER: must differ from ANON_DEVICE_HASH_PEPPER."
+                false
+            } else {
+                true
+            }
+        val defaultBaseTtl =
+            if (anonTtlValid) {
+                minOf(AnonymousAuthConfig.DEFAULT_BASE_TTL_HOURS, anonTtlHours)
+            } else {
+                AnonymousAuthConfig.DEFAULT_BASE_TTL_HOURS
+            }
+        val anonBaseTtlHours =
+            ctx.parseLong(
+                propertyKey = "auth.anonymous.baseTtlHours",
+                envKey = "ANON_ACCOUNT_BASE_TTL_HOURS",
+                default = defaultBaseTtl,
+                min = AnonymousAuthConfig.MIN_TTL_HOURS,
+            )
+        val anonBaseTtlValid =
+            if (anonTtlValid && anonBaseTtlHours > anonTtlHours) {
+                ctx.errors +=
+                    "Invalid ANON_ACCOUNT_BASE_TTL_HOURS='$anonBaseTtlHours'. " +
+                    "Must be <= ANON_ACCOUNT_TTL_HOURS ($anonTtlHours)."
+                false
+            } else {
+                anonBaseTtlHours >= AnonymousAuthConfig.MIN_TTL_HOURS
+            }
         val anonCleanupIntervalSeconds =
             ctx.parseLong(
                 propertyKey = "auth.anonymous.cleanupIntervalSeconds",
@@ -238,14 +273,31 @@ internal object SecurityConfigSectionLoader {
                 default = AnonymousAuthConfig.DEFAULT_REVOKED_RETENTION_SECONDS,
                 min = 0L,
             )
+        val anonDeviceRpm =
+            ctx.parseInt(
+                propertyKey = "rateLimit.authAnonymousDeviceRequestsPerMinute",
+                envKey = "RATE_LIMIT_AUTH_ANONYMOUS_DEVICE_RPM",
+                default = AnonymousAuthConfig.DEFAULT_DEVICE_RPM,
+                min = 1,
+            )
 
         val anonymousAuthConfig =
-            if (anonTtlValid && anonCleanupIntervalSeconds > 0L && anonRevokedRetentionSeconds >= 0L) {
+            if (
+                anonTtlValid &&
+                anonBaseTtlValid &&
+                anonPreviousPepperValid &&
+                anonCleanupIntervalSeconds > 0L &&
+                anonRevokedRetentionSeconds >= 0L &&
+                anonDeviceRpm > 0
+            ) {
                 AnonymousAuthConfig(
                     ttlHours = anonTtlHours,
+                    baseTtlHours = anonBaseTtlHours,
                     deviceHashPepper = anonPepper,
+                    previousDeviceHashPepper = anonPreviousPepper,
                     cleanupIntervalSeconds = anonCleanupIntervalSeconds,
                     revokedRetentionSeconds = anonRevokedRetentionSeconds,
+                    deviceRequestsPerMinute = anonDeviceRpm,
                 )
             } else {
                 null

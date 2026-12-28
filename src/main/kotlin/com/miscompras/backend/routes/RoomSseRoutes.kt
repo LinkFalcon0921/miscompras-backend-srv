@@ -134,6 +134,12 @@ fun Route.roomSseRoutes(
                                             data = json.encodeToString(frame.payload),
                                             event = "card_edit_lock",
                                         )
+
+                                    is SseStreamFrame.SessionExpiringSoon ->
+                                        ServerSentEvent(
+                                            data = json.encodeToString(frame.payload),
+                                            event = "session_expiring_soon",
+                                        )
                                 }
                             sendSseEventHandlingDisconnect(
                                 roomId = session.roomId,

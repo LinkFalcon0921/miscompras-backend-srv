@@ -13,6 +13,7 @@ data class AuthenticatedPrincipalPayload(
     val tokenType: String = TOKEN_TYPE_ACCESS,
     val issuedAtEpochSeconds: Long? = null,
     val expiresAtEpochSeconds: Long? = null,
+    val accountState: String? = null,
 ) {
     /** Alias matching JWT `sub` claim semantics. */
     val subject: String
@@ -27,6 +28,8 @@ data class AuthenticatedPrincipalPayload(
     companion object {
         const val TOKEN_TYPE_ACCESS: String = "access"
         const val CLAIM_TOKEN_TYPE: String = "typ"
+        const val CLAIM_ACCOUNT_STATE: String = "account_state"
+        const val ERROR_CODE_ANONYMOUS_SESSION_EXPIRED: String = "ANONYMOUS_SESSION_EXPIRED"
     }
 }
 
@@ -69,6 +72,7 @@ interface TokenIssuer {
     fun generateToken(
         userId: String,
         expiresInSeconds: Long? = null,
+        accountState: String? = null,
     ): String
 }
 
