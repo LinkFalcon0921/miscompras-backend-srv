@@ -41,6 +41,18 @@ interface CacheStore :
 
     suspend fun delete(key: String): Boolean
 
+    /**
+     * Atomically retrieves and removes [key] (Valkey `GETDEL`), guaranteeing single-use
+     * consumption for OIDC `state` and `handoff_code` tokens.
+     */
+    suspend fun getAndDelete(key: String): String? {
+        val value = get(key)
+        if (value != null) {
+            delete(key)
+        }
+        return value
+    }
+
     suspend fun ping(): Boolean
 }
 
