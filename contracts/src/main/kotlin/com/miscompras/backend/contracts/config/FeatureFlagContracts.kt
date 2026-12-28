@@ -109,6 +109,15 @@ enum class BackendFeatureFlag(
         defaultEnabled = false,
         exposeInBootstrap = true,
     ),
+
+    /** Enables dynamic anonymous TTL (`24h` base -> `72h` upon room creation or invite redemption). */
+    AUTH_ANONYMOUS_DYNAMIC_TTL_ENABLED(
+        wireKey = "auth_anonymous_dynamic_ttl_enabled",
+        propertyKey = "feature.auth.anonymous.dynamicTtlEnabled",
+        envKey = "FEATURE_AUTH_ANONYMOUS_DYNAMIC_TTL_ENABLED",
+        defaultEnabled = false,
+        exposeInBootstrap = true,
+    ),
 }
 
 /**

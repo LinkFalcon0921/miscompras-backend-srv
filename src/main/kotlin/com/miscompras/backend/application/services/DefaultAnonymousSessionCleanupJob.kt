@@ -1,6 +1,7 @@
 package com.miscompras.backend.application.services
 
 import com.miscompras.backend.contracts.auth.AnonymousSessionCleanupJob
+import com.miscompras.backend.contracts.auth.AnonymousSessionExpirationHandler
 import com.miscompras.backend.contracts.auth.DeviceBindingStore
 import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.config.AnonymousAuthConfig
@@ -28,6 +29,7 @@ class DefaultAnonymousSessionCleanupJob(
     private val deviceBindingStore: DeviceBindingStore,
     private val anonymousAuthConfig: AnonymousAuthConfig,
     private val clockProvider: ClockProvider,
+    private val expirationHandler: AnonymousSessionExpirationHandler? = null,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : AnonymousSessionCleanupJob {
     private val logger = LoggerFactory.getLogger(DefaultAnonymousSessionCleanupJob::class.java)
@@ -63,6 +65,15 @@ class DefaultAnonymousSessionCleanupJob(
 
     override suspend fun runCleanupOnce(): Int {
         val now = clockProvider.nowEpochMillis()
+        if (expirationHandler != null) {
+            val expiredUserIds =
+                transactionRunner.execute(TransactionMode.ReadOnlyReplica()) {
+                    deviceBindingStore.findExpiredSessionUserIds(nowEpochMs = now)
+                }
+            expiredUserIds.forEach { userId ->
+                expirationHandler.handleExpiredSession(userId = userId, nowEpochMs = now)
+            }
+        }
         val revokedBefore = (now - anonymousAuthConfig.revokedRetentionMillis).coerceAtLeast(0L)
         return transactionRunner.execute(TransactionMode.ReadWrite) {
             deviceBindingStore.purgeExpiredAndRevoked(

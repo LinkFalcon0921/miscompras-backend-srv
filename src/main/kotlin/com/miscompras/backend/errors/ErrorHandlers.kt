@@ -1,6 +1,7 @@
 package com.miscompras.backend.errors
 
 import com.miscompras.backend.contracts.common.BackendDomainException
+import com.miscompras.backend.contracts.security.AuthenticatedPrincipalPayload
 import com.miscompras.backend.infrastructure.db.repositories.SqlExceptionMapper
 import com.miscompras.core.contracts.ApiErrorCode
 import com.miscompras.core.contracts.ApiHeaders
@@ -86,9 +87,13 @@ class AuthErrorHandler : ErrorHandlerChainLink<ErrorHandlingContext, ErrorHandli
         if (cause.httpStatus != 401 && cause.httpStatus != 403 && category != ErrorCategory.AUTH) return null
 
         val code =
-            when (cause.errorCode) {
-                ApiErrorCode.UNAUTHORIZED -> StandardErrorCodes.UNAUTHORIZED
-                ApiErrorCode.FORBIDDEN -> StandardErrorCodes.FORBIDDEN
+            when {
+                cause.errorCode == ApiErrorCode.UNAUTHORIZED &&
+                    cause.details["reason"] == AuthenticatedPrincipalPayload.ERROR_CODE_ANONYMOUS_SESSION_EXPIRED ->
+                    AuthenticatedPrincipalPayload.ERROR_CODE_ANONYMOUS_SESSION_EXPIRED
+
+                cause.errorCode == ApiErrorCode.UNAUTHORIZED -> StandardErrorCodes.UNAUTHORIZED
+                cause.errorCode == ApiErrorCode.FORBIDDEN -> StandardErrorCodes.FORBIDDEN
                 else -> cause.errorCode.name
             }
 
