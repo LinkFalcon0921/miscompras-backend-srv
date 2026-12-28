@@ -4,6 +4,7 @@ import com.miscompras.backend.application.services.DefaultZeroKnowledgeGuard
 import com.miscompras.backend.config.DefaultEnvConfigLoader
 import com.miscompras.backend.config.DefaultFeatureFlagProvider
 import com.miscompras.backend.config.DefaultHierarchicalConfigSource
+import com.miscompras.backend.config.RauthyConfigSectionLoader
 import com.miscompras.backend.contracts.cache.CacheKeyBuilder
 import com.miscompras.backend.contracts.cache.CacheStore
 import com.miscompras.backend.contracts.common.ClockProvider
@@ -12,6 +13,7 @@ import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.ConfigSource
 import com.miscompras.backend.contracts.config.EnvConfigLoader
 import com.miscompras.backend.contracts.config.FeatureFlagProvider
+import com.miscompras.backend.contracts.config.RauthyOidcConfig
 import com.miscompras.backend.contracts.validation.ZeroKnowledgeGuard
 import com.miscompras.backend.flags.DefaultEnvBootstrapFlagProviderLink
 import com.miscompras.backend.flags.DefaultFlagRevisionHasher
@@ -42,6 +44,7 @@ fun configModule(appConfig: AppConfig? = null) =
         single<ConfigSource> { DefaultHierarchicalConfigSource() }
         single<EnvConfigLoader> { DefaultEnvConfigLoader(get<ConfigSource>()) }
         single<AppConfig> { appConfig ?: get<EnvConfigLoader>().load() }
+        single<RauthyOidcConfig> { RauthyConfigSectionLoader.load(get<ConfigSource>()) }
         single<BackendBootstrapSecretVerifier> {
             DefaultBackendBootstrapSecretVerifier(get<AppConfig>().effectiveBackendBootstrapSecrets)
         }

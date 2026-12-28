@@ -3,6 +3,8 @@ package com.miscompras.backend
 import com.miscompras.backend.config.DefaultEnvConfigLoader
 import com.miscompras.backend.contracts.auth.AnonymousSessionCleanupJob
 import com.miscompras.backend.contracts.auth.AnonymousSessionService
+import com.miscompras.backend.contracts.auth.OidcAuthClient
+import com.miscompras.backend.contracts.auth.RauthyOidcAuthService
 import com.miscompras.backend.contracts.cache.CacheStore
 import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.config.AppConfig
@@ -45,6 +47,7 @@ import com.miscompras.backend.routes.cardRoutes
 import com.miscompras.backend.routes.healthRoutes
 import com.miscompras.backend.routes.inviteRoutes
 import com.miscompras.backend.routes.memberRoutes
+import com.miscompras.backend.routes.rauthyAuthRoutes
 import com.miscompras.backend.routes.roomRoutes
 import com.miscompras.backend.routes.roomSnapshotRoutes
 import com.miscompras.backend.routes.roomSseRoutes
@@ -103,6 +106,8 @@ fun Application.module(
     val roomSnapshotService: RoomSnapshotService by inject()
     val anonymousSessionService: AnonymousSessionService by inject()
     val anonymousSessionCleanupJob: AnonymousSessionCleanupJob by inject()
+    val oidcAuthClient: OidcAuthClient by inject()
+    val rauthyOidcAuthService: RauthyOidcAuthService by inject()
     val memberService: MemberService by inject()
     val inviteService: InviteService by inject()
     val cardService: CardService by inject()
@@ -139,6 +144,7 @@ fun Application.module(
     val closeablesOnStopped: List<Pair<String, AutoCloseable>> =
         buildList {
             add("roomEventBroadcaster" to roomEventBroadcaster)
+            add("oidcAuthClient" to oidcAuthClient)
             add("cacheStore" to cacheStore)
             add("distributedRateLimitStore" to distributedRateLimitStore)
             add("databaseLifecycle" to databaseLifecycle)
@@ -250,6 +256,7 @@ fun Application.module(
             backendSecretVerifier = backendSecretVerifier,
         )
         anonymousAuthRoutes(anonymousSessionService = anonymousSessionService)
+        rauthyAuthRoutes(rauthyOidcAuthService = rauthyOidcAuthService)
         roomRoutes(
             roomService = roomService,
             idempotencyCoordinator = idempotencyCoordinator,
