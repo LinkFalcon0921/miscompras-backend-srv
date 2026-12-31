@@ -328,6 +328,7 @@ data class JwtConfig(
     val jwksRateLimitBucketSize: Long = DEFAULT_JWKS_RATE_LIMIT_BUCKET_SIZE,
     val jwksConnectTimeoutMs: Int = DEFAULT_JWKS_CONNECT_TIMEOUT_MS,
     val jwksReadTimeoutMs: Int = DEFAULT_JWKS_READ_TIMEOUT_MS,
+    val jwksAllowInsecureInternal: Boolean = false,
 ) {
     init {
         when (mode) {
@@ -501,6 +502,7 @@ data class AppConfig(
             !(
                 jwt.mode == JwtMode.JWKS &&
                     (environment == AppEnvironment.STAGING || environment == AppEnvironment.PRODUCTION) &&
+                    !jwt.jwksAllowInsecureInternal &&
                     jwt.jwksUrl?.startsWith("https://") != true
             ),
         ) {

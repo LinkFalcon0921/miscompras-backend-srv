@@ -36,4 +36,15 @@ jobs:
           ./gradlew ktlintCheck test :contracts:koverVerify compileKotlin --stacktrace
 
       - name: Docker-backed integration tests (PostgreSQL 17 + Valkey 9.2.2)
-        run: ./gradlew integrationTest --stacktrace
+        run: ./gradlew integrationTest testDockerEnvMatrix --stacktrace
+
+      - name: Upload Docker env matrix verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-env-matrix-evidence
+          path: |
+            build/reports/tests/testDockerEnvMatrix/
+            build/test-results/testDockerEnvMatrix/
+          retention-days: 14
+          if-no-files-found: warn
