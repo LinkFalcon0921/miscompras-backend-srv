@@ -118,6 +118,15 @@ enum class BackendFeatureFlag(
         defaultEnabled = false,
         exposeInBootstrap = true,
     ),
+
+    /** Enables Rauthy OIDC BFF endpoints (`/v1/auth/rauthy/login`, `/callback`, `/exchange`, `/refresh`, `/logout`). */
+    AUTH_RAUTHY_OIDC_ENABLED(
+        wireKey = "auth_rauthy_oidc_enabled",
+        propertyKey = "feature.auth.rauthy.enabled",
+        envKey = "FEATURE_AUTH_RAUTHY_OIDC_ENABLED",
+        defaultEnabled = false,
+        exposeInBootstrap = true,
+    ),
 }
 
 /**

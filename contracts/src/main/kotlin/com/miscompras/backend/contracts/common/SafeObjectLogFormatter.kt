@@ -79,6 +79,12 @@ class SecretKeyRedactionLink : SafeRedactionChainLink() {
                 "devicehash",
                 "device_hash",
                 "pepper",
+                "codeverifier",
+                "code_verifier",
+                "handoff",
+                "nonce",
+                "clientsecret",
+                "client_secret",
             )
     }
 }

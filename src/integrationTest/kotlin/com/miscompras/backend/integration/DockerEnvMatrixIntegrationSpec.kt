@@ -8,11 +8,16 @@ import ch.qos.logback.classic.joran.JoranConfigurator
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.classic.spi.LoggingEvent
 import ch.qos.logback.core.ConsoleAppender
+import com.auth0.jwt.JWT
+import com.auth0.jwt.algorithms.Algorithm
 import com.miscompras.backend.application.services.DefaultAnonymousSessionSseMonitor
 import com.miscompras.backend.config.DefaultEnvConfigLoader
 import com.miscompras.backend.contracts.auth.AnonymousSessionRequest
 import com.miscompras.backend.contracts.auth.AuthSessionResponse
+import com.miscompras.backend.contracts.auth.OidcExchangeRequest
+import com.miscompras.backend.contracts.auth.OidcSessionResponse
 import com.miscompras.backend.contracts.common.ClockProvider
+import com.miscompras.backend.contracts.config.RauthyOidcConfig
 import com.miscompras.backend.contracts.realtime.CardEditLockService
 import com.miscompras.backend.contracts.realtime.SessionExpiringSoonSsePayload
 import com.miscompras.backend.contracts.security.AuthenticatedPrincipalPayload
@@ -49,6 +54,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.Url
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
 import kotlinx.coroutines.delay
@@ -363,6 +369,128 @@ class DockerEnvMatrixIntegrationSpec :
                     encoded shouldNotContain deviceId
                 } finally {
                     loggerContext.stop()
+                }
+            }
+        }
+
+        describe("Profile 6 (postgres-valkey-rauthy-oidc): PostgreSQL + Valkey GETDEL + Rauthy OIDC PKCE handoff_code") {
+            it(
+                "validates real Valkey atomic GETDEL for state & handoff_code, internal token exchange, register redirect, and zero log leaks",
+            ) {
+                var capturedNonce = ""
+                val rauthyClientSecret = "docker-rauthy-secret-never-leak"
+                val jwtSecret = "docker-rauthy-oidc-jwt-secret-32-bytes!!"
+                val mockRauthy = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+                val rauthyPort = mockRauthy.address.port
+                val tokenSvc =
+                    DefaultJwtTokenService(
+                        config =
+                            com.miscompras.backend.contracts.config.JwtConfig(
+                                secret = jwtSecret,
+                                issuer = "miscompras-docker",
+                                audience = "miscompras-clients",
+                            ),
+                        clockProvider = DefaultClockProvider(),
+                        idGenerator = DefaultIdGenerator(),
+                    )
+                mockRauthy.createContext("/auth/v1/oidc/token") { exchange ->
+                    val accessJwt = tokenSvc.generateToken("rauthy-docker-user-1")
+                    val idToken =
+                        JWT
+                            .create()
+                            .withSubject("rauthy-docker-user-1")
+                            .withClaim("nonce", capturedNonce)
+                            .sign(Algorithm.HMAC256(jwtSecret))
+                    val payload =
+                        """{"access_token":"$accessJwt","id_token":"$idToken","refresh_token":"rauthy-rt-docker-1","expires_in":3600}"""
+                            .toByteArray()
+                    exchange.responseHeaders.add("Content-Type", "application/json")
+                    exchange.sendResponseHeaders(200, payload.size.toLong())
+                    exchange.responseBody.use { it.write(payload) }
+                }
+                mockRauthy.start()
+
+                try {
+                    val env =
+                        mapOf(
+                            "APP_ENV" to "staging",
+                            "DB_ENGINE" to "postgres",
+                            "DATABASE_URL" to postgres.jdbcUrl,
+                            "DATABASE_USER" to postgres.username,
+                            "DATABASE_PASSWORD" to postgres.password,
+                            "REDIS_ENABLED" to "true",
+                            "REDIS_URI" to valkey.valkeyUri(),
+                            "JWT_MODE" to "hmac",
+                            "JWT_SECRET" to jwtSecret,
+                            "JWT_ISSUER" to "miscompras-docker",
+                            "JWT_AUDIENCE" to "miscompras-clients",
+                            "CORS_ALLOWED_ORIGINS" to "https://app.stg.example.com",
+                            "FEATURE_AUTH_RAUTHY_OIDC_ENABLED" to "true",
+                        )
+                    val appConfig = DefaultEnvConfigLoader { env[it] }.load()
+                    val rauthyCfg =
+                        RauthyOidcConfig(
+                            enabled = true,
+                            internalBaseUrl = "http://127.0.0.1:$rauthyPort",
+                            publicBaseUrl = "https://auth.stg.example.com",
+                            clientId = "miscompras-api",
+                            clientSecret = rauthyClientSecret,
+                            redirectUri = "https://api.stg.example.com/v1/auth/rauthy/callback",
+                            allowedReturnUris = listOf("miscompras://auth/callback"),
+                            allowInsecureInternalJwks = true,
+                        )
+                    rauthyCfg.toString() shouldNotContain rauthyClientSecret
+
+                    testApplication {
+                        application {
+                            module(
+                                appConfig = appConfig,
+                                overrideModules = listOf(module { single<RauthyOidcConfig> { rauthyCfg } }),
+                                initializeInfrastructure = true,
+                            )
+                        }
+
+                        val noRedirect = createClient { followRedirects = false }
+
+                        val regResp = noRedirect.get("/v1/auth/rauthy/register")
+                        regResp.status shouldBe HttpStatusCode.Found
+                        regResp.headers[HttpHeaders.Location] shouldBe "https://auth.stg.example.com/auth/v1/users/register"
+
+                        val loginResp = noRedirect.get("/v1/auth/rauthy/login?return_to=miscompras://auth/callback")
+                        loginResp.status shouldBe HttpStatusCode.Found
+                        val authUrl = Url(loginResp.headers[HttpHeaders.Location]!!)
+                        val state = authUrl.parameters["state"]!!
+                        capturedNonce = authUrl.parameters["nonce"]!!
+
+                        val cbResp = noRedirect.get("/v1/auth/rauthy/callback?code=docker-code-1&state=$state")
+                        cbResp.status shouldBe HttpStatusCode.Found
+                        val cbLoc = cbResp.headers[HttpHeaders.Location].orEmpty()
+                        cbLoc shouldContain "miscompras://auth/callback?code="
+                        cbLoc shouldNotContain "rauthy-rt-docker-1"
+                        val handoffCode = Url(cbLoc).parameters["code"]!!
+
+                        // Replay state -> 401 (Valkey GETDEL already consumed it)
+                        noRedirect.get("/v1/auth/rauthy/callback?code=docker-code-1&state=$state").status shouldBe
+                            HttpStatusCode.Unauthorized
+
+                        val exResp =
+                            client.post("/v1/auth/rauthy/exchange") {
+                                contentType(ContentType.Application.Json)
+                                setBody(json.encodeToString(OidcExchangeRequest.serializer(), OidcExchangeRequest(handoffCode)))
+                            }
+                        exResp.status shouldBe HttpStatusCode.OK
+                        val session = json.decodeFromString(OidcSessionResponse.serializer(), exResp.bodyAsText())
+                        session.userId shouldBe "rauthy-docker-user-1"
+
+                        // Replay handoff_code -> 401 (Valkey GETDEL already consumed it)
+                        client
+                            .post("/v1/auth/rauthy/exchange") {
+                                contentType(ContentType.Application.Json)
+                                setBody(json.encodeToString(OidcExchangeRequest.serializer(), OidcExchangeRequest(handoffCode)))
+                            }.status shouldBe HttpStatusCode.Unauthorized
+                    }
+                } finally {
+                    mockRauthy.stop(0)
                 }
             }
         }

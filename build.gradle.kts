@@ -70,6 +70,9 @@ dependencies {
     implementation(ktorLibs.server.sse)
     implementation(ktorLibs.server.forwardedHeader)
     implementation(ktorLibs.server.defaultHeaders)
+    implementation(ktorLibs.client.core)
+    implementation(ktorLibs.client.cio)
+    implementation(ktorLibs.client.contentNegotiation)
 
     // Logging
     implementation(libs.bundles.logging)
@@ -145,6 +148,7 @@ val testSqliteLocal =
             includeTestsMatching("com.miscompras.backend.auth.AnonymousSessionExpirationSpec")
             includeTestsMatching("com.miscompras.backend.routes.AnonymousSessionExpirationFlowSpec")
             includeTestsMatching("com.miscompras.backend.auth.AnonymousHardening083Spec")
+            includeTestsMatching("com.miscompras.backend.auth.RauthyOidcFlowSpec")
             includeTestsMatching("com.miscompras.backend.flags.EnvBootstrapFlagsSpec")
             includeTestsMatching("com.miscompras.backend.concurrency.AsyncHardeningAndSolidSpec")
         }

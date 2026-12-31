@@ -88,15 +88,29 @@ internal object SecurityConfigSectionLoader {
                 ""
             }
 
+        val allowInsecureInternalJwks =
+            ctx.parseStrictBoolean(
+                propertyKey = "jwt.jwksAllowInsecureInternal",
+                envKey = "JWT_JWKS_ALLOW_INSECURE_INTERNAL",
+                default = false,
+            )
         val jwksUrl =
             if (jwtMode == JwtMode.JWKS) {
                 val url = ctx.requireNonBlank("jwt.jwksUrl", "JWT_JWKS_URL")
                 if (url.isNotEmpty()) {
                     ctx.validateHttpUrl(url, "JWT_JWKS_URL")
                     if ((environment == AppEnvironment.STAGING || environment == AppEnvironment.PRODUCTION) &&
+                        !allowInsecureInternalJwks &&
                         !url.startsWith("https://", ignoreCase = true)
                     ) {
-                        ctx.errors += "JWT_JWKS_URL must use https:// when APP_ENV is staging or production."
+                        ctx.errors +=
+                            "JWT_JWKS_URL must use https:// when APP_ENV is staging or production " +
+                            "(set JWT_JWKS_ALLOW_INSECURE_INTERNAL=true for internal Docker HTTP)."
+                    }
+                    if ((environment == AppEnvironment.STAGING || environment == AppEnvironment.PRODUCTION) &&
+                        jwtIssuer.startsWith("http://", ignoreCase = true)
+                    ) {
+                        ctx.errors += "JWT_ISSUER must use https:// when APP_ENV is staging or production."
                     }
                 }
                 url
@@ -160,6 +174,7 @@ internal object SecurityConfigSectionLoader {
                                 jwksRateLimitBucketSize = jwksRateLimitBucketSize,
                                 jwksConnectTimeoutMs = jwksConnectTimeoutMs,
                                 jwksReadTimeoutMs = jwksReadTimeoutMs,
+                                jwksAllowInsecureInternal = allowInsecureInternalJwks,
                             )
                         } else {
                             null

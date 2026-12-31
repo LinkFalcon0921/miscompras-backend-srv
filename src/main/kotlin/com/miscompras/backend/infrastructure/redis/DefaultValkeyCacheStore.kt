@@ -72,6 +72,14 @@ class DefaultValkeyCacheStore(
             ) > 0L
         }
 
+    override suspend fun getAndDelete(key: String): String? =
+        executeValkey {
+            clientProvider.commandConnection
+                .async()
+                .getdel(key)
+                .await()
+        }
+
     override suspend fun ping(): Boolean = clientProvider.ping()
 
     override suspend fun checkHealth(): ComponentHealth {

@@ -72,6 +72,12 @@ class InMemoryCacheStore(
 
     override suspend fun delete(key: String): Boolean = entries.remove(key) != null
 
+    override suspend fun getAndDelete(key: String): String? {
+        val now = clockProvider.nowEpochMillis()
+        val removed = entries.remove(key) ?: return null
+        return if (removed.expiresAtEpochMs <= now) null else removed.value
+    }
+
     override suspend fun ping(): Boolean = true
 
     override suspend fun checkHealth(): ComponentHealth =
