@@ -6,6 +6,21 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-31
+
+### Added
+- **Flujo OIDC BFF con Rauthy y Valkey (`/v1/auth/rauthy/*`):** endpoints `GET /v1/auth/rauthy/login` (PKCE `S256` + `state`/`nonce`), `GET /v1/auth/rauthy/register` (redirección `302` al registro hospedado de Rauthy con `OPEN_USER_REG=true` sin exponer credenciales al BFF), `GET /v1/auth/rauthy/callback` (consumo atómico `GETDEL` en Valkey, intercambio interno Docker y redirección `302` con `handoff_code` efímero sin tokens en URL), `POST /v1/auth/rauthy/exchange`, `POST /v1/auth/rauthy/refresh` y `POST /v1/auth/rauthy/logout`.
+- **Consumo atómico en `CacheStore`:** `getAndDelete(key)` con `GETDEL` nativo en `DefaultValkeyCacheStore` y `remove` atómico en `InMemoryCacheStore`, usado por `DefaultValkeyOidcStateStore` sobre hashes `SHA-256(state)` y `SHA-256(handoff_code)`.
+- **Configuración fail-fast y red interna Docker:** `RauthyOidcConfig`, `RauthyConfigSectionLoader`, opt-in `JWT_JWKS_ALLOW_INSECURE_INTERNAL` (default `false`, manteniendo `JWT_ISSUER` y `RAUTHY_PUBLIC_BASE_URL` en `https://`), flag `FEATURE_AUTH_RAUTHY_OIDC_ENABLED` (default `false`), cliente `DefaultRauthyOidcClient` sobre `HttpClient(CIO)` y redacción de secretos en `SafeObjectLogFormatter`.
+- **Verificación Docker CI y Smoke STG:** nuevo perfil `postgres-valkey-rauthy-oidc` en `DockerEnvMatrixIntegrationSpec` (`testDockerEnvMatrix`), subida de evidencia `docker-env-matrix-evidence` en `.github/workflows/ci.yml`, y script ejecutable `scripts/smoke-stg.sh`.
+
+### Changed
+- **Endurecimiento SOLID/DIP en Rauthy OIDC (`0.8.4`):**
+  - Extraída la interfaz `PkceProvider` en `:contracts` (`RauthyOidcContracts.kt`) con implementación `DefaultPkceProvider` (antes `PkceGenerator`) inyectada vía Koin en `DomainModule.kt`, eliminando el acoplamiento de `DefaultRauthyOidcAuthService` hacia `infrastructure.auth.rauthy.*` y el parámetro por defecto concreto.
+  - Movida la construcción de `HttpClient(CIO)` (con timeouts desde `RauthyOidcConfig`) desde `DefaultRauthyOidcClient.companion` hacia `DomainModule.kt` para eliminar acoplamiento a factory estática en el `companion object`.
+  - Documentada en `RauthyConfigSectionLoader.kt` la excepción temporal `object` (consistencia con `SecurityConfigSectionLoader`) con `TODO` para migrar los `*ConfigSectionLoader` a interfaces + `Default*` en Koin (`GEMINI.md §1.2`).
+- Versión del servicio actualizada a `0.8.4` (`gradle.properties`, `VersionInfo.kt`, `CHANGELOG.md`, `docs/ROADMAP_AND_VERSIONING.md`, `.env.example` y `docs/TESTING_AND_ENV_MATRIX.md`).
+
 ## [0.8.3] - 2026-12-27
 
 ### Added

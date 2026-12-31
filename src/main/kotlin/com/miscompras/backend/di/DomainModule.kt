@@ -10,6 +10,7 @@ import com.miscompras.backend.application.services.DefaultCardEditLockService
 import com.miscompras.backend.application.services.DefaultCardService
 import com.miscompras.backend.application.services.DefaultInviteService
 import com.miscompras.backend.application.services.DefaultMemberService
+import com.miscompras.backend.application.services.DefaultRauthyOidcAuthService
 import com.miscompras.backend.application.services.DefaultRealtimePublisher
 import com.miscompras.backend.application.services.DefaultRoomRealtimeService
 import com.miscompras.backend.application.services.DefaultRoomService
@@ -22,9 +23,14 @@ import com.miscompras.backend.contracts.auth.AnonymousSessionService
 import com.miscompras.backend.contracts.auth.AnonymousSessionTtlPolicy
 import com.miscompras.backend.contracts.auth.AnonymousSessionTtlUpgradeHook
 import com.miscompras.backend.contracts.auth.AuthIdentityPort
+import com.miscompras.backend.contracts.auth.OidcAuthClient
+import com.miscompras.backend.contracts.auth.OidcStateStore
+import com.miscompras.backend.contracts.auth.PkceProvider
+import com.miscompras.backend.contracts.auth.RauthyOidcAuthService
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.JwtMode
+import com.miscompras.backend.contracts.config.RauthyOidcConfig
 import com.miscompras.backend.contracts.domain.CardService
 import com.miscompras.backend.contracts.domain.InviteService
 import com.miscompras.backend.contracts.domain.MemberService
@@ -37,10 +43,16 @@ import com.miscompras.backend.contracts.realtime.RealtimePublisherPort
 import com.miscompras.backend.contracts.realtime.RoomRealtimeService
 import com.miscompras.backend.contracts.security.TokenIssuer
 import com.miscompras.backend.flags.toFlagEnvironment
+import com.miscompras.backend.infrastructure.auth.rauthy.DefaultPkceProvider
+import com.miscompras.backend.infrastructure.auth.rauthy.DefaultRauthyOidcClient
+import com.miscompras.backend.infrastructure.auth.rauthy.DefaultValkeyOidcStateStore
 import com.miscompras.core.contracts.flags.FeatureFlagEvaluator
 import com.miscompras.core.contracts.flags.FlagEnvironmentKeyMapper
 import com.miscompras.core.models.FlagEvaluationContext
 import com.miscompras.core.models.FlagPlatform
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+import io.ktor.client.plugins.HttpTimeout
 import org.koin.dsl.binds
 import org.koin.dsl.module
 
@@ -249,4 +261,51 @@ val domainModule =
                 },
             )
         } binds arrayOf(AuthIdentityPort::class)
+        single<PkceProvider> { DefaultPkceProvider() }
+        single<OidcStateStore> {
+            DefaultValkeyOidcStateStore(
+                cacheStore = get(),
+                cacheKeyBuilder = get(),
+            )
+        }
+        single<OidcAuthClient> {
+            val rauthyConfig = get<RauthyOidcConfig>()
+            val httpClient =
+                HttpClient(CIO) {
+                    install(HttpTimeout) {
+                        connectTimeoutMillis = rauthyConfig.httpConnectTimeoutMs
+                        requestTimeoutMillis = rauthyConfig.httpRequestTimeoutMs
+                        socketTimeoutMillis = rauthyConfig.httpRequestTimeoutMs
+                    }
+                }
+            DefaultRauthyOidcClient(
+                config = rauthyConfig,
+                httpClient = httpClient,
+            )
+        }
+        single<RauthyOidcAuthService> {
+            val appConfig = get<AppConfig>()
+            val flagEvaluator = get<FeatureFlagEvaluator>()
+            val envKeyMapper = get<FlagEnvironmentKeyMapper>()
+            val backendContext =
+                FlagEvaluationContext(
+                    platform = FlagPlatform.BACKEND,
+                    environment = envKeyMapper.toFlagEnvironment(appConfig.environment),
+                )
+            DefaultRauthyOidcAuthService(
+                config = get<RauthyOidcConfig>(),
+                stateStore = get(),
+                oidcClient = get(),
+                authProviderManager = get(),
+                clockProvider = get(),
+                isRauthyOidcEnabled = {
+                    flagEvaluator.evaluateBoolean(
+                        key = BackendFeatureFlag.AUTH_RAUTHY_OIDC_ENABLED.wireKey,
+                        context = backendContext,
+                        defaultValue = BackendFeatureFlag.AUTH_RAUTHY_OIDC_ENABLED.defaultEnabled,
+                    )
+                },
+                pkceProvider = get(),
+            )
+        }
     }
