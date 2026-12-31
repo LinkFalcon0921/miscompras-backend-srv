@@ -14,6 +14,7 @@ import com.miscompras.backend.contracts.auth.OidcRefreshRequest
 import com.miscompras.backend.contracts.auth.OidcSessionResponse
 import com.miscompras.backend.contracts.auth.OidcStateStore
 import com.miscompras.backend.contracts.auth.OidcTokenResponse
+import com.miscompras.backend.contracts.auth.PkceProvider
 import com.miscompras.backend.contracts.auth.RauthyOidcAuthService
 import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.config.AppConfig
@@ -30,8 +31,8 @@ import com.miscompras.backend.contracts.security.AuthProviderKind
 import com.miscompras.backend.contracts.security.AuthProviderManager
 import com.miscompras.backend.contracts.security.AuthenticatedPrincipalPayload
 import com.miscompras.backend.contracts.security.TokenVerificationResult
+import com.miscompras.backend.infrastructure.auth.rauthy.DefaultPkceProvider
 import com.miscompras.backend.infrastructure.auth.rauthy.DefaultValkeyOidcStateStore
-import com.miscompras.backend.infrastructure.auth.rauthy.PkceGenerator
 import com.miscompras.backend.infrastructure.redis.DefaultCacheKeyBuilder
 import com.miscompras.backend.infrastructure.redis.InMemoryCacheStore
 import com.miscompras.backend.module
@@ -158,10 +159,10 @@ class RauthyOidcFlowSpec :
             }
         }
 
-        describe("PkceGenerator and DefaultValkeyOidcStateStore") {
+        describe("DefaultPkceProvider and DefaultValkeyOidcStateStore") {
             it("generates S256 challenge and consumes state/handoff strictly once") {
-                val pkce = PkceGenerator()
-                val verifier = pkce.generateOpaqueValue(PkceGenerator.CODE_VERIFIER_BYTES)
+                val pkce: PkceProvider = DefaultPkceProvider()
+                val verifier = pkce.generateOpaqueValue(PkceProvider.CODE_VERIFIER_BYTES)
                 val challenge = pkce.generateCodeChallengeS256(verifier)
                 challenge.isNotBlank() shouldBe true
                 challenge shouldBe pkce.generateCodeChallengeS256(verifier)
@@ -242,6 +243,7 @@ class RauthyOidcFlowSpec :
                         authProviderManager = authManager,
                         clockProvider = clock,
                         isRauthyOidcEnabled = { true },
+                        pkceProvider = DefaultPkceProvider(),
                     )
 
                 val appConfig =
@@ -283,6 +285,11 @@ class RauthyOidcFlowSpec :
                     }
 
                     val noRedirectClient = createClient { followRedirects = false }
+
+                    // 0. Register -> 302 to Rauthy hosted registration (OPEN_USER_REG=true in Rauthy)
+                    val regResp = noRedirectClient.get("/v1/auth/rauthy/register")
+                    regResp.status shouldBe HttpStatusCode.Found
+                    regResp.headers[HttpHeaders.Location] shouldBe "https://auth.stg.example.com/auth/v1/users/register"
 
                     // 1. Login -> 302 to Rauthy public /authorize with PKCE S256
                     val loginResp = noRedirectClient.get("/v1/auth/rauthy/login?return_to=miscompras://auth/callback")

@@ -7,8 +7,6 @@ import com.miscompras.backend.contracts.common.BackendDomainException
 import com.miscompras.backend.contracts.common.InfrastructureError
 import com.miscompras.backend.contracts.config.RauthyOidcConfig
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
-import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.forms.submitForm
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
@@ -23,7 +21,7 @@ import org.slf4j.LoggerFactory
  */
 class DefaultRauthyOidcClient(
     private val config: RauthyOidcConfig,
-    private val httpClient: HttpClient = createDefaultHttpClient(config),
+    private val httpClient: HttpClient,
     private val json: Json = Json { ignoreUnknownKeys = true },
 ) : OidcAuthClient {
     private val logger = LoggerFactory.getLogger(DefaultRauthyOidcClient::class.java)
@@ -157,14 +155,5 @@ class DefaultRauthyOidcClient(
     companion object {
         const val TOKEN_PATH: String = "/auth/v1/oidc/token"
         const val REVOKE_PATH: String = "/auth/v1/oidc/revoke"
-
-        fun createDefaultHttpClient(config: RauthyOidcConfig): HttpClient =
-            HttpClient(CIO) {
-                install(HttpTimeout) {
-                    connectTimeoutMillis = config.httpConnectTimeoutMs
-                    requestTimeoutMillis = config.httpRequestTimeoutMs
-                    socketTimeoutMillis = config.httpRequestTimeoutMs
-                }
-            }
     }
 }

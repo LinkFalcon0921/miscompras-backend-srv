@@ -8,6 +8,7 @@ import com.miscompras.backend.contracts.auth.OidcHandoffPayload
 import com.miscompras.backend.contracts.auth.OidcPendingState
 import com.miscompras.backend.contracts.auth.OidcSessionResponse
 import com.miscompras.backend.contracts.auth.OidcStateStore
+import com.miscompras.backend.contracts.auth.PkceProvider
 import com.miscompras.backend.contracts.auth.RauthyOidcAuthService
 import com.miscompras.backend.contracts.common.AppError
 import com.miscompras.backend.contracts.common.BackendDomainException
@@ -16,7 +17,6 @@ import com.miscompras.backend.contracts.common.InfrastructureError
 import com.miscompras.backend.contracts.config.RauthyOidcConfig
 import com.miscompras.backend.contracts.security.AuthProviderManager
 import com.miscompras.backend.contracts.security.TokenVerificationResult
-import com.miscompras.backend.infrastructure.auth.rauthy.PkceGenerator
 import io.ktor.http.encodeURLParameter
 import java.security.MessageDigest
 
@@ -31,15 +31,15 @@ class DefaultRauthyOidcAuthService(
     private val authProviderManager: AuthProviderManager,
     private val clockProvider: ClockProvider,
     private val isRauthyOidcEnabled: () -> Boolean,
-    private val pkceGenerator: PkceGenerator = PkceGenerator(),
+    private val pkceProvider: PkceProvider,
 ) : RauthyOidcAuthService {
     override suspend fun buildLoginRedirectUrl(returnTo: String?): String {
         ensureEnabled()
         val validatedReturnTo = validateReturnToOrNull(returnTo)
-        val state = pkceGenerator.generateOpaqueValue()
-        val nonce = pkceGenerator.generateOpaqueValue()
-        val codeVerifier = pkceGenerator.generateOpaqueValue(PkceGenerator.CODE_VERIFIER_BYTES)
-        val codeChallenge = pkceGenerator.generateCodeChallengeS256(codeVerifier)
+        val state = pkceProvider.generateOpaqueValue()
+        val nonce = pkceProvider.generateOpaqueValue()
+        val codeVerifier = pkceProvider.generateOpaqueValue(PkceProvider.CODE_VERIFIER_BYTES)
+        val codeChallenge = pkceProvider.generateCodeChallengeS256(codeVerifier)
 
         stateStore.saveState(
             rawState = state,
@@ -66,6 +66,11 @@ class DefaultRauthyOidcAuthService(
             append("&code_challenge=").append(codeChallenge.encodeURLParameter())
             append("&code_challenge_method=S256")
         }
+    }
+
+    override suspend fun buildRegisterRedirectUrl(): String {
+        ensureEnabled()
+        return "${config.normalizedPublicBaseUrl}$REGISTER_PATH"
     }
 
     override suspend fun handleCallback(
@@ -107,7 +112,7 @@ class DefaultRauthyOidcAuthService(
                 )
             }
 
-        val handoffCode = pkceGenerator.generateOpaqueValue()
+        val handoffCode = pkceProvider.generateOpaqueValue()
         stateStore.saveHandoff(
             rawHandoffCode = handoffCode,
             payload =
@@ -240,6 +245,7 @@ class DefaultRauthyOidcAuthService(
 
     companion object {
         const val AUTHORIZE_PATH: String = "/auth/v1/oidc/authorize"
+        const val REGISTER_PATH: String = "/auth/v1/users/register"
         const val DEFAULT_MOBILE_CALLBACK_URI: String = "miscompras://auth/callback"
         const val ACCOUNT_STATE_AUTHENTICATED: String = "authenticated"
     }

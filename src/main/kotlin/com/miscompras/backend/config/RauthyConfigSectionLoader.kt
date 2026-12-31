@@ -14,6 +14,10 @@ import com.miscompras.backend.contracts.config.RauthyOidcConfig
  * - `RAUTHY_PUBLIC_BASE_URL` and `JWT_ISSUER` MUST use `https://` in `staging`/`production`.
  * - `RAUTHY_INTERNAL_BASE_URL` allows `http://` only when `JWT_JWKS_ALLOW_INSECURE_INTERNAL=true`
  *   (or outside `staging`/`production`).
+ *
+ * TODO(architecture/GEMINI.md §1.2): Kept as a stateless `object` for consistency with existing
+ * `*ConfigSectionLoader` objects (e.g. `SecurityConfigSectionLoader`). Plan a dedicated refactor
+ * to migrate all config section loaders behind interfaces + `Default*` implementations wired via Koin.
  */
 object RauthyConfigSectionLoader {
     fun load(configSource: ConfigSource): RauthyOidcConfig {

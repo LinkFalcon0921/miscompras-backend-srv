@@ -55,6 +55,7 @@ Cubre `EnvConfigMatrixSpec` (incluyendo límite de `≤ 600` líneas por archivo
 | `postgres-valkey-unleash-prod` | PostgreSQL 17 | `on` | `on` (mock HTTP en contenedor) | `logback-prod.xml` JSON (`ASYNC_STDOUT` + `requestId`) |
 | `invalid-fail-fast` | SQLite / env inválido | `tru` (inválido) | — | `ConfigValidationException` agrupada, cero fuga de secretos |
 | `postgres-valkey-anonymous-auth` | PostgreSQL 17 (`V1`–`V4`) | `true` | `false` (`FEATURE_AUTH_ANONYMOUS_ENABLED=true`) | `session_expiring_soon`, `401 ANONYMOUS_SESSION_EXPIRED`, liberación `card_edit_lock` y cero fugas en JSON (`ASYNC_STDOUT`) |
+| `postgres-valkey-rauthy-oidc` | PostgreSQL 17 (`V1`–`V4`) | `true` (`GETDEL`) | `false` (`FEATURE_AUTH_RAUTHY_OIDC_ENABLED=true`) | PKCE `S256`, `register` (`OPEN_USER_REG=true`), `handoff_code` de un solo uso y rechazo de replay (`401`) |
 
 - **Windows:**
   ```powershell
@@ -64,6 +65,12 @@ Cubre `EnvConfigMatrixSpec` (incluyendo límite de `≤ 600` líneas por archivo
   ```bash
   ./gradlew testDockerEnvMatrix
   ```
+
+CI (`.github/workflows/ci.yml`) ejecuta `testDockerEnvMatrix` y sube el reporte como artefacto `docker-env-matrix-evidence`. Para verificación post-deploy contra Staging:
+
+```bash
+BASE_URL=https://api.stg.miscompras.example.com CHECK_RAUTHY=true ./scripts/smoke-stg.sh
+```
 
 ---
 

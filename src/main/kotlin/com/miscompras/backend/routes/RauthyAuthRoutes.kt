@@ -32,6 +32,11 @@ fun Route.rauthyAuthRoutes(rauthyOidcAuthService: RauthyOidcAuthService) {
                 call.respondRedirect(url = redirectUrl, permanent = false)
             }
 
+            get("/register") {
+                val redirectUrl = rauthyOidcAuthService.buildRegisterRedirectUrl()
+                call.respondRedirect(url = redirectUrl, permanent = false)
+            }
+
             get("/callback") {
                 val code = call.request.queryParameters["code"].orEmpty()
                 val state = call.request.queryParameters["state"].orEmpty()

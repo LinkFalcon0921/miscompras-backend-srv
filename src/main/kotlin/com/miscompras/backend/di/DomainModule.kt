@@ -25,6 +25,7 @@ import com.miscompras.backend.contracts.auth.AnonymousSessionTtlUpgradeHook
 import com.miscompras.backend.contracts.auth.AuthIdentityPort
 import com.miscompras.backend.contracts.auth.OidcAuthClient
 import com.miscompras.backend.contracts.auth.OidcStateStore
+import com.miscompras.backend.contracts.auth.PkceProvider
 import com.miscompras.backend.contracts.auth.RauthyOidcAuthService
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.BackendFeatureFlag
@@ -42,12 +43,16 @@ import com.miscompras.backend.contracts.realtime.RealtimePublisherPort
 import com.miscompras.backend.contracts.realtime.RoomRealtimeService
 import com.miscompras.backend.contracts.security.TokenIssuer
 import com.miscompras.backend.flags.toFlagEnvironment
+import com.miscompras.backend.infrastructure.auth.rauthy.DefaultPkceProvider
 import com.miscompras.backend.infrastructure.auth.rauthy.DefaultRauthyOidcClient
 import com.miscompras.backend.infrastructure.auth.rauthy.DefaultValkeyOidcStateStore
 import com.miscompras.core.contracts.flags.FeatureFlagEvaluator
 import com.miscompras.core.contracts.flags.FlagEnvironmentKeyMapper
 import com.miscompras.core.models.FlagEvaluationContext
 import com.miscompras.core.models.FlagPlatform
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+import io.ktor.client.plugins.HttpTimeout
 import org.koin.dsl.binds
 import org.koin.dsl.module
 
@@ -256,6 +261,7 @@ val domainModule =
                 },
             )
         } binds arrayOf(AuthIdentityPort::class)
+        single<PkceProvider> { DefaultPkceProvider() }
         single<OidcStateStore> {
             DefaultValkeyOidcStateStore(
                 cacheStore = get(),
@@ -263,7 +269,19 @@ val domainModule =
             )
         }
         single<OidcAuthClient> {
-            DefaultRauthyOidcClient(config = get<RauthyOidcConfig>())
+            val rauthyConfig = get<RauthyOidcConfig>()
+            val httpClient =
+                HttpClient(CIO) {
+                    install(HttpTimeout) {
+                        connectTimeoutMillis = rauthyConfig.httpConnectTimeoutMs
+                        requestTimeoutMillis = rauthyConfig.httpRequestTimeoutMs
+                        socketTimeoutMillis = rauthyConfig.httpRequestTimeoutMs
+                    }
+                }
+            DefaultRauthyOidcClient(
+                config = rauthyConfig,
+                httpClient = httpClient,
+            )
         }
         single<RauthyOidcAuthService> {
             val appConfig = get<AppConfig>()
@@ -287,6 +305,7 @@ val domainModule =
                         defaultValue = BackendFeatureFlag.AUTH_RAUTHY_OIDC_ENABLED.defaultEnabled,
                     )
                 },
+                pkceProvider = get(),
             )
         }
     }

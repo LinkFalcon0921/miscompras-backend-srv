@@ -142,6 +142,20 @@ data class OidcSessionResponse(
 }
 
 /**
+ * Cryptographic PKCE (`S256`) and opaque token generator port.
+ */
+interface PkceProvider {
+    fun generateOpaqueValue(byteLength: Int = DEFAULT_TOKEN_BYTES): String
+
+    fun generateCodeChallengeS256(codeVerifier: String): String
+
+    companion object {
+        const val DEFAULT_TOKEN_BYTES: Int = 32
+        const val CODE_VERIFIER_BYTES: Int = 48
+    }
+}
+
+/**
  * Single-use atomic store for PKCE `state` and `handoff_code` payloads (backed by Valkey `GETDEL`).
  */
 interface OidcStateStore {
@@ -190,6 +204,8 @@ data class OidcCallbackRedirect(
  */
 interface RauthyOidcAuthService {
     suspend fun buildLoginRedirectUrl(returnTo: String?): String
+
+    suspend fun buildRegisterRedirectUrl(): String
 
     suspend fun handleCallback(
         code: String,
