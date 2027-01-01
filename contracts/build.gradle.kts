@@ -13,6 +13,29 @@ kotlin {
     jvmToolchain(21)
 }
 
+val generateVersionInfoProperties =
+    tasks.register<WriteProperties>("generateVersionInfoProperties") {
+        destinationFile.set(layout.buildDirectory.file("generated/resources/versioninfo/version-info.properties"))
+        property("serviceVersion", rootProject.version.toString())
+        property(
+            "coreVersion",
+            libs.versions.miscompras.core
+                .get(),
+        )
+    }
+
+sourceSets {
+    main {
+        resources.srcDir(
+            generateVersionInfoProperties.map {
+                it.destinationFile
+                    .get()
+                    .asFile.parentFile
+            },
+        )
+    }
+}
+
 miscomprasCore {
     includeModels.set(true)
     includeContracts.set(true)
