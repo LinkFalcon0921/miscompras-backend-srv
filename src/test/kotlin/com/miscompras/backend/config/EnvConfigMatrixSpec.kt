@@ -121,19 +121,17 @@ class EnvConfigMatrixSpec :
                 ex.message.orEmpty() shouldNotContain secret
             }
 
-            it("loads production profile with REDIS_ENABLED=on and CLIENT_UNLEASH_ENABLED/SERVER_UNLEASH_ENABLED=on") {
+            it("loads production profile with REDIS_ENABLED=on and FLAG_PROVIDERS=unleash,env") {
                 val env =
                     baseEnv() +
                         mapOf(
                             "APP_ENV" to "production",
                             "REDIS_ENABLED" to "on",
                             "REDIS_URI" to "redis://localhost:6379",
-                            "CLIENT_UNLEASH_ENABLED" to "on",
-                            "CLIENT_UNLEASH_API_URL" to "http://127.0.0.1:4242/api/",
-                            "CLIENT_UNLEASH_API_TOKEN" to "prod-client-unleash-token-test",
-                            "SERVER_UNLEASH_ENABLED" to "on",
-                            "SERVER_UNLEASH_API_URL" to "http://127.0.0.1:4242/api/",
-                            "SERVER_UNLEASH_API_TOKEN" to "prod-server-unleash-token-test",
+                            "FLAG_PROVIDERS" to "unleash,env",
+                            "SERVER_FLAG_PROVIDERS" to "unleash,env",
+                            "UNLEASH_API_URL" to "http://127.0.0.1:4242/api/",
+                            "UNLEASH_API_TOKEN" to "prod-unleash-token-test",
                             "JWT_MODE" to "jwks",
                             "JWT_JWKS_URL" to "https://auth.miscompras.example/.well-known/jwks.json",
                             "CORS_ALLOWED_ORIGINS" to "https://app.miscompras.example",
@@ -154,8 +152,8 @@ class EnvConfigMatrixSpec :
                     baseEnv("jdbc:sqlite:$dbFile") +
                         mapOf(
                             "REDIS_ENABLED" to "false",
-                            "CLIENT_UNLEASH_ENABLED" to "false",
-                            "SERVER_UNLEASH_ENABLED" to "false",
+                            "FLAG_PROVIDERS" to "env",
+                            "SERVER_FLAG_PROVIDERS" to "env",
                             "SERVER_FEATURE_RATE_LIMITING_ENABLED" to "false",
                         )
                 val config = DefaultEnvConfigLoader { env[it] }.load()

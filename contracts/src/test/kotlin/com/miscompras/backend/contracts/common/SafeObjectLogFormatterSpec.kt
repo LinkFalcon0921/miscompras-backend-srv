@@ -70,16 +70,10 @@ class SafeObjectLogFormatterSpec :
                     FeatureFlagRuntimeConfig(
                         clientProviders = listOf(FlagProviderKind.UNLEASH, FlagProviderKind.ENV),
                         serverProviders = listOf(FlagProviderKind.UNLEASH, FlagProviderKind.ENV),
-                        clientUnleash =
+                        unleash =
                             UnleashSdkConfig(
                                 enabled = true,
-                                apiUrl = "https://unleash-client.internal/api/",
-                                apiToken = unleashToken,
-                            ),
-                        serverUnleash =
-                            UnleashSdkConfig(
-                                enabled = true,
-                                apiUrl = "https://unleash-server.internal/api/",
+                                apiUrl = "https://unleash.internal/api/",
                                 apiToken = unleashToken,
                             ),
                         backendBootstrapSecrets = listOf(bootstrapSecret),

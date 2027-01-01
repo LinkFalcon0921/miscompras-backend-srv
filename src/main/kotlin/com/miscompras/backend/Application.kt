@@ -27,7 +27,6 @@ import com.miscompras.backend.contracts.security.DistributedRateLimitStore
 import com.miscompras.backend.di.configureKoin
 import com.miscompras.backend.errors.ErrorHandlingContext
 import com.miscompras.backend.errors.ErrorHandlingOutcome
-import com.miscompras.backend.flags.FlagQualifiers
 import com.miscompras.backend.flags.security.BackendBootstrapSecretVerifier
 import com.miscompras.backend.flags.toFlagEnvironment
 import com.miscompras.backend.flags.unleash.UnleashSdkClient
@@ -66,7 +65,6 @@ import io.ktor.server.cio.CIO
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.routing.routing
 import org.koin.core.module.Module
-import org.koin.core.qualifier.named
 import org.koin.ktor.ext.inject
 import org.slf4j.LoggerFactory
 
@@ -125,15 +123,9 @@ fun Application.module(
         } else {
             null
         }
-    val clientUnleashSdkClient: UnleashSdkClient? =
-        if (config.featureFlagRuntime.isClientUnleashActive) {
-            inject<UnleashSdkClient>(named(FlagQualifiers.CLIENT_UNLEASH_SDK_CLIENT)).value
-        } else {
-            null
-        }
-    val serverUnleashSdkClient: UnleashSdkClient? =
-        if (config.featureFlagRuntime.isServerUnleashActive) {
-            inject<UnleashSdkClient>(named(FlagQualifiers.SERVER_UNLEASH_SDK_CLIENT)).value
+    val unleashSdkClient: UnleashSdkClient? =
+        if (config.featureFlagRuntime.isUnleashActive) {
+            inject<UnleashSdkClient>().value
         } else {
             null
         }
@@ -165,18 +157,11 @@ fun Application.module(
         } catch (ex: Exception) {
             logger.debug("Error draining active SSE streams: {}", ex.message)
         }
-        clientUnleashSdkClient?.let {
+        unleashSdkClient?.let {
             try {
                 it.shutdown()
             } catch (ex: Exception) {
-                logger.debug("Error shutting down client UnleashSdkClient: {}", ex.message)
-            }
-        }
-        serverUnleashSdkClient?.let {
-            try {
-                it.shutdown()
-            } catch (ex: Exception) {
-                logger.debug("Error shutting down server UnleashSdkClient: {}", ex.message)
+                logger.debug("Error shutting down UnleashSdkClient: {}", ex.message)
             }
         }
     }
@@ -214,8 +199,7 @@ fun Application.module(
             environment = activeFlagEnvironment,
         )
 
-    clientUnleashSdkClient?.start()
-    serverUnleashSdkClient?.start()
+    unleashSdkClient?.start()
 
     configureLogging()
     configureHttpSecurity(
