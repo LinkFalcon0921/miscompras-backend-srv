@@ -178,38 +178,34 @@ class ResilientFlagPipelineSpec :
                 ex.message.shouldContain("SERVER_FLAG_PROVIDERS")
             }
 
-            it("parses CLIENT_UNLEASH_* and SERVER_UNLEASH_* independently without fallback") {
+            it("activates Unleash only when listed in FLAG_PROVIDERS or SERVER_FLAG_PROVIDERS") {
                 val env =
                     baseEnv() +
                         mapOf(
                             "FLAG_PROVIDERS" to "unleash,env",
-                            "SERVER_FLAG_PROVIDERS" to "unleash,env",
-                            "CLIENT_UNLEASH_ENABLED" to "true",
-                            "CLIENT_UNLEASH_API_URL" to "https://client-unleash.example.com/api/",
-                            "CLIENT_UNLEASH_API_TOKEN" to "client-token",
-                            "CLIENT_UNLEASH_APP_NAME" to "miscompras-mobile",
-                            "SERVER_UNLEASH_ENABLED" to "true",
-                            "SERVER_UNLEASH_API_URL" to "https://server-unleash.example.com/api/",
-                            "SERVER_UNLEASH_API_TOKEN" to "server-token",
-                            "SERVER_UNLEASH_APP_NAME" to "miscompras-server",
+                            "SERVER_FLAG_PROVIDERS" to "env",
+                            "UNLEASH_API_URL" to "https://unleash.example.com/api/",
+                            "UNLEASH_API_TOKEN" to "shared-unleash-token",
+                            "UNLEASH_APP_NAME" to "miscompras-shared",
                         )
                 val config =
                     DefaultEnvConfigLoader(
                         DefaultHierarchicalConfigSource(emptyMap(), { env[it] }, { env }),
                     ).load()
 
-                config.featureFlagRuntime.clientUnleash.apiUrl shouldBe "https://client-unleash.example.com/api/"
-                config.featureFlagRuntime.clientUnleash.appName shouldBe "miscompras-mobile"
-                config.featureFlagRuntime.serverUnleash.apiUrl shouldBe "https://server-unleash.example.com/api/"
-                config.featureFlagRuntime.serverUnleash.appName shouldBe "miscompras-server"
+                config.featureFlagRuntime.isClientUnleashActive.shouldBeTrue()
+                config.featureFlagRuntime.isServerUnleashActive.shouldBeFalse()
+                config.featureFlagRuntime.isUnleashActive.shouldBeTrue()
+                config.featureFlagRuntime.unleash.apiUrl shouldBe "https://unleash.example.com/api/"
+                config.featureFlagRuntime.unleash.appName shouldBe "miscompras-shared"
 
-                // Missing SERVER_UNLEASH_API_URL must fail fast even if CLIENT_UNLEASH_API_URL is set
-                val missingServerUrlEnv = env - "SERVER_UNLEASH_API_URL"
+                // Missing UNLEASH_API_URL must fail fast when either client or server Unleash is enabled
+                val missingUrlEnv = env - "UNLEASH_API_URL"
                 shouldThrow<ConfigValidationException> {
                     DefaultEnvConfigLoader(
-                        DefaultHierarchicalConfigSource(emptyMap(), { missingServerUrlEnv[it] }, { missingServerUrlEnv }),
+                        DefaultHierarchicalConfigSource(emptyMap(), { missingUrlEnv[it] }, { missingUrlEnv }),
                     ).load()
-                }.message.shouldContain("SERVER_UNLEASH_API_URL")
+                }.message.shouldContain("UNLEASH_API_URL")
             }
         }
     })

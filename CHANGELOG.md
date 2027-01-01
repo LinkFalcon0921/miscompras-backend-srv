@@ -6,6 +6,13 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.8.6] - 2027-01-01
+
+### Changed
+- **Sesión única compartida de Unleash (`UNLEASH_*`):** unificados `UnleashSdkClient` y `UnleashSdkConfig` en una sola sesión compartida entre `CLIENT_REMOTE_FLAG_PROVIDER` (`MOBILE`) y `SERVER_REMOTE_FLAG_PROVIDER` (`BACKEND`).
+- **Activación gobernada exclusivamente por cadenas:** eliminados `CLIENT_UNLEASH_ENABLED` y `SERVER_UNLEASH_ENABLED`; Unleash se activa automáticamente cuando `unleash` está presente en `FLAG_PROVIDERS` o `SERVER_FLAG_PROVIDERS`.
+- Versión del servicio actualizada a `0.8.6` (`gradle.properties`, `VersionInfo.kt`, `CHANGELOG.md` y `.env.example`).
+
 ## [0.8.5] - 2027-01-01
 
 ### Added
