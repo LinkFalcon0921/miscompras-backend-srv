@@ -121,15 +121,14 @@ data class UnleashSdkConfig(
 
 /**
  * Server-only fail-fast configuration for the dual runtime feature flag provider chains,
- * independent `CLIENT_UNLEASH_*` and `SERVER_UNLEASH_*` SDK configurations,
- * split sticky-key cooldowns (`search_error` vs. `not_found`), bounded resilience cache,
- * and rotatable backend bootstrap secrets. Never exported to `miscompras-shared-core` or clients.
+ * a single shared Unleash SDK session (`UNLEASH_*`) activated whenever `unleash` is present
+ * in `FLAG_PROVIDERS` or `SERVER_FLAG_PROVIDERS`, split sticky-key cooldowns
+ * (`search_error` vs. `not_found`), bounded resilience cache, and rotatable backend bootstrap secrets.
  */
 data class FeatureFlagRuntimeConfig(
     val clientProviders: List<FlagProviderKind> = listOf(FlagProviderKind.ENV),
     val serverProviders: List<FlagProviderKind> = listOf(FlagProviderKind.ENV),
-    val clientUnleash: UnleashSdkConfig = UnleashSdkConfig(),
-    val serverUnleash: UnleashSdkConfig = UnleashSdkConfig(),
+    val unleash: UnleashSdkConfig = UnleashSdkConfig(),
     val searchErrorDelayMs: Long = DEFAULT_SEARCH_ERROR_DELAY_MS,
     val notFoundDelayMs: Long = DEFAULT_NOT_FOUND_DELAY_MS,
     val cachePreExpiryRevalidateMs: Long = DEFAULT_PRE_EXPIRY_REVALIDATE_MS,
@@ -165,31 +164,25 @@ data class FeatureFlagRuntimeConfig(
         require(backendBootstrapSecrets.all { it.isNotBlank() }) {
             "FeatureFlagRuntimeConfig.backendBootstrapSecrets must not contain blank secrets."
         }
-        if (isClientUnleashActive) {
-            require(clientUnleash.enabled) {
-                "CLIENT_UNLEASH_ENABLED must be true (with CLIENT_UNLEASH_API_URL/TOKEN) when 'unleash' is in FLAG_PROVIDERS."
+        if (isUnleashActive) {
+            require(unleash.enabled) {
+                "UNLEASH_API_URL and UNLEASH_API_TOKEN must be configured when 'unleash' is present in FLAG_PROVIDERS or SERVER_FLAG_PROVIDERS."
             }
-            clientUnleash.validateCredentials()
-        }
-        if (isServerUnleashActive) {
-            require(serverUnleash.enabled) {
-                "SERVER_UNLEASH_ENABLED must be true (with SERVER_UNLEASH_API_URL/TOKEN) when 'unleash' is in SERVER_FLAG_PROVIDERS."
-            }
-            serverUnleash.validateCredentials()
+            unleash.validateCredentials()
         }
     }
 
-    /** True whenever client Unleash SDK is enabled via `CLIENT_UNLEASH_ENABLED=true` or `unleash` in `FLAG_PROVIDERS`. */
+    /** True whenever `unleash` is listed in `FLAG_PROVIDERS`. */
     val isClientUnleashActive: Boolean
-        get() = clientUnleash.enabled || FlagProviderKind.UNLEASH in clientProviders
+        get() = FlagProviderKind.UNLEASH in clientProviders
 
-    /** True whenever server Unleash SDK is enabled via `SERVER_UNLEASH_ENABLED=true` or `unleash` in `SERVER_FLAG_PROVIDERS`. */
+    /** True whenever `unleash` is listed in `SERVER_FLAG_PROVIDERS`. */
     val isServerUnleashActive: Boolean
-        get() = serverUnleash.enabled || FlagProviderKind.UNLEASH in serverProviders
+        get() = FlagProviderKind.UNLEASH in serverProviders
 
-    /** True whenever either client or server Unleash SDK is active. */
+    /** True whenever either client or server Unleash is active (single shared SDK session). */
     val isUnleashActive: Boolean
-        get() = isClientUnleashActive || isServerUnleashActive
+        get() = unleash.enabled || isClientUnleashActive || isServerUnleashActive
 
     /** True whenever GrowthBook is listed in `FLAG_PROVIDERS`. */
     val isGrowthBookActive: Boolean
@@ -200,8 +193,7 @@ data class FeatureFlagRuntimeConfig(
             "FeatureFlagRuntimeConfig",
             "clientProviders" to clientProviders.joinToString(",") { it.wireName },
             "serverProviders" to serverProviders.joinToString(",") { it.wireName },
-            "clientUnleash" to clientUnleash,
-            "serverUnleash" to serverUnleash,
+            "unleash" to unleash,
             "searchErrorDelayMs" to searchErrorDelayMs,
             "notFoundDelayMs" to notFoundDelayMs,
             "cachePreExpiryRevalidateMs" to cachePreExpiryRevalidateMs,

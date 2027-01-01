@@ -61,16 +61,10 @@ class FlagDynamicSimulationSpec :
                     FeatureFlagRuntimeConfig(
                         clientProviders = listOf(FlagProviderKind.UNLEASH, FlagProviderKind.ENV),
                         serverProviders = listOf(FlagProviderKind.UNLEASH, FlagProviderKind.ENV),
-                        clientUnleash =
+                        unleash =
                             UnleashSdkConfig(
                                 enabled = true,
-                                apiUrl = "http://unleash-client:4242/api/",
-                                apiToken = "unleash-secret-token-never-leak",
-                            ),
-                        serverUnleash =
-                            UnleashSdkConfig(
-                                enabled = true,
-                                apiUrl = "http://unleash-server:4242/api/",
+                                apiUrl = "http://unleash:4242/api/",
                                 apiToken = "unleash-secret-token-never-leak",
                             ),
                     ),

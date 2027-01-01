@@ -131,19 +131,12 @@ internal object RuntimePolicySectionLoader {
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
 
-        val clientUnleashEnabledExplicit =
-            ctx.parseStrictBoolean("unleash.client.enabled", "CLIENT_UNLEASH_ENABLED", default = false)
-        val serverUnleashEnabledExplicit =
-            ctx.parseStrictBoolean("unleash.server.enabled", "SERVER_UNLEASH_ENABLED", default = false)
-
         val clientProvidersRaw = ctx.get("flags.providers", "FLAG_PROVIDERS")
         val clientProviders =
             if (clientProvidersRaw != null) {
                 runCatching { FlagProviderKind.parseList(clientProvidersRaw, "FLAG_PROVIDERS") }
                     .onFailure { ctx.errors += it.message ?: "Invalid FLAG_PROVIDERS" }
                     .getOrDefault(listOf(FlagProviderKind.ENV))
-            } else if (clientUnleashEnabledExplicit) {
-                listOf(FlagProviderKind.UNLEASH, FlagProviderKind.ENV)
             } else {
                 listOf(FlagProviderKind.ENV)
             }
@@ -159,8 +152,6 @@ internal object RuntimePolicySectionLoader {
                     parsed
                 }.onFailure { ctx.errors += it.message ?: "Invalid SERVER_FLAG_PROVIDERS" }
                     .getOrDefault(listOf(FlagProviderKind.ENV))
-            } else if (serverUnleashEnabledExplicit) {
-                listOf(FlagProviderKind.UNLEASH, FlagProviderKind.ENV)
             } else {
                 listOf(FlagProviderKind.ENV)
             }
@@ -201,31 +192,23 @@ internal object RuntimePolicySectionLoader {
                 min = 1L,
             )
 
-        val clientUnleashActive = clientUnleashEnabledExplicit || FlagProviderKind.UNLEASH in clientProviders
-        val serverUnleashActive = serverUnleashEnabledExplicit || FlagProviderKind.UNLEASH in serverProviders
-        val (clientUnleashConfig, validClientUnleash) =
+        val anyUnleashActive =
+            FlagProviderKind.UNLEASH in clientProviders || FlagProviderKind.UNLEASH in serverProviders
+        val (sharedUnleashConfig, validUnleash) =
             loadUnleashSdkConfig(
                 ctx = ctx,
-                propPrefix = "unleash.client",
-                envPrefix = "CLIENT_UNLEASH",
-                active = clientUnleashActive,
-            )
-        val (serverUnleashConfig, validServerUnleash) =
-            loadUnleashSdkConfig(
-                ctx = ctx,
-                propPrefix = "unleash.server",
-                envPrefix = "SERVER_UNLEASH",
-                active = serverUnleashActive,
+                propPrefix = "unleash",
+                envPrefix = "UNLEASH",
+                active = anyUnleashActive,
             )
 
         val validServerProviders = FlagProviderKind.GROWTHBOOK !in serverProviders
         val runtimeConfig =
-            if (validClientUnleash && validServerUnleash && validServerProviders) {
+            if (validUnleash && validServerProviders) {
                 FeatureFlagRuntimeConfig(
                     clientProviders = clientProviders,
                     serverProviders = serverProviders,
-                    clientUnleash = clientUnleashConfig,
-                    serverUnleash = serverUnleashConfig,
+                    unleash = sharedUnleashConfig,
                     searchErrorDelayMs = searchErrorDelayMs,
                     notFoundDelayMs = notFoundDelayMs,
                     cachePreExpiryRevalidateMs = preExpiryRevalidateMs,
