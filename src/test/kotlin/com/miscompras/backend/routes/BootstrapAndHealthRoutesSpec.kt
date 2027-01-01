@@ -21,7 +21,6 @@ import com.miscompras.core.contracts.domain.EnvelopePolicyConfig
 import com.miscompras.core.models.BootstrapConfigDto
 import com.miscompras.core.models.createCoreJson
 import io.kotest.core.spec.style.DescribeSpec
-import io.kotest.matchers.maps.shouldContainKey
 import io.kotest.matchers.maps.shouldNotContainKey
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -88,9 +87,16 @@ class BootstrapAndHealthRoutesSpec :
                         bootstrapRes.headers[HttpHeaders.CacheControl] shouldBe "no-store"
 
                         val dto = json.decodeFromString<BootstrapConfigDto>(bootstrapRes.bodyAsText())
-                        dto.featureFlags.flagsMap shouldContainKey FeatureFlagKeys.E2EE_STRICT_AAD_REQUIRED.name.lowercase()
-                        dto.featureFlags.flagsMap[FeatureFlagKeys.E2EE_STRICT_AAD_REQUIRED.name.lowercase()] shouldBe true
-                        dto.featureFlags.flagsMap shouldNotContainKey FeatureFlagKeys.RATE_LIMIT_ENABLED.propertyKey.lowercase()
+                        val snapshot = dto.flagSnapshot.shouldNotBeNull()
+                        val strictAadEntry =
+                            snapshot.flags[FeatureFlagKeys.E2EE_STRICT_AAD_REQUIRED.name]
+                                ?: snapshot.flags[FeatureFlagKeys.E2EE_STRICT_AAD_REQUIRED.name.lowercase()]
+                        (strictAadEntry as? com.miscompras.core.models.FlagEntry.Resolved)?.data shouldBe
+                            com.miscompras.core.models.FlagValue
+                                .BooleanValue(true)
+                        snapshot.flags shouldNotContainKey FeatureFlagKeys.RATE_LIMIT_ENABLED.propertyKey.lowercase()
+                        dto.featureFlags.allowedInviteDurations shouldBe
+                            com.miscompras.core.models.InviteDurationPreset.DEFAULT_PRESETS
                         dto.quotas["e2ee_max_payload_bytes"] shouldBe 4096L
                         dto.quotas["media_max_blob_bytes"] shouldBe 2_097_152L
                         dto.quotas["pagination_max_page_size"] shouldBe 150L

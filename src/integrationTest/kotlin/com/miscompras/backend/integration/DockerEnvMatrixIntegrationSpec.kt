@@ -426,7 +426,7 @@ class DockerEnvMatrixIntegrationSpec :
                             "JWT_ISSUER" to "miscompras-docker",
                             "JWT_AUDIENCE" to "miscompras-clients",
                             "CORS_ALLOWED_ORIGINS" to "https://app.stg.example.com",
-                            "FEATURE_AUTH_RAUTHY_OIDC_ENABLED" to "true",
+                            "SERVER_FEATURE_AUTH_RAUTHY_ENABLED" to "true",
                         )
                     val appConfig = DefaultEnvConfigLoader { env[it] }.load()
                     val rauthyCfg =

@@ -6,6 +6,18 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.8.8] - 2027-01-01
+
+### Changed
+- **Migración a `com.miscompras.core:0.8.1` y limpieza de bootstrap flags:**
+  - Actualizado `miscompras-core` de `0.8.0` a `0.8.1` en `gradle/libs.versions.toml`.
+  - Eliminada la proyección legacy `feature_flags.flags_map` y `feature_flags.key_rotation_on_ephemeral_expiry` en `BootstrapRoutes.kt` (`GET /v1/bootstrap/config`), dejando `flag_snapshot` como única fuente de verdad de booleanos y preservando `feature_flags.allowed_invite_durations`.
+  - Migradas las aserciones de `BootstrapAndHealthRoutesSpec.kt` y `EnvBootstrapFlagsSpec.kt` de `featureFlags.flagsMap` a `flagSnapshot`.
+- **Alineación de `RauthyConfigSectionLoader` y `DefaultRauthyOidcAuthService` con `ProviderLink`:**
+  - Evaluado el estado habilitado de Rauthy usando la clave canónica `FeatureFlagKeys.AUTH_RAUTHY_OIDC_ENABLED` (`auth.rauthy.enabled` / `SERVER_FEATURE_AUTH_RAUTHY_ENABLED`), asegurando `config.enabled = true` cuando `AUTH_PROVIDER=rauthy_jwks` y `RAUTHY_*` están presentes.
+  - Agregado log `WARN` diagnóstico en `DefaultRauthyOidcAuthService.ensureEnabled()` (`flagEnabled=..., configEnabled=...`) sin exponer secretos.
+- Versión del servicio actualizada a `0.8.8` (`gradle.properties`, `CHANGELOG.md` y `.env.example`).
+
 ## [0.8.7] - 2027-01-01
 
 ### Changed
