@@ -146,17 +146,11 @@ class Ring0ContractsSpec :
                     FeatureFlagRuntimeConfig(
                         clientProviders = listOf(FlagProviderKind.UNLEASH, FlagProviderKind.GROWTHBOOK, FlagProviderKind.ENV),
                         serverProviders = listOf(FlagProviderKind.UNLEASH, FlagProviderKind.ENV),
-                        clientUnleash =
+                        unleash =
                             UnleashSdkConfig(
                                 enabled = true,
-                                apiUrl = "https://flags-client.miscompras.example.com/api/",
+                                apiUrl = "https://flags.miscompras.example.com/api/",
                                 apiToken = "default:production.super-secret-token",
-                            ),
-                        serverUnleash =
-                            UnleashSdkConfig(
-                                enabled = true,
-                                apiUrl = "https://flags-server.miscompras.example.com/api/",
-                                apiToken = "default:production.server-secret-token",
                             ),
                         backendBootstrapSecrets = listOf("s1", "s2"),
                     )
@@ -164,11 +158,11 @@ class Ring0ContractsSpec :
                 validUnleash.isClientUnleashActive.shouldBeTrue()
                 validUnleash.isServerUnleashActive.shouldBeTrue()
                 validUnleash.isGrowthBookActive.shouldBeTrue()
-                validUnleash.clientUnleash
+                validUnleash.unleash
                     .toString()
                     .contains("super-secret-token")
                     .shouldBeFalse()
-                validUnleash.clientUnleash
+                validUnleash.unleash
                     .toString()
                     .contains("***")
                     .shouldBeTrue()
@@ -194,13 +188,13 @@ class Ring0ContractsSpec :
                 shouldThrow<IllegalArgumentException> {
                     FeatureFlagRuntimeConfig(
                         serverProviders = listOf(FlagProviderKind.UNLEASH, FlagProviderKind.ENV),
-                        serverUnleash = UnleashSdkConfig(enabled = false),
+                        unleash = UnleashSdkConfig(enabled = false),
                     )
                 }
                 shouldThrow<IllegalArgumentException> {
                     FeatureFlagRuntimeConfig(
                         clientProviders = listOf(FlagProviderKind.UNLEASH, FlagProviderKind.ENV),
-                        clientUnleash = UnleashSdkConfig(enabled = false),
+                        unleash = UnleashSdkConfig(enabled = false),
                     )
                 }
                 shouldThrow<IllegalArgumentException> {
