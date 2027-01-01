@@ -2,28 +2,33 @@ package com.miscompras.backend.application.services
 
 import com.miscompras.backend.contracts.common.ValidationResult
 import com.miscompras.backend.contracts.config.BackendFeatureFlag
-import com.miscompras.backend.contracts.config.FeatureFlagProvider
 import com.miscompras.backend.contracts.validation.ZeroKnowledgeGuard
 import com.miscompras.core.contracts.ApiErrorCode
 import com.miscompras.core.contracts.domain.EnvelopeValidator
 import com.miscompras.core.contracts.domain.PolicyDecision
+import com.miscompras.core.contracts.flags.ScopedFlagManager
 import com.miscompras.core.models.EncryptedEnvelope
 import com.miscompras.core.models.ValidationViolation
 
 /**
  * Default implementation of [ZeroKnowledgeGuard] enforcing E2EE structural validation,
- * dynamic feature flags (`E2EE_STRICT_AAD_REQUIRED`, `CLOUD_MEDIA_BACKUP_ENABLED`), and
- * forbidden metadata key checks without ever decrypting ciphertext.
+ * dynamic feature flags (`E2EE_STRICT_AAD_REQUIRED`, `CLOUD_MEDIA_BACKUP_ENABLED`) via
+ * [ScopedFlagManager], and forbidden metadata key checks without ever decrypting ciphertext.
  */
 class DefaultZeroKnowledgeGuard(
     private val envelopeValidator: EnvelopeValidator,
-    private val featureFlagProvider: FeatureFlagProvider,
+    private val backendFlags: ScopedFlagManager,
 ) : ZeroKnowledgeGuard {
     override fun validateEnvelope(envelope: EncryptedEnvelope): PolicyDecision {
         val coreDecision = envelopeValidator.validate(envelope)
         if (!coreDecision.isAllowed) return coreDecision
 
-        if (featureFlagProvider.isEnabled(BackendFeatureFlag.E2EE_STRICT_AAD_REQUIRED) && envelope.aad.isNullOrBlank()) {
+        val strictAad =
+            backendFlags.isEnabled(
+                key = BackendFeatureFlag.E2EE_STRICT_AAD_REQUIRED.propertyKey,
+                defaultValue = BackendFeatureFlag.E2EE_STRICT_AAD_REQUIRED.defaultEnabled,
+            )
+        if (strictAad && envelope.aad.isNullOrBlank()) {
             return PolicyDecision.Denied(
                 errorCode = ApiErrorCode.INVALID_ENCRYPTED_ENVELOPE,
                 reason = "Envelope aad is required while E2EE_STRICT_AAD_REQUIRED is enabled.",
@@ -33,7 +38,12 @@ class DefaultZeroKnowledgeGuard(
     }
 
     override fun validateMediaUpload(byteLength: Long): PolicyDecision {
-        if (!featureFlagProvider.isEnabled(BackendFeatureFlag.CLOUD_MEDIA_BACKUP_ENABLED)) {
+        val mediaBackupEnabled =
+            backendFlags.isEnabled(
+                key = BackendFeatureFlag.CLOUD_MEDIA_BACKUP_ENABLED.propertyKey,
+                defaultValue = BackendFeatureFlag.CLOUD_MEDIA_BACKUP_ENABLED.defaultEnabled,
+            )
+        if (!mediaBackupEnabled) {
             return PolicyDecision.Denied(
                 errorCode = ApiErrorCode.CLOUD_BACKUP_DISABLED,
                 reason = "Encrypted cloud media backup is currently disabled by feature flag.",

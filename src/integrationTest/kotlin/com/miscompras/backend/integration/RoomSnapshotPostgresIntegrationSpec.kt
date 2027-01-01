@@ -97,7 +97,7 @@ class RoomSnapshotPostgresIntegrationSpec :
                         rateLimit = RateLimitConfig(defaultRequestsPerMinute = 200),
                         featureFlags =
                             mapOf(
-                                BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey to false,
+                                BackendFeatureFlag.RATE_LIMIT_ENABLED.wireKey to false,
                                 BackendFeatureFlag.CACHE_ENABLED.wireKey to false,
                             ),
                     )

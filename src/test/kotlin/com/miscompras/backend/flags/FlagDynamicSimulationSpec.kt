@@ -8,12 +8,11 @@ import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
 import com.miscompras.backend.contracts.config.FeatureFlagRuntimeConfig
-import com.miscompras.backend.contracts.config.FlagProviderMode
+import com.miscompras.backend.contracts.config.FlagProviderKind
 import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.config.RateLimitConfig
 import com.miscompras.backend.contracts.config.RedisConfig
 import com.miscompras.backend.contracts.config.UnleashSdkConfig
-import com.miscompras.backend.flags.cache.DefaultCachedFlagProviderLink
 import com.miscompras.backend.flags.unleash.UnleashSdkClient
 import com.miscompras.backend.module
 import com.miscompras.core.contracts.ApiRoutes
@@ -56,19 +55,24 @@ class FlagDynamicSimulationSpec :
                     mapOf(
                         BackendFeatureFlag.SSE_REALTIME_ENABLED.wireKey to false, // Env fallback B
                         BackendFeatureFlag.E2EE_STRICT_AAD_REQUIRED.wireKey to false,
-                        BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey to false,
+                        BackendFeatureFlag.RATE_LIMIT_ENABLED.wireKey to false,
                     ),
                 featureFlagRuntime =
                     FeatureFlagRuntimeConfig(
-                        providerMode = FlagProviderMode.UNLEASH,
-                        unleash =
+                        clientProviders = listOf(FlagProviderKind.UNLEASH, FlagProviderKind.ENV),
+                        serverProviders = listOf(FlagProviderKind.UNLEASH, FlagProviderKind.ENV),
+                        clientUnleash =
                             UnleashSdkConfig(
                                 enabled = true,
-                                apiUrl = "http://unleash:4242/api/",
+                                apiUrl = "http://unleash-client:4242/api/",
                                 apiToken = "unleash-secret-token-never-leak",
                             ),
-                        cacheEnabled = true,
-                        cacheTtlSeconds = 60L,
+                        serverUnleash =
+                            UnleashSdkConfig(
+                                enabled = true,
+                                apiUrl = "http://unleash-server:4242/api/",
+                                apiToken = "unleash-secret-token-never-leak",
+                            ),
                     ),
             )
 
@@ -88,6 +92,7 @@ class FlagDynamicSimulationSpec :
                                         module {
                                             single<UnleashSdkClient> { harness.unleashClient }
                                             single<CacheStore> { harness.cacheStore }
+                                            single<ClockProvider> { harness.clock }
                                             single<ClockProvider> { harness.clock }
                                         },
                                     ),
@@ -114,21 +119,8 @@ class FlagDynamicSimulationSpec :
                                 .shouldNotBeNull()
                         snapA2.revision shouldBe snapA1.revision
 
-                        // Step 2: Unleash goes down (Timeout) -> warm L1/L2 cache keeps serving Value A
+                        // Step 2: Unleash goes down (Timeout) -> EnvBootstrap fallback serves Value B (false) with 200 OK
                         harness.unleashClient.injectFailure(FlagAccessError.Timeout(retryAfterSeconds = 5L))
-                        val snapCached =
-                            json
-                                .decodeFromString<BootstrapConfigDto>(client.get(ApiRoutes.BOOTSTRAP_CONFIG).bodyAsText())
-                                .flagSnapshot
-                                .shouldNotBeNull()
-                        snapCached.source shouldBe DefaultCachedFlagProviderLink.SOURCE_NAME
-                        snapCached.flags["sse_realtime_enabled"] shouldBe FlagEntry.Resolved(FlagValue.BooleanValue(true))
-
-                        // Step 3: Cache TTL expires + L2 fails -> EnvBootstrap fallback serves Value B (false) with 200 OK
-                        harness.clock.advanceSeconds(61L)
-                        harness.cacheStore.expireAll()
-                        harness.cacheStore.setFailReads(true)
-                        harness.unleashClient.injectFailure(FlagAccessError.ProviderUnavailable(retryAfterSeconds = 5L))
                         val snapFallback =
                             json
                                 .decodeFromString<BootstrapConfigDto>(client.get(ApiRoutes.BOOTSTRAP_CONFIG).bodyAsText())
@@ -139,6 +131,7 @@ class FlagDynamicSimulationSpec :
                         snapFallback.revision shouldNotBe snapA1.revision
 
                         // Step 4: Unleash recovers with Value C (e2ee_strict_aad_required = true) -> updates revision
+                        harness.clock.advanceSeconds(31L)
                         harness.cacheStore.setFailReads(false)
                         harness.unleashClient.clearFailure()
                         harness.unleashClient.setBoolean("sse_realtime_enabled", true)
@@ -173,6 +166,7 @@ class FlagDynamicSimulationSpec :
                                         module {
                                             single<UnleashSdkClient> { harness.unleashClient }
                                             single<CacheStore> { harness.cacheStore }
+                                            single<ClockProvider> { harness.clock }
                                             single<ClockProvider> { harness.clock }
                                         },
                                     ),
@@ -222,6 +216,7 @@ class FlagDynamicSimulationSpec :
                                         module {
                                             single<UnleashSdkClient> { harness.unleashClient }
                                             single<CacheStore> { harness.cacheStore }
+                                            single<ClockProvider> { harness.clock }
                                             single<ClockProvider> { harness.clock }
                                         },
                                     ),

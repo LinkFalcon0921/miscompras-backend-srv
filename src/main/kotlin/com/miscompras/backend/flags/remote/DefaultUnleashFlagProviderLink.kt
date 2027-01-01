@@ -1,5 +1,6 @@
 package com.miscompras.backend.flags.remote
 
+import com.miscompras.backend.contracts.config.FlagKeyMapper
 import com.miscompras.backend.flags.FlagRevisionHasher
 import com.miscompras.backend.flags.FlagSafetyPolicy
 import com.miscompras.backend.flags.unleash.UnleashSdkClient
@@ -13,20 +14,16 @@ import com.miscompras.core.models.FlagValue
 
 /**
  * Default [FlagProviderLink] (`sourceName = "unleash"`) backed by the official Unleash JVM SDK via
- * [UnleashSdkClient], evaluating exact flat keys (`BackendFeatureFlag.wireKey`) and filtering
- * [FlagPlatform.MOBILE] snapshots through [FlagSafetyPolicy].
- *
- * Errors thrown by [UnleashSdkClient] propagate as typed `FlagAccessException`:
- * - `Offline` / `Timeout` / `ProviderUnavailable` fall through to the next link in `FlagProviderLink.link(...)`.
- * - `Unauthorized` / `Ineligible` short-circuit immediately.
+ * [UnleashSdkClient], evaluating `MOBILE` (`snake_case`) and `BACKEND` (dot-separated) keys
+ * without `feature.` noise and filtering [FlagPlatform.MOBILE] snapshots through [FlagSafetyPolicy].
  */
 class DefaultUnleashFlagProviderLink(
     private val unleashClient: UnleashSdkClient,
     private val environmentKeyMapper: FlagEnvironmentKeyMapper,
     private val flagSafetyPolicy: FlagSafetyPolicy,
     private val revisionHasher: FlagRevisionHasher,
+    private val flagKeyMapper: FlagKeyMapper,
     private val extraPublicKeys: Set<String> = emptySet(),
-    private val onSnapshotFetched: ((FlagEvaluationContext, FlagSnapshot) -> Unit)? = null,
 ) : FlagProviderLink {
     override val sourceName: String = UnleashSdkClient.SOURCE_NAME
 
@@ -37,7 +34,7 @@ class DefaultUnleashFlagProviderLink(
         key: String,
         context: FlagEvaluationContext,
     ): FlagValue? {
-        val normalizedKey = key.trim().lowercase()
+        val normalizedKey = flagKeyMapper.toProviderKey(key, context.platform)
         if (normalizedKey.isEmpty() || flagSafetyPolicy.isProhibitedKey(normalizedKey)) {
             return null
         }
@@ -55,7 +52,7 @@ class DefaultUnleashFlagProviderLink(
         val entries = linkedMapOf<String, FlagEntry>()
 
         for (rawName in toggleNames) {
-            val normalizedKey = rawName.trim().lowercase()
+            val normalizedKey = flagKeyMapper.toProviderKey(rawName, context.platform)
             if (normalizedKey.isEmpty() || flagSafetyPolicy.isProhibitedKey(normalizedKey)) {
                 continue
             }
@@ -67,15 +64,12 @@ class DefaultUnleashFlagProviderLink(
         }
 
         val sorted = entries.toSortedMap()
-        val snapshot =
-            FlagSnapshot(
-                environment = context.environment,
-                platform = context.platform,
-                revision = revisionHasher.computeDeterministicRevision(sorted, prefix = sourceName),
-                flags = sorted,
-                source = sourceName,
-            )
-        onSnapshotFetched?.invoke(context, snapshot)
-        return snapshot
+        return FlagSnapshot(
+            environment = context.environment,
+            platform = context.platform,
+            revision = revisionHasher.computeDeterministicRevision(sorted, prefix = sourceName),
+            flags = sorted,
+            source = sourceName,
+        )
     }
 }

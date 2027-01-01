@@ -1,6 +1,7 @@
 package com.miscompras.backend.flags
 
 import com.miscompras.backend.contracts.config.BackendFeatureFlag
+import com.miscompras.core.models.FlagEvaluationContext
 
 /**
  * Pure Zero-Knowledge safety policy governing which feature flag keys may be exposed to
@@ -15,6 +16,8 @@ interface FlagSafetyPolicy {
     fun isProhibitedKey(rawKey: String): Boolean
 
     fun isProhibitedValue(rawValue: String): Boolean
+
+    fun buildSafeContextKey(context: FlagEvaluationContext): String
 }
 
 /**
@@ -59,6 +62,9 @@ class DefaultFlagSafetyPolicy : FlagSafetyPolicy {
         return false
     }
 
+    override fun buildSafeContextKey(context: FlagEvaluationContext): String =
+        "${context.platform.name.lowercase()}:${context.environment.name.lowercase()}"
+
     companion object {
         val PUBLIC_BOOTSTRAP_ALLOWLIST: Set<String> =
             BackendFeatureFlag.entries
@@ -67,7 +73,9 @@ class DefaultFlagSafetyPolicy : FlagSafetyPolicy {
                 .toSet()
 
         private val CANONICAL_WIRE_KEYS: Set<String> =
-            BackendFeatureFlag.entries.map { it.wireKey }.toSet()
+            BackendFeatureFlag.entries
+                .flatMap { listOf(it.wireKey, it.propertyKey.lowercase()) }
+                .toSet()
 
         private val KEY_SEPARATOR_REGEX: Regex = Regex("[^a-z0-9]+")
 

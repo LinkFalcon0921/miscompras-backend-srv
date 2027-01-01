@@ -5,7 +5,7 @@ import com.miscompras.backend.contracts.config.AppEnvironment
 import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
 import com.miscompras.backend.contracts.config.FeatureFlagRuntimeConfig
-import com.miscompras.backend.contracts.config.FlagProviderMode
+import com.miscompras.backend.contracts.config.FlagProviderKind
 import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.config.JwtMode
 import com.miscompras.backend.contracts.config.RateLimitConfig
@@ -68,11 +68,18 @@ class SafeObjectLogFormatterSpec :
 
                 val runtime =
                     FeatureFlagRuntimeConfig(
-                        providerMode = FlagProviderMode.UNLEASH,
-                        unleash =
+                        clientProviders = listOf(FlagProviderKind.UNLEASH, FlagProviderKind.ENV),
+                        serverProviders = listOf(FlagProviderKind.UNLEASH, FlagProviderKind.ENV),
+                        clientUnleash =
                             UnleashSdkConfig(
                                 enabled = true,
-                                apiUrl = "https://unleash.internal/api/",
+                                apiUrl = "https://unleash-client.internal/api/",
+                                apiToken = unleashToken,
+                            ),
+                        serverUnleash =
+                            UnleashSdkConfig(
+                                enabled = true,
+                                apiUrl = "https://unleash-server.internal/api/",
                                 apiToken = unleashToken,
                             ),
                         backendBootstrapSecrets = listOf(bootstrapSecret),

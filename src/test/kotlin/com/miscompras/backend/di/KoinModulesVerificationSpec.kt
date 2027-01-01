@@ -8,11 +8,13 @@ import com.miscompras.backend.contracts.config.AppEnvironment
 import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
-import com.miscompras.backend.contracts.config.FeatureFlagProvider
+import com.miscompras.backend.contracts.config.FlagKeyMapper
+import com.miscompras.backend.contracts.config.FlagResilienceCache
 import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.config.JwtMode
 import com.miscompras.backend.contracts.config.RateLimitConfig
 import com.miscompras.backend.contracts.config.RedisConfig
+import com.miscompras.backend.contracts.config.StickyFallbackPolicy
 import com.miscompras.backend.contracts.domain.CardRepository
 import com.miscompras.backend.contracts.domain.CardService
 import com.miscompras.backend.contracts.domain.IdempotencyCoordinator
@@ -118,7 +120,9 @@ class KoinModulesVerificationSpec :
                 koin.get<ScopedFlagManagerFactory>()
                 koin.get<ScopedFlagManager>(named(FlagQualifiers.BOOTSTRAP_SCOPED_FLAGS))
                 koin.get<ScopedFlagManager>(named(FlagQualifiers.BACKEND_SCOPED_FLAGS))
-                koin.get<FeatureFlagProvider>()
+                koin.get<FlagKeyMapper>()
+                koin.get<StickyFallbackPolicy>()
+                koin.get<FlagResilienceCache>()
                 koin.get<ZeroKnowledgeGuard>()
                 koin.get<LifecyclePolicyValidator>()
                 koin.get<EnvelopeValidator>()

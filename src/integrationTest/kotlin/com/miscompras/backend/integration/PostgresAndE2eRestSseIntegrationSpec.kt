@@ -53,7 +53,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.encodeToString
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -123,7 +122,7 @@ class PostgresAndE2eRestSseIntegrationSpec :
                         sse = SseConfig(heartbeatIntervalSeconds = 1L, replayPageLimit = 50),
                         featureFlags =
                             mapOf(
-                                BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey to true,
+                                BackendFeatureFlag.RATE_LIMIT_ENABLED.wireKey to true,
                                 BackendFeatureFlag.CACHE_ENABLED.wireKey to true,
                                 BackendFeatureFlag.SSE_REALTIME_ENABLED.wireKey to true,
                             ),

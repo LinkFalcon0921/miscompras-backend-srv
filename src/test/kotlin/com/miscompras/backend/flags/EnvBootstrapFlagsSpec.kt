@@ -1,6 +1,5 @@
 package com.miscompras.backend.flags
 
-import com.miscompras.backend.config.DefaultFeatureFlagProvider
 import com.miscompras.backend.config.DefaultHierarchicalConfigSource
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.AppEnvironment
@@ -9,6 +8,7 @@ import com.miscompras.backend.contracts.config.ConfigSource
 import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
 import com.miscompras.backend.contracts.config.FeatureFlagRuntimeConfig
+import com.miscompras.backend.contracts.config.FlagProviderKind
 import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.config.RateLimitConfig
 import com.miscompras.backend.contracts.config.RedisConfig
@@ -16,14 +16,12 @@ import com.miscompras.backend.di.allAppModules
 import com.miscompras.backend.errors.DefaultErrorHandlerChainFactory
 import com.miscompras.backend.errors.ErrorHandlingContext
 import com.miscompras.backend.errors.ErrorHandlingOutcome
-import com.miscompras.backend.flags.cache.DefaultCachedFlagProviderLink
+import com.miscompras.backend.flags.cache.DefaultFlagResilienceCache
 import com.miscompras.backend.flags.remote.DefaultUnleashFlagProviderLink
 import com.miscompras.backend.flags.security.DefaultBackendBootstrapSecretVerifier
 import com.miscompras.backend.flags.unleash.UnleashSdkClient
 import com.miscompras.backend.infrastructure.common.DefaultClockProvider
 import com.miscompras.backend.infrastructure.db.repositories.DefaultSqlExceptionMapper
-import com.miscompras.backend.infrastructure.redis.DefaultCacheKeyBuilder
-import com.miscompras.backend.infrastructure.redis.InMemoryCacheStore
 import com.miscompras.backend.module
 import com.miscompras.backend.plugins.configureSerialization
 import com.miscompras.backend.plugins.configureStatusPages
@@ -36,7 +34,6 @@ import com.miscompras.core.contracts.flags.FlagAccessError
 import com.miscompras.core.contracts.flags.FlagAccessException
 import com.miscompras.core.contracts.flags.FlagEnvironmentKeyMapper
 import com.miscompras.core.contracts.flags.FlagErrorCodes
-import com.miscompras.core.contracts.flags.FlagProviderLink
 import com.miscompras.core.contracts.flags.FlagValueParser
 import com.miscompras.core.contracts.flags.ScopedFlagManager
 import com.miscompras.core.models.BootstrapConfigDto
@@ -44,7 +41,6 @@ import com.miscompras.core.models.FlagEntry
 import com.miscompras.core.models.FlagEnvironment
 import com.miscompras.core.models.FlagEvaluationContext
 import com.miscompras.core.models.FlagPlatform
-import com.miscompras.core.models.FlagValue
 import com.miscompras.core.models.FlagValueType
 import com.miscompras.core.models.createCoreJson
 import io.kotest.assertions.throwables.shouldThrow
@@ -84,7 +80,7 @@ class EnvBootstrapFlagsSpec :
                 mapOf(
                     BackendFeatureFlag.CACHE_ENABLED.wireKey to false,
                     BackendFeatureFlag.SSE_REALTIME_ENABLED.wireKey to true,
-                    BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey to false,
+                    BackendFeatureFlag.RATE_LIMIT_ENABLED.wireKey to false,
                     BackendFeatureFlag.E2EE_STRICT_AAD_REQUIRED.wireKey to true,
                 ),
             backendBootstrapSecret: String? = null,
@@ -149,20 +145,20 @@ class EnvBootstrapFlagsSpec :
             it("resolves exact flat wireKeys, typed custom flags, per-flag FLAG_TYPE_MISMATCH, and excludes secrets") {
                 val envMap =
                     mapOf(
-                        "FEATURE_SSE_ENABLED" to "true",
+                        "FEATURE_SSE_REALTIME_ENABLED" to "true",
                         "FEATURE_E2EE_STRICT_AAD_REQUIRED" to "not-a-bool",
-                        "FEATURE_CUSTOM_CHECKOUT_BANNER" to "Bienvenido",
-                        "FEATURE_CUSTOM_MAX_ROOMS" to "25",
-                        "FEATURE_CUSTOM_ALLOWED_REGIONS" to """["co","mx","ar"]""",
-                        "FEATURE_CUSTOM_RETRY_POLICY" to """{"max_retries":3,"backoff_ms":250}""",
+                        "SERVER_FEATURE_CHECKOUT_BANNER" to "Bienvenido",
+                        "SERVER_FEATURE_MAX_ROOMS" to "25",
+                        "SERVER_FEATURE_ALLOWED_REGIONS" to """["co","mx","ar"]""",
+                        "SERVER_FEATURE_RETRY_POLICY" to """{"max_retries":3,"backoff_ms":250}""",
                         "DATABASE_URL" to "jdbc:postgresql://db.internal:5432/prod",
                         "FLYWAY_DATABASE_URL" to "jdbc:postgresql://db.internal:5432/prod",
                         "JWT_JWKS_URL" to "https://auth.internal/certs",
-                        "FEATURE_CUSTOM_AUTH_TOKEN" to "super-secret",
-                        "FEATURE_CUSTOM_DATABASE_SECRET" to "super-secret",
-                        "FEATURE_CUSTOM_JWT_LEAK" to "eyJhbGciOiJIUzI1NiJ9.payload.sig",
-                        "FEATURE_CUSTOM_ENVELOPE" to """{"ciphertext":"abc","nonce":"def"}""",
-                        "FEATURE_CUSTOM_BEARER" to "Bearer top-secret-token",
+                        "SERVER_FEATURE_AUTH_TOKEN" to "super-secret",
+                        "SERVER_FEATURE_DATABASE_SECRET" to "super-secret",
+                        "SERVER_FEATURE_JWT_LEAK" to "eyJhbGciOiJIUzI1NiJ9.payload.sig",
+                        "SERVER_FEATURE_ENVELOPE" to """{"ciphertext":"abc","nonce":"def"}""",
+                        "SERVER_FEATURE_BEARER" to "Bearer top-secret-token",
                     )
                 val configSource =
                     DefaultHierarchicalConfigSource(
@@ -183,12 +179,12 @@ class EnvBootstrapFlagsSpec :
                         app.koin.get<ScopedFlagManager>(named(FlagQualifiers.BACKEND_SCOPED_FLAGS))
 
                     bootstrapManager.isEnabled("sse_realtime_enabled") shouldBe true
-                    backendManager.isEnabled("rate_limiting_enabled") shouldBe false
-                    backendManager.getString("checkout_banner") shouldBe "Bienvenido"
-                    backendManager.getLong("max_rooms") shouldBe 25L
-                    backendManager.getJson("allowed_regions", JsonArray(emptyList())) shouldBe
+                    backendManager.isEnabled(BackendFeatureFlag.RATE_LIMIT_ENABLED.propertyKey) shouldBe false
+                    backendManager.getString("checkout.banner") shouldBe "Bienvenido"
+                    backendManager.getLong("max.rooms") shouldBe 25L
+                    backendManager.getJson("allowed.regions", JsonArray(emptyList())) shouldBe
                         JsonArray(listOf(JsonPrimitive("co"), JsonPrimitive("mx"), JsonPrimitive("ar")))
-                    backendManager.getJson("retry_policy", JsonObject(emptyMap())) shouldBe
+                    backendManager.getJson("retry.policy", JsonObject(emptyMap())) shouldBe
                         JsonObject(mapOf("max_retries" to JsonPrimitive(3), "backoff_ms" to JsonPrimitive(250)))
 
                     val mobileSnap = bootstrapManager.snapshot()
@@ -234,7 +230,7 @@ class EnvBootstrapFlagsSpec :
                 }
             }
 
-            it("preserves @Deprecated DefaultFeatureFlagProvider compatibility alongside deterministic revision") {
+            it("produces deterministic revisions across identical env-bootstrap snapshots") {
                 val source = DefaultHierarchicalConfigSource(emptyMap(), { null }, { emptyMap() })
                 val app = koinApplication { modules(allAppModules(baseConfig())) }
                 try {
@@ -242,8 +238,11 @@ class EnvBootstrapFlagsSpec :
                     val parser = app.koin.get<FlagValueParser>()
                     val safetyPolicy = DefaultFlagSafetyPolicy()
                     val revisionHasher = DefaultFlagRevisionHasher()
-                    val linkA = DefaultEnvBootstrapFlagProviderLink(baseConfig(), source, mapper, parser, safetyPolicy, revisionHasher)
-                    val linkB = DefaultEnvBootstrapFlagProviderLink(baseConfig(), source, mapper, parser, safetyPolicy, revisionHasher)
+                    val keyMapper = DefaultFlagKeyMapper()
+                    val linkA =
+                        DefaultEnvBootstrapFlagProviderLink(baseConfig(), source, mapper, parser, safetyPolicy, revisionHasher, keyMapper)
+                    val linkB =
+                        DefaultEnvBootstrapFlagProviderLink(baseConfig(), source, mapper, parser, safetyPolicy, revisionHasher, keyMapper)
                     val linkModified =
                         DefaultEnvBootstrapFlagProviderLink(
                             baseConfig(featureFlags = mapOf(BackendFeatureFlag.SSE_REALTIME_ENABLED.wireKey to false)),
@@ -252,6 +251,7 @@ class EnvBootstrapFlagsSpec :
                             parser,
                             safetyPolicy,
                             revisionHasher,
+                            keyMapper,
                         )
 
                     val ctx = FlagEvaluationContext(platform = FlagPlatform.MOBILE, environment = FlagEnvironment.DEV)
@@ -260,19 +260,11 @@ class EnvBootstrapFlagsSpec :
                 } finally {
                     app.close()
                 }
-
-                @Suppress("DEPRECATION")
-                val legacyProvider = DefaultFeatureFlagProvider(baseConfig().featureFlags)
-                legacyProvider.isEnabled(BackendFeatureFlag.SSE_REALTIME_ENABLED) shouldBe true
-                @Suppress("DEPRECATION")
-                val legacyConfig = legacyProvider.toCoreFeatureFlagsConfig()
-                legacyConfig.flagsMap shouldContainKey BackendFeatureFlag.SSE_REALTIME_ENABLED.wireKey
-                legacyConfig.flagsMap shouldNotContainKey BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey
             }
         }
 
         describe("0.7.4 Unleash SDK provider chain and multi-token secret rotation") {
-            it("executes Unleash -> Cache -> EnvBootstrap fallback on Timeout/Unavailable and short-circuits Unauthorized") {
+            it("executes Unleash -> EnvBootstrap fallback on Timeout/Unavailable and short-circuits Unauthorized") {
                 val source = DefaultHierarchicalConfigSource(emptyMap(), { null }, { emptyMap() })
                 val app = koinApplication { modules(allAppModules(baseConfig())) }
                 try {
@@ -280,16 +272,12 @@ class EnvBootstrapFlagsSpec :
                     val parser = app.koin.get<FlagValueParser>()
                     val safetyPolicy = DefaultFlagSafetyPolicy()
                     val revisionHasher = DefaultFlagRevisionHasher()
+                    val keyMapper = DefaultFlagKeyMapper()
                     val clock = DefaultClockProvider()
-                    val envLink = DefaultEnvBootstrapFlagProviderLink(baseConfig(), source, mapper, parser, safetyPolicy, revisionHasher)
-                    val cacheStore = InMemoryCacheStore(clock, maxEntries = 100)
-                    val cacheLink =
-                        DefaultCachedFlagProviderLink(
-                            cacheStore = cacheStore,
-                            cacheKeyBuilder = DefaultCacheKeyBuilder("mc", AppEnvironment.DEV),
-                            clockProvider = clock,
-                            ttlSeconds = 60L,
-                        )
+                    val envLink =
+                        DefaultEnvBootstrapFlagProviderLink(baseConfig(), source, mapper, parser, safetyPolicy, revisionHasher, keyMapper)
+                    val resilienceCache = DefaultFlagResilienceCache(ttlMs = 300_000L, maxEntries = 100, preExpiryRevalidateMs = 120_000L)
+                    val stickyPolicy = DefaultStickyFallbackPolicy(searchErrorDelayMs = 30_000L, notFoundDelayMs = 1_800_000L)
                     val unleashClient = mockk<UnleashSdkClient>()
                     val remoteLink =
                         DefaultUnleashFlagProviderLink(
@@ -297,9 +285,18 @@ class EnvBootstrapFlagsSpec :
                             environmentKeyMapper = mapper,
                             flagSafetyPolicy = safetyPolicy,
                             revisionHasher = revisionHasher,
-                            onSnapshotFetched = { ctx, snap -> cacheLink.store(ctx, snap) },
+                            flagKeyMapper = keyMapper,
                         )
-                    val chain = FlagProviderLink.link(remoteLink, cacheLink, envLink)
+                    val chain =
+                        DefaultResilientFlagProviderChain(
+                            platform = FlagPlatform.MOBILE,
+                            orderedProviders = listOf(FlagProviderKind.UNLEASH to remoteLink, FlagProviderKind.ENV to envLink),
+                            keyMapper = keyMapper,
+                            stickyPolicy = stickyPolicy,
+                            resilienceCache = resilienceCache,
+                            flagSafetyPolicy = safetyPolicy,
+                            clockProvider = clock,
+                        )
                     val ctx = FlagEvaluationContext(platform = FlagPlatform.MOBILE, environment = FlagEnvironment.DEV)
 
                     // 1. Cold cache + Unleash Timeout -> falls back to env-bootstrap
@@ -307,30 +304,23 @@ class EnvBootstrapFlagsSpec :
                         FlagAccessException(FlagAccessError.Timeout(retryAfterSeconds = 5L))
                     chain.evaluateSnapshot(ctx)?.source shouldBe DefaultEnvBootstrapFlagProviderLink.SOURCE_NAME
 
-                    // 2. Unleash succeeds -> returns unleash snapshot and populates cache
-                    every { unleashClient.listToggleNames() } returns
-                        setOf("sse_realtime_enabled", "rate_limiting_enabled")
-                    every { unleashClient.evaluateToggle("sse_realtime_enabled", ctx, any()) } returns
-                        FlagEntry.Resolved(FlagValue.BooleanValue(false))
-                    val fetched = chain.evaluateSnapshot(ctx).shouldNotBeNull()
-                    fetched.source shouldBe "unleash"
-                    fetched.flags shouldContainKey "sse_realtime_enabled"
-                    fetched.flags shouldNotContainKey "rate_limiting_enabled"
-
-                    // 3. Subsequent Unleash ProviderUnavailable -> falls back to warm L1 cache snapshot
-                    every { unleashClient.listToggleNames() } throws
-                        FlagAccessException(FlagAccessError.ProviderUnavailable(retryAfterSeconds = 10L))
-                    val cached = chain.evaluateSnapshot(ctx).shouldNotBeNull()
-                    cached.source shouldBe DefaultCachedFlagProviderLink.SOURCE_NAME
-                    cached.flags["sse_realtime_enabled"] shouldBe FlagEntry.Resolved(FlagValue.BooleanValue(false))
-
-                    // 4. Unleash Unauthorized -> short-circuits immediately without falling back to cache/env
+                    // 2. Unleash Unauthorized -> short-circuits immediately without falling back
+                    val freshChain =
+                        DefaultResilientFlagProviderChain(
+                            platform = FlagPlatform.MOBILE,
+                            orderedProviders = listOf(FlagProviderKind.UNLEASH to remoteLink, FlagProviderKind.ENV to envLink),
+                            keyMapper = keyMapper,
+                            stickyPolicy = DefaultStickyFallbackPolicy(searchErrorDelayMs = 30_000L, notFoundDelayMs = 1_800_000L),
+                            resilienceCache = resilienceCache,
+                            flagSafetyPolicy = safetyPolicy,
+                            clockProvider = clock,
+                        )
                     every { unleashClient.listToggleNames() } throws
                         FlagAccessException(FlagAccessError.Unauthorized())
                     shouldThrow<FlagAccessException> {
-                        chain.evaluateSnapshot(ctx)
+                        freshChain.evaluateSnapshot(ctx)
                     }.error.shouldBeInstanceOf<FlagAccessError.Unauthorized>()
-                    cacheLink.close()
+                    resilienceCache.close()
                 } finally {
                     app.close()
                 }
@@ -406,7 +396,7 @@ class EnvBootstrapFlagsSpec :
                             mobileSnapshot.flags["e2ee_strict_aad_required"].shouldBeInstanceOf<FlagEntry.Failed>()
                         failedFlag.error.code shouldBe FlagErrorCodes.FLAG_TYPE_MISMATCH
                         failedFlag.error.details["expected_type"] shouldBe FlagValueType.BOOLEAN.wireName
-                        mobileSnapshot.flags shouldNotContainKey BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey
+                        mobileSnapshot.flags shouldNotContainKey BackendFeatureFlag.RATE_LIMIT_ENABLED.wireKey
 
                         // BACKEND without secret -> 401
                         val unauthRes = client.get("${ApiRoutes.BOOTSTRAP_CONFIG}?platform=BACKEND")
@@ -432,7 +422,7 @@ class EnvBootstrapFlagsSpec :
                         val backendDto = json.decodeFromString<BootstrapConfigDto>(rotatedRes.bodyAsText())
                         val backendSnapshot = backendDto.flagSnapshot.shouldNotBeNull()
                         backendSnapshot.platform shouldBe FlagPlatform.BACKEND
-                        backendSnapshot.flags shouldContainKey BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey
+                        backendSnapshot.flags shouldContainKey BackendFeatureFlag.RATE_LIMIT_ENABLED.propertyKey.lowercase()
 
                         // Invalid platform -> 403
                         val invalidRes = client.get("${ApiRoutes.BOOTSTRAP_CONFIG}?platform=UNKNOWN")

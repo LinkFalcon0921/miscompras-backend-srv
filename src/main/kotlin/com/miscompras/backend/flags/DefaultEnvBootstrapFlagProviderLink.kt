@@ -3,13 +3,12 @@ package com.miscompras.backend.flags
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.ConfigSource
+import com.miscompras.backend.contracts.config.FlagKeyMapper
 import com.miscompras.core.contracts.flags.FlagEnvironmentKeyMapper
-import com.miscompras.core.contracts.flags.FlagErrorCodes
 import com.miscompras.core.contracts.flags.FlagProviderLink
 import com.miscompras.core.contracts.flags.FlagValueParser
 import com.miscompras.core.models.CoreJson
 import com.miscompras.core.models.FlagEntry
-import com.miscompras.core.models.FlagEntryError
 import com.miscompras.core.models.FlagEnvironment
 import com.miscompras.core.models.FlagEvaluationContext
 import com.miscompras.core.models.FlagPlatform
@@ -18,9 +17,9 @@ import com.miscompras.core.models.FlagValue
 import com.miscompras.core.models.FlagValueType
 
 /**
- * Default environment/config-backed [FlagProviderLink] (`sourceName = "env-bootstrap"`) serving
- * canonical [BackendFeatureFlag] keys and optional custom runtime flags as **exact flat keys**
- * (e.g., `"sse_realtime_enabled"`) without forced action or scope prefixes and without external SDKs.
+ * Default environment/config-backed [FlagProviderLink] (`sourceName = "env-bootstrap"`) serving:
+ * - `FlagPlatform.MOBILE`: `snake_case` keys and `FEATURE_*` `.env` overrides.
+ * - `FlagPlatform.BACKEND`: dot-separated keys and `SERVER_FEATURE_*` `.env` overrides.
  */
 class DefaultEnvBootstrapFlagProviderLink(
     private val appConfig: AppConfig,
@@ -29,6 +28,7 @@ class DefaultEnvBootstrapFlagProviderLink(
     private val flagValueParser: FlagValueParser,
     private val flagSafetyPolicy: FlagSafetyPolicy,
     private val revisionHasher: FlagRevisionHasher,
+    private val flagKeyMapper: FlagKeyMapper,
     private val expectedTypes: Map<String, FlagValueType> = emptyMap(),
     private val extraPublicKeys: Set<String> = emptySet(),
 ) : FlagProviderLink {
@@ -49,71 +49,66 @@ class DefaultEnvBootstrapFlagProviderLink(
         val loadedBackend = linkedMapOf<String, FlagEntry>()
         val loadedMobile = linkedMapOf<String, FlagEntry>()
 
-        // 1. Canonical BackendFeatureFlag entries using exact flat wireKey
+        // 1. Canonical BackendFeatureFlag entries
         BackendFeatureFlag.entries.forEach { flag ->
-            val rawOverride = configSource.get(flag.propertyKey, flag.envKey)
-            val entry =
-                if (rawOverride != null) {
-                    flagValueParser.parse(rawOverride, FlagValueType.BOOLEAN, sourceName)
+            val backendKey = flagKeyMapper.canonicalKeyFor(flag, FlagPlatform.BACKEND)
+            val backendRaw = configSource.get(flag.propertyKey, flag.envKey)
+            val backendEntry =
+                if (backendRaw != null) {
+                    flagValueParser.parse(backendRaw, FlagValueType.BOOLEAN, sourceName)
                 } else {
-                    val enabled = appConfig.featureFlags[flag.wireKey] ?: flag.defaultEnabled
+                    val enabled = appConfig.featureFlags[backendKey] ?: appConfig.featureFlags[flag.wireKey] ?: flag.defaultEnabled
                     FlagEntry.Resolved(FlagValue.BooleanValue(enabled))
                 }
-            loadedBackend[flag.wireKey] = entry
+            loadedBackend[backendKey] = backendEntry
+
             if (flag.wireKey in publicAllowlist) {
-                loadedMobile[flag.wireKey] = entry
+                val mobileKey = flagKeyMapper.canonicalKeyFor(flag, FlagPlatform.MOBILE)
+                val mobileEnvKey = flagKeyMapper.toEnvKey(mobileKey, FlagPlatform.MOBILE)
+                val mobileRaw = configSource.get(mobileKey, mobileEnvKey)
+                val mobileEntry =
+                    if (mobileRaw != null) {
+                        flagValueParser.parse(mobileRaw, FlagValueType.BOOLEAN, sourceName)
+                    } else {
+                        backendEntry
+                    }
+                loadedMobile[mobileKey] = mobileEntry
             }
         }
 
-        // 2. Custom boolean flags already resolved in AppConfig.featureFlags (exact flat keys)
-        val canonicalWireKeys = BackendFeatureFlag.entries.map { it.wireKey }.toSet()
-        appConfig.featureFlags
-            .filterKeys { it !in canonicalWireKeys && !flagSafetyPolicy.isProhibitedKey(it) }
-            .forEach { (key, enabled) ->
-                val normalized = key.trim().lowercase()
-                val expected = expectedTypes[normalized]
-                val entry =
-                    if (expected != null && expected != FlagValueType.BOOLEAN) {
-                        FlagEntry.Failed(
-                            FlagEntryError(
-                                code = FlagErrorCodes.FLAG_TYPE_MISMATCH,
-                                reason = "Configured flag value does not match expected type.",
-                                details =
-                                    mapOf(
-                                        "expected_type" to expected.wireName,
-                                        "actual_type" to FlagValueType.BOOLEAN.wireName,
-                                        "source" to sourceName,
-                                    ),
-                            ),
-                        )
-                    } else {
-                        FlagEntry.Resolved(FlagValue.BooleanValue(enabled))
-                    }
-                loadedBackend[normalized] = entry
-                if (normalized in publicAllowlist) {
-                    loadedMobile[normalized] = entry
-                }
-            }
+        val canonicalMobileKeys = BackendFeatureFlag.entries.map { flagKeyMapper.canonicalKeyFor(it, FlagPlatform.MOBILE) }.toSet()
+        val canonicalBackendKeys = BackendFeatureFlag.entries.map { flagKeyMapper.canonicalKeyFor(it, FlagPlatform.BACKEND) }.toSet()
 
-        // 3. Optional flat runtime overrides from ConfigSource (feature.custom.* / FEATURE_CUSTOM_*)
+        // 2. Dynamic MOBILE overrides from .env (FEATURE_*)
         configSource
-            .getAllWithPrefix("feature.custom.", "FEATURE_CUSTOM_")
+            .getAllWithPrefix("mobile.feature.", DefaultFlagKeyMapper.MOBILE_ENV_PREFIX)
             .forEach { (rawKey, rawValue) ->
-                val normalizedKey = rawKey.trim().lowercase()
-                if (flagSafetyPolicy.isProhibitedKey(normalizedKey) || flagSafetyPolicy.isProhibitedValue(rawValue)) {
+                val normalizedKey = flagKeyMapper.toProviderKey(rawKey, FlagPlatform.MOBILE)
+                if (normalizedKey.isEmpty() ||
+                    normalizedKey in canonicalMobileKeys ||
+                    flagSafetyPolicy.isProhibitedKey(normalizedKey) ||
+                    flagSafetyPolicy.isProhibitedValue(rawValue)
+                ) {
                     return@forEach
                 }
-                val expected = expectedTypes[normalizedKey]
-                val entry =
-                    if (expected != null) {
-                        flagValueParser.parse(rawValue, expected, sourceName)
-                    } else {
-                        inferFlatEntry(rawValue)
-                    }
-                loadedBackend[normalizedKey] = entry
-                if (normalizedKey in publicAllowlist) {
-                    loadedMobile[normalizedKey] = entry
+                val entry = parseWithExpectedType(normalizedKey, rawValue)
+                loadedMobile[normalizedKey] = entry
+            }
+
+        // 3. Dynamic BACKEND overrides from .env (SERVER_FEATURE_*)
+        configSource
+            .getAllWithPrefix("server.feature.", DefaultFlagKeyMapper.BACKEND_ENV_PREFIX)
+            .forEach { (rawKey, rawValue) ->
+                val normalizedKey = rawKey.trim().lowercase().replace('_', '.')
+                if (normalizedKey.isEmpty() ||
+                    normalizedKey in canonicalBackendKeys ||
+                    flagSafetyPolicy.isProhibitedKey(normalizedKey) ||
+                    flagSafetyPolicy.isProhibitedValue(rawValue)
+                ) {
+                    return@forEach
                 }
+                val entry = parseWithExpectedType(normalizedKey, rawValue)
+                loadedBackend[normalizedKey] = entry
             }
 
         backendEntries = loadedBackend.toSortedMap()
@@ -126,7 +121,7 @@ class DefaultEnvBootstrapFlagProviderLink(
         key: String,
         context: FlagEvaluationContext,
     ): FlagValue? {
-        val normalizedKey = key.trim().lowercase()
+        val normalizedKey = flagKeyMapper.toProviderKey(key, context.platform)
         val entry = entriesFor(context.platform)[normalizedKey] ?: return null
         return (entry as? FlagEntry.Resolved)?.data
     }
@@ -141,6 +136,18 @@ class DefaultEnvBootstrapFlagProviderLink(
             flags = entries,
             source = sourceName,
         )
+    }
+
+    private fun parseWithExpectedType(
+        normalizedKey: String,
+        rawValue: String,
+    ): FlagEntry {
+        val expected = expectedTypes[normalizedKey]
+        return if (expected != null) {
+            flagValueParser.parse(rawValue, expected, sourceName)
+        } else {
+            inferFlatEntry(rawValue)
+        }
     }
 
     private fun entriesFor(platform: FlagPlatform): Map<String, FlagEntry> =

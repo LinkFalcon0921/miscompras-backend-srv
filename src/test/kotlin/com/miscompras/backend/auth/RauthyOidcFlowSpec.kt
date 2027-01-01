@@ -264,7 +264,7 @@ class RauthyOidcFlowSpec :
                         featureFlags =
                             mapOf(
                                 BackendFeatureFlag.AUTH_RAUTHY_OIDC_ENABLED.wireKey to true,
-                                BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey to true,
+                                BackendFeatureFlag.RATE_LIMIT_ENABLED.wireKey to true,
                             ),
                     )
 

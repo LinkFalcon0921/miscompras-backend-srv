@@ -77,7 +77,7 @@ class AnonymousAuthRoutesSpec :
                     ),
                 featureFlags =
                     mapOf(
-                        BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey to true,
+                        BackendFeatureFlag.RATE_LIMIT_ENABLED.wireKey to true,
                         BackendFeatureFlag.AUTH_ANONYMOUS_ENABLED.wireKey to anonymousEnabled,
                     ),
             )

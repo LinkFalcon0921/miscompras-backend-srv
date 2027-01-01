@@ -75,7 +75,7 @@ class AnonymousSessionExpirationFlowSpec :
                 anonymousAuth = AnonymousAuthConfig(ttlHours = 1L, deviceHashPepper = "test-pepper"),
                 featureFlags =
                     mapOf(
-                        BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey to true,
+                        BackendFeatureFlag.RATE_LIMIT_ENABLED.wireKey to true,
                         BackendFeatureFlag.AUTH_ANONYMOUS_ENABLED.wireKey to true,
                         BackendFeatureFlag.SSE_REALTIME_ENABLED.wireKey to true,
                     ),

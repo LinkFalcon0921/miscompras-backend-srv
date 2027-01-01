@@ -9,6 +9,7 @@ import com.miscompras.backend.contracts.cache.CacheStore
 import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.BackendFeatureFlag
+import com.miscompras.backend.contracts.config.FlagResilienceCache
 import com.miscompras.backend.contracts.domain.CardService
 import com.miscompras.backend.contracts.domain.IdempotencyCoordinator
 import com.miscompras.backend.contracts.domain.InviteService
@@ -27,7 +28,6 @@ import com.miscompras.backend.di.configureKoin
 import com.miscompras.backend.errors.ErrorHandlingContext
 import com.miscompras.backend.errors.ErrorHandlingOutcome
 import com.miscompras.backend.flags.FlagQualifiers
-import com.miscompras.backend.flags.cache.FlagSnapshotCache
 import com.miscompras.backend.flags.security.BackendBootstrapSecretVerifier
 import com.miscompras.backend.flags.toFlagEnvironment
 import com.miscompras.backend.flags.unleash.UnleashSdkClient
@@ -65,7 +65,6 @@ import io.ktor.server.application.ApplicationStopping
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.routing.routing
-import kotlinx.coroutines.runBlocking
 import org.koin.core.module.Module
 import org.koin.core.qualifier.named
 import org.koin.ktor.ext.inject
@@ -126,18 +125,19 @@ fun Application.module(
         } else {
             null
         }
-    val unleashSdkClient: UnleashSdkClient? =
-        if (config.featureFlagRuntime.isUnleashActive) {
-            inject<UnleashSdkClient>().value
+    val clientUnleashSdkClient: UnleashSdkClient? =
+        if (config.featureFlagRuntime.isClientUnleashActive) {
+            inject<UnleashSdkClient>(named(FlagQualifiers.CLIENT_UNLEASH_SDK_CLIENT)).value
         } else {
             null
         }
-    val flagSnapshotCache: FlagSnapshotCache? =
-        if (config.featureFlagRuntime.isUnleashActive && config.featureFlagRuntime.cacheEnabled) {
-            inject<FlagSnapshotCache>(named(FlagQualifiers.CACHED_FLAG_PROVIDER)).value
+    val serverUnleashSdkClient: UnleashSdkClient? =
+        if (config.featureFlagRuntime.isServerUnleashActive) {
+            inject<UnleashSdkClient>(named(FlagQualifiers.SERVER_UNLEASH_SDK_CLIENT)).value
         } else {
             null
         }
+    val flagResilienceCache: FlagResilienceCache by inject()
 
     // Subscribe lifecycle shutdown hooks BEFORE initializing infrastructure or starting
     // background threads (Unleash polling / flag cache warm-up) so failed startups never leak resources.
@@ -148,6 +148,7 @@ fun Application.module(
             add("cacheStore" to cacheStore)
             add("distributedRateLimitStore" to distributedRateLimitStore)
             add("databaseLifecycle" to databaseLifecycle)
+            add("flagResilienceCache" to flagResilienceCache)
             if (valkeyClientProvider != null) {
                 add("valkeyClientProvider" to valkeyClientProvider)
             }
@@ -164,18 +165,18 @@ fun Application.module(
         } catch (ex: Exception) {
             logger.debug("Error draining active SSE streams: {}", ex.message)
         }
-        if (flagSnapshotCache != null) {
+        clientUnleashSdkClient?.let {
             try {
-                runBlocking { flagSnapshotCache.flushAndClose() }
+                it.shutdown()
             } catch (ex: Exception) {
-                logger.debug("Error flushing flag snapshot cache: {}", ex.message)
+                logger.debug("Error shutting down client UnleashSdkClient: {}", ex.message)
             }
         }
-        if (unleashSdkClient != null) {
+        serverUnleashSdkClient?.let {
             try {
-                unleashSdkClient.shutdown()
+                it.shutdown()
             } catch (ex: Exception) {
-                logger.debug("Error shutting down UnleashSdkClient: {}", ex.message)
+                logger.debug("Error shutting down server UnleashSdkClient: {}", ex.message)
             }
         }
     }
@@ -213,8 +214,8 @@ fun Application.module(
             environment = activeFlagEnvironment,
         )
 
-    unleashSdkClient?.start()
-    flagSnapshotCache?.warmUp(listOf(mobileFlagContext, backendFlagContext))
+    clientUnleashSdkClient?.start()
+    serverUnleashSdkClient?.start()
 
     configureLogging()
     configureHttpSecurity(
@@ -229,9 +230,9 @@ fun Application.module(
         rateLimitStore = distributedRateLimitStore,
         isEnabled = {
             featureFlagEvaluator.evaluateBoolean(
-                key = BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey,
+                key = BackendFeatureFlag.RATE_LIMIT_ENABLED.propertyKey,
                 context = backendFlagContext,
-                defaultValue = BackendFeatureFlag.RATE_LIMITING_ENABLED.defaultEnabled,
+                defaultValue = BackendFeatureFlag.RATE_LIMIT_ENABLED.defaultEnabled,
             )
         },
     )
@@ -291,7 +292,7 @@ fun Application.module(
             roomRealtimeService = roomRealtimeService,
             isRealtimeEnabled = {
                 featureFlagEvaluator.evaluateBoolean(
-                    key = BackendFeatureFlag.SSE_REALTIME_ENABLED.wireKey,
+                    key = BackendFeatureFlag.SSE_REALTIME_ENABLED.propertyKey,
                     context = backendFlagContext,
                     defaultValue = BackendFeatureFlag.SSE_REALTIME_ENABLED.defaultEnabled,
                 )

@@ -8,9 +8,8 @@ import com.miscompras.backend.contracts.config.AppEnvironment
 import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.DatabaseEngine
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
-import com.miscompras.backend.contracts.config.FeatureFlagProvider
 import com.miscompras.backend.contracts.config.FeatureFlagRuntimeConfig
-import com.miscompras.backend.contracts.config.FlagProviderMode
+import com.miscompras.backend.contracts.config.FlagProviderKind
 import com.miscompras.backend.contracts.config.PaginationLimitsConfig
 import com.miscompras.backend.contracts.config.RedisConfig
 import com.miscompras.backend.contracts.config.ServerConfig
@@ -28,24 +27,11 @@ import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldHaveSize
-import io.kotest.matchers.maps.shouldContainKey
-import io.kotest.matchers.maps.shouldNotContainKey
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 
 class Ring0ContractsSpec :
     DescribeSpec({
-        fun fakeFlags(overrides: Map<String, Boolean> = emptyMap()): FeatureFlagProvider =
-            object : FeatureFlagProvider {
-                override fun isEnabled(flag: BackendFeatureFlag): Boolean = overrides[flag.wireKey] ?: flag.defaultEnabled
-
-                override fun isEnabled(
-                    flagKey: String,
-                    default: Boolean,
-                ): Boolean = overrides[flagKey] ?: default
-
-                override fun snapshot(): Map<String, Boolean> = overrides
-            }
 
         describe("VersionInfo and config invariants") {
             it("enforces strict MAJOR.MINOR.HOTFIX format on VersionInfo") {
@@ -138,54 +124,50 @@ class Ring0ContractsSpec :
             }
         }
 
-        describe("FeatureFlagProvider bootstrap bridge") {
-            it("exposes only client-safe flags in FeatureFlagsConfig") {
-                val flags =
-                    fakeFlags(
-                        mapOf(
-                            BackendFeatureFlag.E2EE_STRICT_AAD_REQUIRED.wireKey to true,
-                            BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey to false,
-                            BackendFeatureFlag.KEY_ROTATION_ON_EPHEMERAL_EXPIRY.wireKey to true,
-                        ),
-                    )
-                val coreFlags = flags.toCoreFeatureFlagsConfig()
-                coreFlags.flagsMap shouldContainKey BackendFeatureFlag.E2EE_STRICT_AAD_REQUIRED.wireKey
-                coreFlags.flagsMap[BackendFeatureFlag.E2EE_STRICT_AAD_REQUIRED.wireKey] shouldBe true
-                coreFlags.flagsMap shouldNotContainKey BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey
-                coreFlags.keyRotationOnEphemeralExpiry.shouldBeTrue()
-            }
-        }
-
-        describe("FlagProviderMode and FeatureFlagRuntimeConfig fail-fast validation") {
-            it("parses valid provider modes and rejects invalid modes") {
-                FlagProviderMode.fromString("env") shouldBe FlagProviderMode.ENV_ONLY
-                FlagProviderMode.fromString("env-bootstrap") shouldBe FlagProviderMode.ENV_ONLY
-                FlagProviderMode.fromString("UNLEASH") shouldBe FlagProviderMode.UNLEASH
-                shouldThrow<IllegalArgumentException> { FlagProviderMode.fromString("unknown-sdk") }
+        describe("FlagProviderKind and FeatureFlagRuntimeConfig fail-fast validation") {
+            it("parses valid provider kinds and lists and rejects invalid ones") {
+                FlagProviderKind.fromString("env") shouldBe FlagProviderKind.ENV
+                FlagProviderKind.fromString("growthbook") shouldBe FlagProviderKind.GROWTHBOOK
+                FlagProviderKind.fromString("UNLEASH") shouldBe FlagProviderKind.UNLEASH
+                FlagProviderKind.parseList("unleash, growthbook, env", "FLAG_PROVIDERS") shouldBe
+                    listOf(FlagProviderKind.UNLEASH, FlagProviderKind.GROWTHBOOK, FlagProviderKind.ENV)
+                shouldThrow<IllegalArgumentException> { FlagProviderKind.fromString("unknown-sdk") }
+                shouldThrow<IllegalArgumentException> { FlagProviderKind.parseList(" , ", "FLAG_PROVIDERS") }
             }
 
             it("validates UnleashSdkConfig URL, token, timeouts, fetch interval, token masking, and secret list") {
                 val envDefault = FeatureFlagRuntimeConfig()
-                envDefault.providerMode shouldBe FlagProviderMode.ENV_ONLY
+                envDefault.clientProviders shouldBe listOf(FlagProviderKind.ENV)
+                envDefault.serverProviders shouldBe listOf(FlagProviderKind.ENV)
                 envDefault.isUnleashActive.shouldBeFalse()
 
                 val validUnleash =
                     FeatureFlagRuntimeConfig(
-                        providerMode = FlagProviderMode.UNLEASH,
-                        unleash =
+                        clientProviders = listOf(FlagProviderKind.UNLEASH, FlagProviderKind.GROWTHBOOK, FlagProviderKind.ENV),
+                        serverProviders = listOf(FlagProviderKind.UNLEASH, FlagProviderKind.ENV),
+                        clientUnleash =
                             UnleashSdkConfig(
                                 enabled = true,
-                                apiUrl = "https://flags.miscompras.example.com/api/",
+                                apiUrl = "https://flags-client.miscompras.example.com/api/",
                                 apiToken = "default:production.super-secret-token",
+                            ),
+                        serverUnleash =
+                            UnleashSdkConfig(
+                                enabled = true,
+                                apiUrl = "https://flags-server.miscompras.example.com/api/",
+                                apiToken = "default:production.server-secret-token",
                             ),
                         backendBootstrapSecrets = listOf("s1", "s2"),
                     )
                 validUnleash.isUnleashActive.shouldBeTrue()
-                validUnleash.unleash
+                validUnleash.isClientUnleashActive.shouldBeTrue()
+                validUnleash.isServerUnleashActive.shouldBeTrue()
+                validUnleash.isGrowthBookActive.shouldBeTrue()
+                validUnleash.clientUnleash
                     .toString()
                     .contains("super-secret-token")
                     .shouldBeFalse()
-                validUnleash.unleash
+                validUnleash.clientUnleash
                     .toString()
                     .contains("***")
                     .shouldBeTrue()
@@ -210,16 +192,51 @@ class Ring0ContractsSpec :
                 }
                 shouldThrow<IllegalArgumentException> {
                     FeatureFlagRuntimeConfig(
-                        providerMode = FlagProviderMode.UNLEASH,
-                        unleash = UnleashSdkConfig(enabled = false),
+                        serverProviders = listOf(FlagProviderKind.UNLEASH, FlagProviderKind.ENV),
+                        serverUnleash = UnleashSdkConfig(enabled = false),
                     )
                 }
                 shouldThrow<IllegalArgumentException> {
-                    FeatureFlagRuntimeConfig(cacheTtlSeconds = 0L)
+                    FeatureFlagRuntimeConfig(
+                        clientProviders = listOf(FlagProviderKind.UNLEASH, FlagProviderKind.ENV),
+                        clientUnleash = UnleashSdkConfig(enabled = false),
+                    )
+                }
+                shouldThrow<IllegalArgumentException> {
+                    FeatureFlagRuntimeConfig(
+                        serverProviders = listOf(FlagProviderKind.GROWTHBOOK, FlagProviderKind.ENV),
+                    )
+                }
+                shouldThrow<IllegalArgumentException> {
+                    FeatureFlagRuntimeConfig(clientProviders = emptyList())
+                }
+                shouldThrow<IllegalArgumentException> {
+                    FeatureFlagRuntimeConfig(serverProviders = emptyList())
+                }
+                shouldThrow<IllegalArgumentException> {
+                    FeatureFlagRuntimeConfig(searchErrorDelayMs = -1L)
+                }
+                shouldThrow<IllegalArgumentException> {
+                    FeatureFlagRuntimeConfig(notFoundDelayMs = -1L)
+                }
+                shouldThrow<IllegalArgumentException> {
+                    FeatureFlagRuntimeConfig(cachePreExpiryRevalidateMs = -1L)
+                }
+                shouldThrow<IllegalArgumentException> {
+                    FeatureFlagRuntimeConfig(resilienceCacheMaxEntries = 0)
+                }
+                shouldThrow<IllegalArgumentException> {
+                    FeatureFlagRuntimeConfig(resilienceCacheTtlSeconds = 0L)
                 }
                 shouldThrow<IllegalArgumentException> {
                     FeatureFlagRuntimeConfig(backendBootstrapSecrets = listOf("valid", " "))
                 }
+                validUnleash.toString().contains("unleash,growthbook,env").shouldBeTrue()
+                validUnleash.toString().contains("super-secret-token").shouldBeFalse()
+                BackendFeatureFlag.entries
+                    .all {
+                        it.wireKey.isNotBlank() && it.propertyKey.isNotBlank() && it.envKey.startsWith("SERVER_FEATURE_")
+                    }.shouldBeTrue()
             }
         }
 

@@ -6,7 +6,7 @@ import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
 import com.miscompras.backend.contracts.config.FeatureFlagRuntimeConfig
-import com.miscompras.backend.contracts.config.FlagProviderMode
+import com.miscompras.backend.contracts.config.FlagProviderKind
 import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.config.RateLimitConfig
 import com.miscompras.backend.contracts.config.RedisConfig
@@ -74,20 +74,36 @@ class UnleashSdkFlagProviderSpec :
                 rateLimit = RateLimitConfig(defaultRequestsPerMinute = 120),
                 featureFlags =
                     mapOf(
-                        BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey to false,
+                        BackendFeatureFlag.RATE_LIMIT_ENABLED.wireKey to false,
                         BackendFeatureFlag.CACHE_ENABLED.wireKey to false,
                         BackendFeatureFlag.SSE_REALTIME_ENABLED.wireKey to true,
                     ),
                 featureFlagRuntime =
                     FeatureFlagRuntimeConfig(
-                        providerMode = if (unleashEnabled) FlagProviderMode.UNLEASH else FlagProviderMode.ENV_ONLY,
-                        unleash =
+                        clientProviders =
+                            if (unleashEnabled) {
+                                listOf(FlagProviderKind.UNLEASH, FlagProviderKind.ENV)
+                            } else {
+                                listOf(FlagProviderKind.ENV)
+                            },
+                        serverProviders =
+                            if (unleashEnabled) {
+                                listOf(FlagProviderKind.UNLEASH, FlagProviderKind.ENV)
+                            } else {
+                                listOf(FlagProviderKind.ENV)
+                            },
+                        clientUnleash =
                             UnleashSdkConfig(
                                 enabled = unleashEnabled,
-                                apiUrl = if (unleashEnabled) "http://unleash:4242/api/" else null,
+                                apiUrl = if (unleashEnabled) "http://unleash-client:4242/api/" else null,
                                 apiToken = if (unleashEnabled) "secret-unleash-api-token-xyz" else null,
                             ),
-                        cacheEnabled = cacheEnabled,
+                        serverUnleash =
+                            UnleashSdkConfig(
+                                enabled = unleashEnabled,
+                                apiUrl = if (unleashEnabled) "http://unleash-server:4242/api/" else null,
+                                apiToken = if (unleashEnabled) "secret-unleash-api-token-xyz" else null,
+                            ),
                     ),
             )
 

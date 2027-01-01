@@ -70,7 +70,6 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
-import kotlinx.serialization.encodeToString
 import org.koin.dsl.module
 import org.koin.ktor.ext.get
 import java.nio.file.Files
@@ -139,7 +138,7 @@ class RestApiRoutesSpec :
             pagination = PaginationLimitsConfig(defaultPageSize = 20, maxPageSize = 50, maxOfflineMutationsBatch = 50),
             featureFlags =
                 mapOf(
-                    BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey to true,
+                    BackendFeatureFlag.RATE_LIMIT_ENABLED.wireKey to true,
                 ),
         )
 

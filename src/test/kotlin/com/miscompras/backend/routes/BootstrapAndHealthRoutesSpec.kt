@@ -63,7 +63,7 @@ class BootstrapAndHealthRoutesSpec :
                                 BackendFeatureFlag.CACHE_ENABLED.wireKey to false,
                                 BackendFeatureFlag.SSE_REALTIME_ENABLED.wireKey to true,
                                 BackendFeatureFlag.E2EE_STRICT_AAD_REQUIRED.wireKey to true,
-                                BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey to true,
+                                BackendFeatureFlag.RATE_LIMIT_ENABLED.wireKey to true,
                             ),
                     )
 
@@ -90,7 +90,7 @@ class BootstrapAndHealthRoutesSpec :
                         val dto = json.decodeFromString<BootstrapConfigDto>(bootstrapRes.bodyAsText())
                         dto.featureFlags.flagsMap shouldContainKey BackendFeatureFlag.E2EE_STRICT_AAD_REQUIRED.wireKey
                         dto.featureFlags.flagsMap[BackendFeatureFlag.E2EE_STRICT_AAD_REQUIRED.wireKey] shouldBe true
-                        dto.featureFlags.flagsMap shouldNotContainKey BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey
+                        dto.featureFlags.flagsMap shouldNotContainKey BackendFeatureFlag.RATE_LIMIT_ENABLED.wireKey
                         dto.quotas["e2ee_max_payload_bytes"] shouldBe 4096L
                         dto.quotas["media_max_blob_bytes"] shouldBe 2_097_152L
                         dto.quotas["pagination_max_page_size"] shouldBe 150L

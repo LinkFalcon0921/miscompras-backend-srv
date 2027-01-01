@@ -80,7 +80,7 @@ val domainModule =
                 clockProvider = get(),
                 isDynamicTtlEnabled = {
                     flagEvaluator.evaluateBoolean(
-                        key = BackendFeatureFlag.AUTH_ANONYMOUS_DYNAMIC_TTL_ENABLED.wireKey,
+                        key = BackendFeatureFlag.AUTH_ANONYMOUS_DYNAMIC_TTL_ENABLED.propertyKey,
                         context = backendContext,
                         defaultValue = BackendFeatureFlag.AUTH_ANONYMOUS_DYNAMIC_TTL_ENABLED.defaultEnabled,
                     )
@@ -237,7 +237,7 @@ val domainModule =
                 idGenerator = get(),
                 isAnonymousAuthEnabled = {
                     flagEvaluator.evaluateBoolean(
-                        key = BackendFeatureFlag.AUTH_ANONYMOUS_ENABLED.wireKey,
+                        key = BackendFeatureFlag.AUTH_ANONYMOUS_ENABLED.propertyKey,
                         context = backendContext,
                         defaultValue = BackendFeatureFlag.AUTH_ANONYMOUS_ENABLED.defaultEnabled,
                     )
@@ -247,14 +247,14 @@ val domainModule =
                 rateLimitWindowSeconds = appConfig.rateLimit.refillPeriodSeconds,
                 isRateLimitingEnabled = {
                     flagEvaluator.evaluateBoolean(
-                        key = BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey,
+                        key = BackendFeatureFlag.RATE_LIMIT_ENABLED.propertyKey,
                         context = backendContext,
-                        defaultValue = BackendFeatureFlag.RATE_LIMITING_ENABLED.defaultEnabled,
+                        defaultValue = BackendFeatureFlag.RATE_LIMIT_ENABLED.defaultEnabled,
                     )
                 },
                 isDynamicTtlEnabled = {
                     flagEvaluator.evaluateBoolean(
-                        key = BackendFeatureFlag.AUTH_ANONYMOUS_DYNAMIC_TTL_ENABLED.wireKey,
+                        key = BackendFeatureFlag.AUTH_ANONYMOUS_DYNAMIC_TTL_ENABLED.propertyKey,
                         context = backendContext,
                         defaultValue = BackendFeatureFlag.AUTH_ANONYMOUS_DYNAMIC_TTL_ENABLED.defaultEnabled,
                     )
@@ -300,7 +300,7 @@ val domainModule =
                 clockProvider = get(),
                 isRauthyOidcEnabled = {
                     flagEvaluator.evaluateBoolean(
-                        key = BackendFeatureFlag.AUTH_RAUTHY_OIDC_ENABLED.wireKey,
+                        key = BackendFeatureFlag.AUTH_RAUTHY_OIDC_ENABLED.propertyKey,
                         context = backendContext,
                         defaultValue = BackendFeatureFlag.AUTH_RAUTHY_OIDC_ENABLED.defaultEnabled,
                     )

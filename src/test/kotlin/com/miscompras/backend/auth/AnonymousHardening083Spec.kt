@@ -76,7 +76,7 @@ class AnonymousHardening083Spec :
                     ),
                 featureFlags =
                     mapOf(
-                        BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey to rateLimitEnabled,
+                        BackendFeatureFlag.RATE_LIMIT_ENABLED.wireKey to rateLimitEnabled,
                         BackendFeatureFlag.AUTH_ANONYMOUS_ENABLED.wireKey to true,
                         BackendFeatureFlag.AUTH_ANONYMOUS_DYNAMIC_TTL_ENABLED.wireKey to dynamicTtlEnabled,
                     ),

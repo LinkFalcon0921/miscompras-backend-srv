@@ -93,7 +93,7 @@ fun Route.bootstrapRoutes(
 @Suppress("DEPRECATION")
 private fun projectLegacyFeatureFlagsConfig(snapshot: FlagSnapshot): FeatureFlagsConfig {
     fun resolveBoolean(flag: BackendFeatureFlag): Boolean {
-        val entry = snapshot.flags[flag.wireKey]
+        val entry = snapshot.flags[flag.wireKey] ?: snapshot.flags[flag.propertyKey.lowercase()]
         val resolved = (entry as? FlagEntry.Resolved)?.data as? FlagValue.BooleanValue
         return resolved?.value ?: flag.defaultEnabled
     }
