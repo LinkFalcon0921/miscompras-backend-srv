@@ -50,6 +50,9 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
     environment:
       APP_ENV: ${APP_ENV:-local}
       PORT: ${PORT:-8080}
