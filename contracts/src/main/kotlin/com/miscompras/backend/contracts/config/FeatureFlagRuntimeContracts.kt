@@ -168,7 +168,13 @@ data class FeatureFlagRuntimeConfig(
             require(unleash.enabled) {
                 "UNLEASH_API_URL and UNLEASH_API_TOKEN must be configured when 'unleash' is present in FLAG_PROVIDERS or SERVER_FLAG_PROVIDERS."
             }
-            unleash.validateCredentials()
+            clientUnleash.validateCredentials()
+        }
+        if (isServerUnleashActive) {
+            require(serverUnleash.enabled) {
+                "SERVER_UNLEASH_ENABLED must be true (with SERVER_UNLEASH_API_URL/TOKEN) when 'unleash' is in SERVER_FLAG_PROVIDERS."
+            }
+            serverUnleash.validateCredentials()
         }
     }
 

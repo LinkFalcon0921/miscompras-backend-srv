@@ -95,7 +95,13 @@ class UnleashSdkFlagProviderSpec :
                         unleash =
                             UnleashSdkConfig(
                                 enabled = unleashEnabled,
-                                apiUrl = if (unleashEnabled) "http://unleash:4242/api/" else null,
+                                apiUrl = if (unleashEnabled) "http://unleash-client:4242/api/" else null,
+                                apiToken = if (unleashEnabled) "secret-unleash-api-token-xyz" else null,
+                            ),
+                        serverUnleash =
+                            UnleashSdkConfig(
+                                enabled = unleashEnabled,
+                                apiUrl = if (unleashEnabled) "http://unleash-server:4242/api/" else null,
                                 apiToken = if (unleashEnabled) "secret-unleash-api-token-xyz" else null,
                             ),
                     ),

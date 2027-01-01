@@ -96,7 +96,13 @@ class ServiceFlagReactionSpec :
                         unleash =
                             UnleashSdkConfig(
                                 enabled = true,
-                                apiUrl = "http://unleash:4242/api/",
+                                apiUrl = "http://unleash-client:4242/api/",
+                                apiToken = "secret-token-reaction-test",
+                            ),
+                        serverUnleash =
+                            UnleashSdkConfig(
+                                enabled = true,
+                                apiUrl = "http://unleash-server:4242/api/",
                                 apiToken = "secret-token-reaction-test",
                             ),
                     ),

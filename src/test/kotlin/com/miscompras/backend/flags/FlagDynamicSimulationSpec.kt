@@ -64,7 +64,13 @@ class FlagDynamicSimulationSpec :
                         unleash =
                             UnleashSdkConfig(
                                 enabled = true,
-                                apiUrl = "http://unleash:4242/api/",
+                                apiUrl = "http://unleash-client:4242/api/",
+                                apiToken = "unleash-secret-token-never-leak",
+                            ),
+                        serverUnleash =
+                            UnleashSdkConfig(
+                                enabled = true,
+                                apiUrl = "http://unleash-server:4242/api/",
                                 apiToken = "unleash-secret-token-never-leak",
                             ),
                     ),

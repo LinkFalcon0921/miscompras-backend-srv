@@ -149,8 +149,14 @@ class Ring0ContractsSpec :
                         unleash =
                             UnleashSdkConfig(
                                 enabled = true,
-                                apiUrl = "https://flags.miscompras.example.com/api/",
+                                apiUrl = "https://flags-client.miscompras.example.com/api/",
                                 apiToken = "default:production.super-secret-token",
+                            ),
+                        serverUnleash =
+                            UnleashSdkConfig(
+                                enabled = true,
+                                apiUrl = "https://flags-server.miscompras.example.com/api/",
+                                apiToken = "default:production.server-secret-token",
                             ),
                         backendBootstrapSecrets = listOf("s1", "s2"),
                     )
@@ -162,7 +168,7 @@ class Ring0ContractsSpec :
                     .toString()
                     .contains("super-secret-token")
                     .shouldBeFalse()
-                validUnleash.unleash
+                validUnleash.clientUnleash
                     .toString()
                     .contains("***")
                     .shouldBeTrue()
