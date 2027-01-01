@@ -3,11 +3,11 @@ package com.miscompras.backend.flags
 import com.miscompras.backend.contracts.cache.CacheStore
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.AppEnvironment
-import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
+import com.miscompras.backend.contracts.config.FeatureFlagKeys
 import com.miscompras.backend.contracts.config.FeatureFlagRuntimeConfig
-import com.miscompras.backend.contracts.config.FlagProviderMode
+import com.miscompras.backend.contracts.config.FlagProviderKind
 import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.config.RateLimitConfig
 import com.miscompras.backend.contracts.config.RedisConfig
@@ -85,21 +85,26 @@ class ServiceFlagReactionSpec :
                     ),
                 featureFlags =
                     mapOf(
-                        BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey to false,
-                        BackendFeatureFlag.SSE_REALTIME_ENABLED.wireKey to true,
-                        BackendFeatureFlag.E2EE_STRICT_AAD_REQUIRED.wireKey to false,
+                        FeatureFlagKeys.RATE_LIMIT_ENABLED.propertyKey.lowercase() to false,
+                        FeatureFlagKeys.SSE_REALTIME_ENABLED.propertyKey.lowercase() to true,
+                        FeatureFlagKeys.E2EE_STRICT_AAD_REQUIRED.propertyKey.lowercase() to false,
                     ),
                 featureFlagRuntime =
                     FeatureFlagRuntimeConfig(
-                        providerMode = FlagProviderMode.UNLEASH,
-                        unleash =
+                        clientProviders = listOf(FlagProviderKind.UNLEASH, FlagProviderKind.ENV),
+                        serverProviders = listOf(FlagProviderKind.UNLEASH, FlagProviderKind.ENV),
+                        clientUnleash =
                             UnleashSdkConfig(
                                 enabled = true,
-                                apiUrl = "http://unleash:4242/api/",
+                                apiUrl = "http://unleash-client:4242/api/",
                                 apiToken = "secret-token-reaction-test",
                             ),
-                        cacheEnabled = true,
-                        cacheTtlSeconds = 60L,
+                        serverUnleash =
+                            UnleashSdkConfig(
+                                enabled = true,
+                                apiUrl = "http://unleash-server:4242/api/",
+                                apiToken = "secret-token-reaction-test",
+                            ),
                     ),
             )
 
@@ -127,16 +132,17 @@ class ServiceFlagReactionSpec :
                         }
 
                         // Initial state: rate limit OFF, SSE ON, strict AAD OFF
-                        harness.unleashClient.setBoolean("rate_limiting_enabled", false)
+                        harness.unleashClient.setBoolean(FeatureFlagKeys.RATE_LIMIT_ENABLED.propertyKey, false)
+                        harness.unleashClient.setBoolean(FeatureFlagKeys.SSE_REALTIME_ENABLED.propertyKey, true)
                         harness.unleashClient.setBoolean("sse_realtime_enabled", true)
-                        harness.unleashClient.setBoolean("e2ee_strict_aad_required", false)
+                        harness.unleashClient.setBoolean(FeatureFlagKeys.E2EE_STRICT_AAD_REQUIRED.propertyKey, false)
 
                         // 1. Rate limiting OFF -> multiple bootstrap calls exceed quota=1 without 429
                         client.get(ApiRoutes.BOOTSTRAP_CONFIG).status shouldBe HttpStatusCode.OK
                         client.get(ApiRoutes.BOOTSTRAP_CONFIG).status shouldBe HttpStatusCode.OK
 
                         // Flip RATE_LIMITING_ENABLED ON in hot -> 1st consumes quota, 2nd hits 429
-                        harness.unleashClient.setBoolean("rate_limiting_enabled", true)
+                        harness.unleashClient.setBoolean(FeatureFlagKeys.RATE_LIMIT_ENABLED.propertyKey, true)
                         client.get(ApiRoutes.BOOTSTRAP_CONFIG).status shouldBe HttpStatusCode.OK
                         val limitedRes = client.get(ApiRoutes.BOOTSTRAP_CONFIG)
                         limitedRes.status shouldBe HttpStatusCode.TooManyRequests
@@ -144,7 +150,7 @@ class ServiceFlagReactionSpec :
                             StandardErrorCodes.RATE_LIMIT_EXCEEDED
 
                         // Flip RATE_LIMITING_ENABLED back OFF -> immediately bypasses 429
-                        harness.unleashClient.setBoolean("rate_limiting_enabled", false)
+                        harness.unleashClient.setBoolean(FeatureFlagKeys.RATE_LIMIT_ENABLED.propertyKey, false)
                         client.get(ApiRoutes.BOOTSTRAP_CONFIG).status shouldBe HttpStatusCode.OK
 
                         // 2. E2EE_STRICT_AAD_REQUIRED OFF -> room creation without AAD succeeds
@@ -167,7 +173,7 @@ class ServiceFlagReactionSpec :
                         val roomId = json.decodeFromString<RoomResponse>(roomRes.bodyAsText()).room.id
 
                         // Flip E2EE_STRICT_AAD_REQUIRED ON -> StandardZeroKnowledgeGuard rejects missing AAD immediately
-                        harness.unleashClient.setBoolean("e2ee_strict_aad_required", true)
+                        harness.unleashClient.setBoolean(FeatureFlagKeys.E2EE_STRICT_AAD_REQUIRED.propertyKey, true)
                         val rejectedRoomRes =
                             client.post(ApiRoutes.ROOMS) {
                                 header(HttpHeaders.Authorization, "Bearer $ownerToken")
@@ -188,7 +194,7 @@ class ServiceFlagReactionSpec :
                             ApiErrorCode.INVALID_ENCRYPTED_ENVELOPE.name
 
                         // 3. SSE_REALTIME_ENABLED OFF -> returns 503 SERVICE_UNAVAILABLE (NOT FLAG_PROVIDER_UNAVAILABLE)
-                        harness.unleashClient.setBoolean("sse_realtime_enabled", false)
+                        harness.unleashClient.setBoolean(FeatureFlagKeys.SSE_REALTIME_ENABLED.propertyKey, false)
                         val sseOffRes =
                             client.get(ApiRoutes.ROOM_STREAM.replace("{roomId}", roomId)) {
                                 header(HttpHeaders.Authorization, "Bearer $ownerToken")
@@ -198,7 +204,10 @@ class ServiceFlagReactionSpec :
                         sseOffErr.code shouldBe StandardErrorCodes.SERVICE_UNAVAILABLE
 
                         // 4. Snapshot (0.7.3) remains healthy even with unrelated broken flag (FLAG_TYPE_MISMATCH)
-                        harness.unleashClient.setTypeMismatch("cloud_media_backup_enabled", expectedType = "boolean")
+                        harness.unleashClient.setTypeMismatch(
+                            FeatureFlagKeys.CLOUD_MEDIA_BACKUP_ENABLED.propertyKey,
+                            expectedType = "boolean",
+                        )
                         val snapRes =
                             client.get(ApiRoutes.ROOM_SNAPSHOT.replace("{roomId}", roomId)) {
                                 header(HttpHeaders.Authorization, "Bearer $ownerToken")

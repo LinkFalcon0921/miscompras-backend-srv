@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Flujo OIDC + PKCE — MisCompras</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  :root{--bg:#0f172a;--card:#1e293b;--txt:#e2e8f0;--mut:#94a3b8;--acc:#38bdf8;--ok:#4ade80}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,Segoe UI,sans-serif;padding:20px}
+  h1{margin:0 0 4px;font-size:22px} .sub{color:var(--mut);margin-bottom:16px;font-size:14px}
+  .stage{position:relative;height:430px;background:var(--card);border-radius:14px;overflow:hidden}
+  .actor{position:absolute;top:14px;width:22%;text-align:center}
+  .actor .box{background:#0b1220;border:2px solid #334155;border-radius:10px;padding:10px 6px;font-weight:600;font-size:14px;transition:.3s}
+  .actor.on .box{border-color:var(--acc);box-shadow:0 0 14px #38bdf877}
+  .actor small{display:block;color:var(--mut);font-weight:400;font-size:11px;margin-top:3px}
+  .life{position:absolute;top:80px;bottom:10px;width:0;border-left:2px dashed #334155}
+  .msg{position:absolute;height:26px;opacity:0;transition:opacity .4s;font-size:12px;text-align:center}
+  .msg .lbl{background:var(--bg);padding:2px 8px;border-radius:6px;display:inline-block;color:var(--txt);position:relative;top:-2px}
+  .msg .line{position:absolute;left:0;right:0;top:20px;height:2px;background:var(--acc)}
+  .msg.r .line:after{content:"";position:absolute;right:-1px;top:-5px;border:6px solid transparent;border-left:10px solid var(--acc)}
+  .msg.l .line:after{content:"";position:absolute;left:-1px;top:-5px;border:6px solid transparent;border-right:10px solid var(--acc)}
+  .msg.show{opacity:1}
+  .msg.ret .line{background:var(--ok)} .msg.ret.l .line:after{border-right-color:var(--ok)} .msg.ret.r .line:after{border-left-color:var(--ok)}
+  .panel{margin-top:14px;background:var(--card);border-radius:14px;padding:14px 18px;min-height:96px}
+  .panel b{color:var(--acc)} .panel code{background:#0b1220;padding:2px 6px;border-radius:5px;color:var(--ok);font-size:12px}
+  .ctl{margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  button{background:var(--acc);color:#04202e;border:0;border-radius:8px;padding:8px 16px;font-weight:700;cursor:pointer}
+  button.s{background:#334155;color:var(--txt)}
+  .bar{flex:1;min-width:120px;height:6px;background:#334155;border-radius:4px;overflow:hidden}
+  .bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .4s}
+  .st{color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<h1>Flujo OIDC + PKCE: Registro / Login Mobile</h1>
+<div class="sub">App Mobile → IdP OIDC (Rauthy) → <code>miscompras-backend-srv</code> (<code>JWT_MODE=jwks</code>)</div>
+
+<div class="stage" id="stage">
+  <div class="actor" style="left:2%" id="a0"><div class="box">👤 Usuario<small>persona</small></div></div>
+  <div class="actor" style="left:27%" id="a1"><div class="box">📱 App Mobile<small>cliente público</small></div></div>
+  <div class="actor" style="left:52%" id="a2"><div class="box">🔐 IdP (Rauthy)<small>emite JWT</small></div></div>
+  <div class="actor" style="left:77%" id="a3"><div class="box">🛒 Backend BFF<small>valida JWT</small></div></div>
+</div>
+
+<div class="panel" id="panel"></div>
+<div class="ctl">
+  <button id="play">▶ Reproducir</button>
+  <button class="s" id="prev">◀</button>
+  <button class="s" id="next">▶</button>
+  <button class="s" id="reset">⟲ Reiniciar</button>
+  <div class="bar"><i id="bar"></i></div>
+  <span class="st" id="st"></span>
+</div>
+
+<script>
+const X=[13,38,63,88]; // % centers of lifelines
+const steps=[
+ {f:1,t:2,ret:0,lbl:"GET /authorize + code_challenge",title:"1. Mobile genera PKCE y abre el navegador seguro",txt:"La app crea un <b>code_verifier</b> aleatorio y su hash <b>code_challenge</b> (S256). Abre Custom Tabs / ASWebAuthenticationSession hacia <code>/authorize</code> con <code>client_id</code>, <code>redirect_uri</code> y <code>scope=openid</code>. No hay client_secret."},
+ {f:2,t:0,ret:0,lbl:"Pantalla de Login / Registro",title:"2. El IdP muestra login o registro",txt:"El usuario ve la UI del IdP. <b>El backend de MisCompras nunca ve contraseñas.</b>"},
+ {f:0,t:2,ret:0,lbl:"Credenciales / passkey",title:"3. El usuario se autentica o se registra",txt:"Ingresa email + password o passkey directamente en el IdP, que crea la cuenta y asigna un <code>sub</code> único."},
+ {f:2,t:1,ret:1,lbl:"redirect ?code=AUTH_CODE",title:"4. Redirect a la app con el código de autorización",txt:"El IdP redirige a <code>miscompras://callback?code=…</code>. El código es de un solo uso y de vida corta; por sí solo no sirve."},
+ {f:1,t:2,ret:0,lbl:"POST /token (code + code_verifier)",title:"5. Mobile canjea el código por tokens",txt:"Envía <b>code</b> + <b>code_verifier</b>. El IdP comprueba que el hash coincida con el <b>code_challenge</b> inicial (protección contra intercepción)."},
+ {f:2,t:1,ret:1,lbl:"access_token + refresh_token",title:"6. El IdP emite los tokens",txt:"<code>access_token</code> JWT firmado (RS256/ES256, claves privadas del IdP) con <code>sub, iss, aud, exp</code>; <code>refresh_token</code> para renovar sin re-login; <code>id_token</code> OIDC. Se guardan en Keychain / Keystore."},
+ {f:1,t:3,ret:0,lbl:"Authorization: Bearer <JWT>",title:"7. Mobile llama a la API",txt:"Cada request lleva <code>Authorization: Bearer &lt;access_token&gt;</code> hacia el backend (más <code>Idempotency-Key</code> en mutaciones)."},
+ {f:3,t:2,ret:0,lbl:"GET /.well-known/jwks.json (cache)",title:"8. El backend obtiene las claves públicas",txt:"El BFF descarga el <b>JWKS</b> del IdP (cacheado en memoria) para verificar la firma. Solo claves <b>públicas</b>: ningún secreto compartido."},
+ {f:2,t:3,ret:1,lbl:"Claves públicas (JWKS)",title:"9. El IdP responde con el JWKS",txt:"El backend localiza la clave por <code>kid</code> del header del JWT."},
+ {f:3,t:1,ret:1,lbl:"200 OK (userId = sub)",title:"10. Backend valida y responde",txt:"Verifica firma, <code>iss</code>, <code>aud</code>, <code>exp/nbf</code>; usa <code>sub</code> como userId y procesa el endpoint. Si expira → Mobile usa <code>refresh_token</code> contra <code>/token</code>."}
+];
+const stage=document.getElementById('stage'),panel=document.getElementById('panel');
+X.forEach(x=>{const l=document.createElement('div');l.className='life';l.style.left=x+'%';stage.appendChild(l)});
+const msgs=steps.map((s,i)=>{
+  const m=document.createElement('div');
+  const a=Math.min(X[s.f],X[s.t]),b=Math.max(X[s.f],X[s.t]);
+  m.className='msg '+(X[s.t]>X[s.f]?'r':'l')+(s.ret?' ret':'');
+  m.style.left=a+'%';m.style.width=(b-a)+'%';m.style.top=(95+i*32)+'px';
+  m.innerHTML='<span class="lbl">'+s.lbl+'</span><div class="line"></div>';
+  stage.appendChild(m);return m});
+let cur=-1,timer=null;
+function render(){
+  msgs.forEach((m,i)=>m.classList.toggle('show',i<=cur));
+  document.querySelectorAll('.actor').forEach(a=>a.classList.remove('on'));
+  if(cur>=0){const s=steps[cur];document.getElementById('a'+s.f).classList.add('on');document.getElementById('a'+s.t).classList.add('on');
+    panel.innerHTML='<b>'+s.title+'</b><p>'+s.txt+'</p>';}
+  else panel.innerHTML='<b>Pulsa ▶ Reproducir</b><p>Verás cómo Mobile obtiene un JWT del IdP y cómo el backend lo valida con JWKS.</p>';
+  document.getElementById('bar').style.width=((cur+1)/steps.length*100)+'%';
+  document.getElementById('st').textContent=(cur+1)+' / '+steps.length;
+}
+function go(d){cur=Math.max(-1,Math.min(steps.length-1,cur+d));render()}
+function stop(){clearInterval(timer);timer=null;play.textContent='▶ Reproducir'}
+play.onclick=()=>{if(timer)return stop();if(cur>=steps.length-1)cur=-1;play.textContent='⏸ Pausa';go(1);
+  timer=setInterval(()=>{if(cur>=steps.length-1)return stop();go(1)},3800)};
+next.onclick=()=>{stop();go(1)};prev.onclick=()=>{stop();go(-1)};reset.onclick=()=>{stop();cur=-1;render()};
+render();
+</script>
+</body>
+</html>

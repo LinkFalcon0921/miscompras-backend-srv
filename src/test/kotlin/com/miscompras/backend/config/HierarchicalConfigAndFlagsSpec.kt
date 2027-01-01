@@ -2,15 +2,17 @@ package com.miscompras.backend.config
 
 import com.miscompras.backend.application.services.DefaultZeroKnowledgeGuard
 import com.miscompras.backend.contracts.config.AppEnvironment
-import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.ConfigValidationException
 import com.miscompras.backend.contracts.config.DatabaseEngine
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
+import com.miscompras.backend.contracts.config.FeatureFlagKeys
 import com.miscompras.backend.di.configModule
 import com.miscompras.backend.di.sharedCoreModule
+import com.miscompras.backend.flags.FlagQualifiers
 import com.miscompras.core.contracts.ApiErrorCode
 import com.miscompras.core.contracts.domain.EnvelopeValidator
 import com.miscompras.core.contracts.domain.PolicyDecision
+import com.miscompras.core.contracts.flags.ScopedFlagManager
 import com.miscompras.core.models.DefaultEncryptionAlgorithms
 import com.miscompras.core.models.EncryptedEnvelope
 import io.kotest.assertions.throwables.shouldThrow
@@ -20,6 +22,7 @@ import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
+import org.koin.core.qualifier.named
 import org.koin.dsl.koinApplication
 
 class HierarchicalConfigAndFlagsSpec :
@@ -44,8 +47,8 @@ class HierarchicalConfigAndFlagsSpec :
                         mapOf(
                             "PORT" to "9000",
                             "E2EE_MAX_PAYLOAD_BYTES" to "8192",
-                            "FEATURE_E2EE_STRICT_AAD_REQUIRED" to "false",
-                            "FEATURE_CUSTOM_BETA_SYNC" to "false",
+                            "SERVER_FEATURE_E2EE_STRICT_AAD_REQUIRED" to "false",
+                            "SERVER_FEATURE_BETA_SYNC" to "false",
                         )
                 val props =
                     mapOf(
@@ -55,9 +58,9 @@ class HierarchicalConfigAndFlagsSpec :
                         "media.maxBlobBytes" to "5242880",
                         "pagination.defaultPageSize" to "25",
                         "pagination.maxPageSize" to "100",
-                        "feature.e2ee.strictAadRequired" to "true",
-                        "feature.media.cloudBackupEnabled" to "true",
-                        "feature.custom.beta_sync" to "true",
+                        "e2ee.strictaad.required" to "true",
+                        "media.cloudBackupEnabled" to "true",
+                        "server.feature.beta.sync" to "true",
                     )
 
                 val source =
@@ -83,10 +86,9 @@ class HierarchicalConfigAndFlagsSpec :
                 config.pagination.defaultPageSize shouldBe 25
                 config.pagination.maxPageSize shouldBe 100
 
-                val flags = DefaultFeatureFlagProvider(config.featureFlags)
-                flags.isEnabled(BackendFeatureFlag.E2EE_STRICT_AAD_REQUIRED).shouldBeTrue()
-                flags.isEnabled(BackendFeatureFlag.CLOUD_MEDIA_BACKUP_ENABLED).shouldBeTrue()
-                flags.isEnabled("beta_sync").shouldBeTrue()
+                config.featureFlags[FeatureFlagKeys.E2EE_STRICT_AAD_REQUIRED.propertyKey.lowercase()] shouldBe true
+                config.featureFlags[FeatureFlagKeys.CLOUD_MEDIA_BACKUP_ENABLED.propertyKey.lowercase()] shouldBe true
+                config.featureFlags["beta.sync"] shouldBe true
             }
 
             it("wires core DefaultEnvelopeValidator with configured EnvelopePolicyConfig and rejects 1 GiB+ blobs") {
@@ -95,8 +97,8 @@ class HierarchicalConfigAndFlagsSpec :
                         "e2ee.maxPayloadBytes" to "2048",
                         "e2ee.allowedAlgorithms" to DefaultEncryptionAlgorithms.XCHACHA20_POLY1305,
                         "media.maxBlobBytes" to "1048576",
-                        "feature.e2ee.strictAadRequired" to "true",
-                        "feature.media.cloudBackupEnabled" to "true",
+                        "e2ee.strictaad.required" to "true",
+                        "media.cloudBackupEnabled" to "true",
                     )
                 val env = baseEnv()
                 val config =
@@ -110,7 +112,8 @@ class HierarchicalConfigAndFlagsSpec :
                     }.koin
 
                 val validator = koin.get<EnvelopeValidator>()
-                val guard = DefaultZeroKnowledgeGuard(validator, DefaultFeatureFlagProvider(config.featureFlags))
+                val backendFlags = koin.get<ScopedFlagManager>(named(FlagQualifiers.BACKEND_SCOPED_FLAGS))
+                val guard = DefaultZeroKnowledgeGuard(validator, backendFlags)
 
                 val validEnvelope =
                     EncryptedEnvelope(
