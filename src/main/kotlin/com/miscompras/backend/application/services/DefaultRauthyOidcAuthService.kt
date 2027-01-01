@@ -18,6 +18,7 @@ import com.miscompras.backend.contracts.config.RauthyOidcConfig
 import com.miscompras.backend.contracts.security.AuthProviderManager
 import com.miscompras.backend.contracts.security.TokenVerificationResult
 import io.ktor.http.encodeURLParameter
+import org.slf4j.LoggerFactory
 import java.security.MessageDigest
 
 /**
@@ -193,7 +194,14 @@ class DefaultRauthyOidcAuthService(
     }
 
     private fun ensureEnabled() {
-        if (!isRauthyOidcEnabled() || !config.enabled) {
+        val flagEnabled = isRauthyOidcEnabled()
+        val configEnabled = config.enabled
+        if (!flagEnabled || !configEnabled) {
+            logger.warn(
+                "Rauthy OIDC unavailable (503): flagEnabled={}, configEnabled={}",
+                flagEnabled,
+                configEnabled,
+            )
             throw BackendDomainException(
                 AppError.Infrastructure(
                     cause =
@@ -248,5 +256,6 @@ class DefaultRauthyOidcAuthService(
         const val REGISTER_PATH: String = "/auth/v1/users/register"
         const val DEFAULT_MOBILE_CALLBACK_URI: String = "miscompras://auth/callback"
         const val ACCOUNT_STATE_AUTHENTICATED: String = "authenticated"
+        private val logger = LoggerFactory.getLogger(DefaultRauthyOidcAuthService::class.java)
     }
 }
