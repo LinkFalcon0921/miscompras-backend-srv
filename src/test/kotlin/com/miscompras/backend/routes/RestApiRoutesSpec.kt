@@ -4,9 +4,9 @@ import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.common.IdGenerator
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.AppEnvironment
-import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
+import com.miscompras.backend.contracts.config.FeatureFlagKeys
 import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.config.PaginationLimitsConfig
 import com.miscompras.backend.contracts.config.RateLimitConfig
@@ -138,7 +138,7 @@ class RestApiRoutesSpec :
             pagination = PaginationLimitsConfig(defaultPageSize = 20, maxPageSize = 50, maxOfflineMutationsBatch = 50),
             featureFlags =
                 mapOf(
-                    BackendFeatureFlag.RATE_LIMIT_ENABLED.wireKey to true,
+                    FeatureFlagKeys.RATE_LIMIT_ENABLED.propertyKey.lowercase() to true,
                 ),
         )
 

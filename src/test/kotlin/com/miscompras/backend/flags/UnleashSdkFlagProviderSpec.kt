@@ -2,9 +2,9 @@ package com.miscompras.backend.flags
 
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.AppEnvironment
-import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
+import com.miscompras.backend.contracts.config.FeatureFlagKeys
 import com.miscompras.backend.contracts.config.FeatureFlagRuntimeConfig
 import com.miscompras.backend.contracts.config.FlagProviderKind
 import com.miscompras.backend.contracts.config.JwtConfig
@@ -74,9 +74,9 @@ class UnleashSdkFlagProviderSpec :
                 rateLimit = RateLimitConfig(defaultRequestsPerMinute = 120),
                 featureFlags =
                     mapOf(
-                        BackendFeatureFlag.RATE_LIMIT_ENABLED.wireKey to false,
-                        BackendFeatureFlag.CACHE_ENABLED.wireKey to false,
-                        BackendFeatureFlag.SSE_REALTIME_ENABLED.wireKey to true,
+                        FeatureFlagKeys.RATE_LIMIT_ENABLED.propertyKey.lowercase() to false,
+                        FeatureFlagKeys.CACHE_ENABLED.propertyKey.lowercase() to false,
+                        FeatureFlagKeys.SSE_REALTIME_ENABLED.propertyKey.lowercase() to true,
                     ),
                 featureFlagRuntime =
                     FeatureFlagRuntimeConfig(
@@ -250,7 +250,7 @@ class UnleashSdkFlagProviderSpec :
                         val dto = json.decodeFromString<BootstrapConfigDto>(body)
                         val snap = dto.flagSnapshot.shouldNotBeNull()
                         snap.source shouldBe DefaultEnvBootstrapFlagProviderLink.SOURCE_NAME
-                        snap.flags shouldContainKey "sse_realtime_enabled"
+                        snap.flags shouldContainKey "SSE_REALTIME_ENABLED"
                         snap.flags shouldNotContainKey "rate_limiting_enabled"
                     }
                     verify(atLeast = 1) { stubClient.shutdown() }

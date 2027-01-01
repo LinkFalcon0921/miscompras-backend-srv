@@ -28,7 +28,7 @@ import com.miscompras.backend.contracts.auth.OidcStateStore
 import com.miscompras.backend.contracts.auth.PkceProvider
 import com.miscompras.backend.contracts.auth.RauthyOidcAuthService
 import com.miscompras.backend.contracts.config.AppConfig
-import com.miscompras.backend.contracts.config.BackendFeatureFlag
+import com.miscompras.backend.contracts.config.FeatureFlagKeys
 import com.miscompras.backend.contracts.config.JwtMode
 import com.miscompras.backend.contracts.config.RauthyOidcConfig
 import com.miscompras.backend.contracts.domain.CardService
@@ -80,9 +80,9 @@ val domainModule =
                 clockProvider = get(),
                 isDynamicTtlEnabled = {
                     flagEvaluator.evaluateBoolean(
-                        key = BackendFeatureFlag.AUTH_ANONYMOUS_DYNAMIC_TTL_ENABLED.propertyKey,
+                        key = FeatureFlagKeys.AUTH_ANONYMOUS_DYNAMIC_TTL_ENABLED.propertyKey,
                         context = backendContext,
-                        defaultValue = BackendFeatureFlag.AUTH_ANONYMOUS_DYNAMIC_TTL_ENABLED.defaultEnabled,
+                        defaultValue = FeatureFlagKeys.AUTH_ANONYMOUS_DYNAMIC_TTL_ENABLED.defaultEnabled,
                     )
                 },
             )
@@ -237,9 +237,9 @@ val domainModule =
                 idGenerator = get(),
                 isAnonymousAuthEnabled = {
                     flagEvaluator.evaluateBoolean(
-                        key = BackendFeatureFlag.AUTH_ANONYMOUS_ENABLED.propertyKey,
+                        key = FeatureFlagKeys.AUTH_ANONYMOUS_ENABLED.propertyKey,
                         context = backendContext,
-                        defaultValue = BackendFeatureFlag.AUTH_ANONYMOUS_ENABLED.defaultEnabled,
+                        defaultValue = FeatureFlagKeys.AUTH_ANONYMOUS_ENABLED.defaultEnabled,
                     )
                 },
                 jwtExpirationSeconds = appConfig.jwt.expirationSeconds,
@@ -247,16 +247,16 @@ val domainModule =
                 rateLimitWindowSeconds = appConfig.rateLimit.refillPeriodSeconds,
                 isRateLimitingEnabled = {
                     flagEvaluator.evaluateBoolean(
-                        key = BackendFeatureFlag.RATE_LIMIT_ENABLED.propertyKey,
+                        key = FeatureFlagKeys.RATE_LIMIT_ENABLED.propertyKey,
                         context = backendContext,
-                        defaultValue = BackendFeatureFlag.RATE_LIMIT_ENABLED.defaultEnabled,
+                        defaultValue = FeatureFlagKeys.RATE_LIMIT_ENABLED.defaultEnabled,
                     )
                 },
                 isDynamicTtlEnabled = {
                     flagEvaluator.evaluateBoolean(
-                        key = BackendFeatureFlag.AUTH_ANONYMOUS_DYNAMIC_TTL_ENABLED.propertyKey,
+                        key = FeatureFlagKeys.AUTH_ANONYMOUS_DYNAMIC_TTL_ENABLED.propertyKey,
                         context = backendContext,
-                        defaultValue = BackendFeatureFlag.AUTH_ANONYMOUS_DYNAMIC_TTL_ENABLED.defaultEnabled,
+                        defaultValue = FeatureFlagKeys.AUTH_ANONYMOUS_DYNAMIC_TTL_ENABLED.defaultEnabled,
                     )
                 },
             )
@@ -300,9 +300,9 @@ val domainModule =
                 clockProvider = get(),
                 isRauthyOidcEnabled = {
                     flagEvaluator.evaluateBoolean(
-                        key = BackendFeatureFlag.AUTH_RAUTHY_OIDC_ENABLED.propertyKey,
+                        key = FeatureFlagKeys.AUTH_RAUTHY_OIDC_ENABLED.propertyKey,
                         context = backendContext,
-                        defaultValue = BackendFeatureFlag.AUTH_RAUTHY_OIDC_ENABLED.defaultEnabled,
+                        defaultValue = FeatureFlagKeys.AUTH_RAUTHY_OIDC_ENABLED.defaultEnabled,
                     )
                 },
                 pkceProvider = get(),

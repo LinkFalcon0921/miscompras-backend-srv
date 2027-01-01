@@ -26,7 +26,7 @@ interface FlagKeyMapper {
     ): String?
 
     fun canonicalKeyFor(
-        flag: BackendFeatureFlag,
+        flag: FeatureFlagKeys,
         platform: FlagPlatform,
     ): String
 }

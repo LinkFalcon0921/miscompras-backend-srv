@@ -2,8 +2,8 @@ package com.miscompras.backend.flags
 
 import com.miscompras.backend.config.DefaultEnvConfigLoader
 import com.miscompras.backend.config.DefaultHierarchicalConfigSource
-import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.ConfigValidationException
+import com.miscompras.backend.contracts.config.FeatureFlagKeys
 import com.miscompras.backend.contracts.config.FlagFailureKind
 import com.miscompras.backend.contracts.config.FlagProviderKind
 import com.miscompras.backend.flags.cache.DefaultFlagResilienceCache
@@ -41,7 +41,7 @@ class ResilientFlagPipelineSpec :
             val mapper = DefaultFlagKeyMapper()
 
             it("maps MOBILE to snake_case / FEATURE_* and BACKEND to dot-separated / SERVER_FEATURE_*") {
-                mapper.toProviderKey("feature.is_rauthy_login", FlagPlatform.MOBILE) shouldBe "is_rauthy_login"
+                mapper.toProviderKey("feature.is_rauthy_login", FlagPlatform.MOBILE) shouldBe "IS_RAUTHY_LOGIN"
                 mapper.toEnvKey("is_rauthy_login", FlagPlatform.MOBILE) shouldBe "FEATURE_IS_RAUTHY_LOGIN"
                 mapper.fromEnvKey("FEATURE_IS_RAUTHY_LOGIN", FlagPlatform.MOBILE) shouldBe "is_rauthy_login"
 
@@ -49,9 +49,9 @@ class ResilientFlagPipelineSpec :
                 mapper.toEnvKey("rauthy.login.enabled", FlagPlatform.BACKEND) shouldBe "SERVER_FEATURE_RAUTHY_LOGIN_ENABLED"
                 mapper.fromEnvKey("SERVER_FEATURE_RAUTHY_LOGIN_ENABLED", FlagPlatform.BACKEND) shouldBe "rauthy.login.enabled"
 
-                mapper.canonicalKeyFor(BackendFeatureFlag.AUTH_RAUTHY_OIDC_ENABLED, FlagPlatform.MOBILE) shouldBe
-                    "auth_rauthy_oidc_enabled"
-                mapper.canonicalKeyFor(BackendFeatureFlag.AUTH_RAUTHY_OIDC_ENABLED, FlagPlatform.BACKEND) shouldBe
+                mapper.canonicalKeyFor(FeatureFlagKeys.AUTH_RAUTHY_OIDC_ENABLED, FlagPlatform.MOBILE) shouldBe
+                    "AUTH_RAUTHY_OIDC_ENABLED"
+                mapper.canonicalKeyFor(FeatureFlagKeys.AUTH_RAUTHY_OIDC_ENABLED, FlagPlatform.BACKEND) shouldBe
                     "auth.rauthy.enabled"
             }
         }
@@ -129,11 +129,11 @@ class ResilientFlagPipelineSpec :
 
                 // 3. Advance 3m30s -> remaining cooldown is 90s (<= 2m) -> cache bypassed for revalidation
                 clock.advanceSeconds(210L)
-                val minRem = stickyPolicy.minRemainingCooldownMs(FlagPlatform.MOBILE, "is_rauthy_login", clock.nowEpochMillis())
+                val minRem = stickyPolicy.minRemainingCooldownMs(FlagPlatform.MOBILE, "IS_RAUTHY_LOGIN", clock.nowEpochMillis())
                 resilienceCache
                     .getIfValid(
                         FlagPlatform.MOBILE,
-                        "is_rauthy_login",
+                        "IS_RAUTHY_LOGIN",
                         safetyPolicy.buildSafeContextKey(ctx),
                         minRem,
                         clock.nowEpochMillis(),

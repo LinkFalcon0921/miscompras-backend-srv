@@ -1,6 +1,6 @@
 package com.miscompras.backend.flags
 
-import com.miscompras.backend.contracts.config.BackendFeatureFlag
+import com.miscompras.backend.contracts.config.FeatureFlagKeys
 import com.miscompras.backend.contracts.config.FlagKeyMapper
 import com.miscompras.core.models.FlagPlatform
 
@@ -14,11 +14,16 @@ class DefaultFlagKeyMapper : FlagKeyMapper {
         rawKey: String,
         platform: FlagPlatform,
     ): String {
-        val trimmed = rawKey.trim().lowercase()
+        val trimmed = rawKey.trim()
         if (trimmed.isEmpty()) return ""
         return when (platform) {
-            FlagPlatform.MOBILE -> trimmed.removePrefix("feature.").replace('.', '_')
-            FlagPlatform.BACKEND -> trimmed.removePrefix("feature.")
+            FlagPlatform.MOBILE ->
+                trimmed
+                    .uppercase()
+                    .removePrefix("FEATURE_")
+                    .removePrefix("FEATURE.")
+                    .replace('.', '_')
+            FlagPlatform.BACKEND -> trimmed.lowercase().removePrefix("feature.")
         }
     }
 
@@ -60,11 +65,11 @@ class DefaultFlagKeyMapper : FlagKeyMapper {
     }
 
     override fun canonicalKeyFor(
-        flag: BackendFeatureFlag,
+        flag: FeatureFlagKeys,
         platform: FlagPlatform,
     ): String =
         when (platform) {
-            FlagPlatform.MOBILE -> flag.wireKey
+            FlagPlatform.MOBILE -> flag.name
             FlagPlatform.BACKEND -> flag.propertyKey.lowercase()
         }
 

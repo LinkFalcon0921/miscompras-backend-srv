@@ -3,10 +3,10 @@ package com.miscompras.backend.flags
 import com.miscompras.backend.config.DefaultHierarchicalConfigSource
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.AppEnvironment
-import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.ConfigSource
 import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
+import com.miscompras.backend.contracts.config.FeatureFlagKeys
 import com.miscompras.backend.contracts.config.FeatureFlagRuntimeConfig
 import com.miscompras.backend.contracts.config.FlagProviderKind
 import com.miscompras.backend.contracts.config.JwtConfig
@@ -78,10 +78,10 @@ class EnvBootstrapFlagsSpec :
             dbPath: String = ":memory:",
             featureFlags: Map<String, Boolean> =
                 mapOf(
-                    BackendFeatureFlag.CACHE_ENABLED.wireKey to false,
-                    BackendFeatureFlag.SSE_REALTIME_ENABLED.wireKey to true,
-                    BackendFeatureFlag.RATE_LIMIT_ENABLED.wireKey to false,
-                    BackendFeatureFlag.E2EE_STRICT_AAD_REQUIRED.wireKey to true,
+                    FeatureFlagKeys.CACHE_ENABLED.propertyKey.lowercase() to false,
+                    FeatureFlagKeys.SSE_REALTIME_ENABLED.propertyKey.lowercase() to true,
+                    FeatureFlagKeys.RATE_LIMIT_ENABLED.propertyKey.lowercase() to false,
+                    FeatureFlagKeys.E2EE_STRICT_AAD_REQUIRED.propertyKey.lowercase() to true,
                 ),
             backendBootstrapSecret: String? = null,
             featureFlagRuntime: FeatureFlagRuntimeConfig = FeatureFlagRuntimeConfig(),
@@ -179,7 +179,7 @@ class EnvBootstrapFlagsSpec :
                         app.koin.get<ScopedFlagManager>(named(FlagQualifiers.BACKEND_SCOPED_FLAGS))
 
                     bootstrapManager.isEnabled("sse_realtime_enabled") shouldBe true
-                    backendManager.isEnabled(BackendFeatureFlag.RATE_LIMIT_ENABLED.propertyKey) shouldBe false
+                    backendManager.isEnabled(FeatureFlagKeys.RATE_LIMIT_ENABLED.propertyKey) shouldBe false
                     backendManager.getString("checkout.banner") shouldBe "Bienvenido"
                     backendManager.getLong("max.rooms") shouldBe 25L
                     backendManager.getJson("allowed.regions", JsonArray(emptyList())) shouldBe
@@ -193,14 +193,14 @@ class EnvBootstrapFlagsSpec :
                     mobileSnap.environment shouldBe FlagEnvironment.DEV
                     mobileSnap.revision.startsWith("env-") shouldBe true
 
-                    mobileSnap.flags["sse_realtime_enabled"].shouldBeInstanceOf<FlagEntry.Resolved>()
+                    mobileSnap.flags["SSE_REALTIME_ENABLED"].shouldBeInstanceOf<FlagEntry.Resolved>()
                     val brokenEntry =
-                        mobileSnap.flags["e2ee_strict_aad_required"].shouldBeInstanceOf<FlagEntry.Failed>()
+                        mobileSnap.flags["E2EE_STRICT_AAD_REQUIRED"].shouldBeInstanceOf<FlagEntry.Failed>()
                     brokenEntry.error.code shouldBe FlagErrorCodes.FLAG_TYPE_MISMATCH
                     brokenEntry.error.details["expected_type"] shouldBe "boolean"
                     brokenEntry.error.details["actual_type"] shouldBe "string"
 
-                    mobileSnap.flags shouldContainKey "sse_realtime_enabled"
+                    mobileSnap.flags shouldContainKey "SSE_REALTIME_ENABLED"
                     mobileSnap.flags shouldNotContainKey "rate_limiting_enabled"
                     mobileSnap.flags shouldNotContainKey "cache_enabled"
                     mobileSnap.flags shouldNotContainKey "checkout_banner"
@@ -245,7 +245,7 @@ class EnvBootstrapFlagsSpec :
                         DefaultEnvBootstrapFlagProviderLink(baseConfig(), source, mapper, parser, safetyPolicy, revisionHasher, keyMapper)
                     val linkModified =
                         DefaultEnvBootstrapFlagProviderLink(
-                            baseConfig(featureFlags = mapOf(BackendFeatureFlag.SSE_REALTIME_ENABLED.wireKey to false)),
+                            baseConfig(featureFlags = mapOf(FeatureFlagKeys.SSE_REALTIME_ENABLED.propertyKey.lowercase() to false)),
                             source,
                             mapper,
                             parser,
@@ -385,18 +385,18 @@ class EnvBootstrapFlagsSpec :
 
                         val mobileDto = json.decodeFromString<BootstrapConfigDto>(mobileBody)
                         @Suppress("DEPRECATION")
-                        mobileDto.featureFlags.flagsMap shouldContainKey BackendFeatureFlag.SSE_REALTIME_ENABLED.wireKey
+                        mobileDto.featureFlags.flagsMap shouldContainKey FeatureFlagKeys.SSE_REALTIME_ENABLED.name.lowercase()
 
                         val mobileSnapshot = mobileDto.flagSnapshot.shouldNotBeNull()
                         mobileSnapshot.platform shouldBe FlagPlatform.MOBILE
                         mobileSnapshot.environment shouldBe FlagEnvironment.STAGING
                         mobileSnapshot.source shouldBe DefaultEnvBootstrapFlagProviderLink.SOURCE_NAME
-                        mobileSnapshot.flags["sse_realtime_enabled"].shouldBeInstanceOf<FlagEntry.Resolved>()
+                        mobileSnapshot.flags["SSE_REALTIME_ENABLED"].shouldBeInstanceOf<FlagEntry.Resolved>()
                         val failedFlag =
-                            mobileSnapshot.flags["e2ee_strict_aad_required"].shouldBeInstanceOf<FlagEntry.Failed>()
+                            mobileSnapshot.flags["E2EE_STRICT_AAD_REQUIRED"].shouldBeInstanceOf<FlagEntry.Failed>()
                         failedFlag.error.code shouldBe FlagErrorCodes.FLAG_TYPE_MISMATCH
                         failedFlag.error.details["expected_type"] shouldBe FlagValueType.BOOLEAN.wireName
-                        mobileSnapshot.flags shouldNotContainKey BackendFeatureFlag.RATE_LIMIT_ENABLED.wireKey
+                        mobileSnapshot.flags shouldNotContainKey FeatureFlagKeys.RATE_LIMIT_ENABLED.propertyKey.lowercase()
 
                         // BACKEND without secret -> 401
                         val unauthRes = client.get("${ApiRoutes.BOOTSTRAP_CONFIG}?platform=BACKEND")
@@ -422,7 +422,7 @@ class EnvBootstrapFlagsSpec :
                         val backendDto = json.decodeFromString<BootstrapConfigDto>(rotatedRes.bodyAsText())
                         val backendSnapshot = backendDto.flagSnapshot.shouldNotBeNull()
                         backendSnapshot.platform shouldBe FlagPlatform.BACKEND
-                        backendSnapshot.flags shouldContainKey BackendFeatureFlag.RATE_LIMIT_ENABLED.propertyKey.lowercase()
+                        backendSnapshot.flags shouldContainKey FeatureFlagKeys.RATE_LIMIT_ENABLED.propertyKey.lowercase()
 
                         // Invalid platform -> 403
                         val invalidRes = client.get("${ApiRoutes.BOOTSTRAP_CONFIG}?platform=UNKNOWN")

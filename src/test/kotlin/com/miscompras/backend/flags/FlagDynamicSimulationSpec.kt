@@ -4,9 +4,9 @@ import com.miscompras.backend.contracts.cache.CacheStore
 import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.AppEnvironment
-import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
+import com.miscompras.backend.contracts.config.FeatureFlagKeys
 import com.miscompras.backend.contracts.config.FeatureFlagRuntimeConfig
 import com.miscompras.backend.contracts.config.FlagProviderKind
 import com.miscompras.backend.contracts.config.JwtConfig
@@ -53,9 +53,9 @@ class FlagDynamicSimulationSpec :
                 rateLimit = RateLimitConfig(defaultRequestsPerMinute = 200, publicBootstrapRequestsPerMinute = 200),
                 featureFlags =
                     mapOf(
-                        BackendFeatureFlag.SSE_REALTIME_ENABLED.wireKey to false, // Env fallback B
-                        BackendFeatureFlag.E2EE_STRICT_AAD_REQUIRED.wireKey to false,
-                        BackendFeatureFlag.RATE_LIMIT_ENABLED.wireKey to false,
+                        FeatureFlagKeys.SSE_REALTIME_ENABLED.propertyKey.lowercase() to false, // Env fallback B
+                        FeatureFlagKeys.E2EE_STRICT_AAD_REQUIRED.propertyKey.lowercase() to false,
+                        FeatureFlagKeys.RATE_LIMIT_ENABLED.propertyKey.lowercase() to false,
                     ),
                 featureFlagRuntime =
                     FeatureFlagRuntimeConfig(
@@ -109,7 +109,7 @@ class FlagDynamicSimulationSpec :
                         bodyA1 shouldNotContain "unleash-secret-token-never-leak"
                         val snapA1 = json.decodeFromString<BootstrapConfigDto>(bodyA1).flagSnapshot.shouldNotBeNull()
                         snapA1.source shouldBe "unleash"
-                        snapA1.flags["sse_realtime_enabled"] shouldBe FlagEntry.Resolved(FlagValue.BooleanValue(true))
+                        snapA1.flags["SSE_REALTIME_ENABLED"] shouldBe FlagEntry.Resolved(FlagValue.BooleanValue(true))
 
                         // Deterministic revision when nothing changes
                         val snapA2 =
@@ -127,7 +127,7 @@ class FlagDynamicSimulationSpec :
                                 .flagSnapshot
                                 .shouldNotBeNull()
                         snapFallback.source shouldBe DefaultEnvBootstrapFlagProviderLink.SOURCE_NAME
-                        snapFallback.flags["sse_realtime_enabled"] shouldBe FlagEntry.Resolved(FlagValue.BooleanValue(false))
+                        snapFallback.flags["SSE_REALTIME_ENABLED"] shouldBe FlagEntry.Resolved(FlagValue.BooleanValue(false))
                         snapFallback.revision shouldNotBe snapA1.revision
 
                         // Step 4: Unleash recovers with Value C (e2ee_strict_aad_required = true) -> updates revision
@@ -142,7 +142,7 @@ class FlagDynamicSimulationSpec :
                                 .flagSnapshot
                                 .shouldNotBeNull()
                         snapC.source shouldBe "unleash"
-                        snapC.flags["e2ee_strict_aad_required"] shouldBe FlagEntry.Resolved(FlagValue.BooleanValue(true))
+                        snapC.flags["E2EE_STRICT_AAD_REQUIRED"] shouldBe FlagEntry.Resolved(FlagValue.BooleanValue(true))
                         snapC.revision shouldNotBe snapA1.revision
                         snapC.revision shouldNotBe snapFallback.revision
                     }
@@ -234,9 +234,9 @@ class FlagDynamicSimulationSpec :
                                 .decodeFromString<BootstrapConfigDto>(res.bodyAsText())
                                 .flagSnapshot
                                 .shouldNotBeNull()
-                        snap.flags["sse_realtime_enabled"] shouldBe FlagEntry.Resolved(FlagValue.BooleanValue(true))
+                        snap.flags["SSE_REALTIME_ENABLED"] shouldBe FlagEntry.Resolved(FlagValue.BooleanValue(true))
                         val failed =
-                            snap.flags["e2ee_strict_aad_required"].shouldBeInstanceOf<FlagEntry.Failed>()
+                            snap.flags["E2EE_STRICT_AAD_REQUIRED"].shouldBeInstanceOf<FlagEntry.Failed>()
                         failed.error.code shouldBe FlagErrorCodes.FLAG_TYPE_MISMATCH
                         failed.error.details["expected_type"] shouldBe "boolean"
                         failed.error.details.toString() shouldNotContain "unleash-secret-token-never-leak"

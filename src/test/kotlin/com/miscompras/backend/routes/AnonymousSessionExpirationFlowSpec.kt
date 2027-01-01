@@ -9,9 +9,9 @@ import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.config.AnonymousAuthConfig
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.AppEnvironment
-import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
+import com.miscompras.backend.contracts.config.FeatureFlagKeys
 import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.config.RateLimitConfig
 import com.miscompras.backend.contracts.config.RedisConfig
@@ -75,9 +75,9 @@ class AnonymousSessionExpirationFlowSpec :
                 anonymousAuth = AnonymousAuthConfig(ttlHours = 1L, deviceHashPepper = "test-pepper"),
                 featureFlags =
                     mapOf(
-                        BackendFeatureFlag.RATE_LIMIT_ENABLED.wireKey to true,
-                        BackendFeatureFlag.AUTH_ANONYMOUS_ENABLED.wireKey to true,
-                        BackendFeatureFlag.SSE_REALTIME_ENABLED.wireKey to true,
+                        FeatureFlagKeys.RATE_LIMIT_ENABLED.propertyKey.lowercase() to true,
+                        FeatureFlagKeys.AUTH_ANONYMOUS_ENABLED.propertyKey.lowercase() to true,
+                        FeatureFlagKeys.SSE_REALTIME_ENABLED.propertyKey.lowercase() to true,
                     ),
             )
 

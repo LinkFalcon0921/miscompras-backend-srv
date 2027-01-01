@@ -38,7 +38,7 @@ class DefaultUnleashFlagProviderLink(
         if (normalizedKey.isEmpty() || flagSafetyPolicy.isProhibitedKey(normalizedKey)) {
             return null
         }
-        if (context.platform == FlagPlatform.MOBILE && normalizedKey !in publicAllowlist) {
+        if (context.platform == FlagPlatform.MOBILE && normalizedKey.lowercase() !in publicAllowlist) {
             return null
         }
         val environmentKey = environmentKeyMapper.toEnvironmentKey(context.environment)
@@ -56,7 +56,7 @@ class DefaultUnleashFlagProviderLink(
             if (normalizedKey.isEmpty() || flagSafetyPolicy.isProhibitedKey(normalizedKey)) {
                 continue
             }
-            if (context.platform == FlagPlatform.MOBILE && normalizedKey !in publicAllowlist) {
+            if (context.platform == FlagPlatform.MOBILE && normalizedKey.lowercase() !in publicAllowlist) {
                 continue
             }
             val entry = unleashClient.evaluateToggle(normalizedKey, context, environmentKey) ?: continue

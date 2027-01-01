@@ -1,7 +1,7 @@
 package com.miscompras.backend.application.services
 
 import com.miscompras.backend.contracts.common.ValidationResult
-import com.miscompras.backend.contracts.config.BackendFeatureFlag
+import com.miscompras.backend.contracts.config.FeatureFlagKeys
 import com.miscompras.backend.contracts.validation.ZeroKnowledgeGuard
 import com.miscompras.core.contracts.ApiErrorCode
 import com.miscompras.core.contracts.domain.EnvelopeValidator
@@ -25,8 +25,8 @@ class DefaultZeroKnowledgeGuard(
 
         val strictAad =
             backendFlags.isEnabled(
-                key = BackendFeatureFlag.E2EE_STRICT_AAD_REQUIRED.propertyKey,
-                defaultValue = BackendFeatureFlag.E2EE_STRICT_AAD_REQUIRED.defaultEnabled,
+                key = FeatureFlagKeys.E2EE_STRICT_AAD_REQUIRED.propertyKey,
+                defaultValue = FeatureFlagKeys.E2EE_STRICT_AAD_REQUIRED.defaultEnabled,
             )
         if (strictAad && envelope.aad.isNullOrBlank()) {
             return PolicyDecision.Denied(
@@ -40,8 +40,8 @@ class DefaultZeroKnowledgeGuard(
     override fun validateMediaUpload(byteLength: Long): PolicyDecision {
         val mediaBackupEnabled =
             backendFlags.isEnabled(
-                key = BackendFeatureFlag.CLOUD_MEDIA_BACKUP_ENABLED.propertyKey,
-                defaultValue = BackendFeatureFlag.CLOUD_MEDIA_BACKUP_ENABLED.defaultEnabled,
+                key = FeatureFlagKeys.CLOUD_MEDIA_BACKUP_ENABLED.propertyKey,
+                defaultValue = FeatureFlagKeys.CLOUD_MEDIA_BACKUP_ENABLED.defaultEnabled,
             )
         if (!mediaBackupEnabled) {
             return PolicyDecision.Denied(

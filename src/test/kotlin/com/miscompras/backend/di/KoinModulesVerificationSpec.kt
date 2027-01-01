@@ -5,9 +5,9 @@ import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.common.IdGenerator
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.AppEnvironment
-import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
+import com.miscompras.backend.contracts.config.FeatureFlagKeys
 import com.miscompras.backend.contracts.config.FlagKeyMapper
 import com.miscompras.backend.contracts.config.FlagResilienceCache
 import com.miscompras.backend.contracts.config.JwtConfig
@@ -96,8 +96,8 @@ class KoinModulesVerificationSpec :
             rateLimit = RateLimitConfig(120),
             featureFlags =
                 mapOf(
-                    BackendFeatureFlag.CACHE_ENABLED.wireKey to cacheEnabled,
-                    BackendFeatureFlag.SSE_REALTIME_ENABLED.wireKey to sseEnabled,
+                    FeatureFlagKeys.CACHE_ENABLED.propertyKey.lowercase() to cacheEnabled,
+                    FeatureFlagKeys.SSE_REALTIME_ENABLED.propertyKey.lowercase() to sseEnabled,
                 ),
         )
 

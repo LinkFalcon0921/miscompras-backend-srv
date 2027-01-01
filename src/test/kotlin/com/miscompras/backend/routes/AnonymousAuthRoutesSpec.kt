@@ -9,10 +9,10 @@ import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.config.AnonymousAuthConfig
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.AppEnvironment
-import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.ConfigValidationException
 import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
+import com.miscompras.backend.contracts.config.FeatureFlagKeys
 import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.config.RateLimitConfig
 import com.miscompras.backend.contracts.config.RedisConfig
@@ -77,8 +77,8 @@ class AnonymousAuthRoutesSpec :
                     ),
                 featureFlags =
                     mapOf(
-                        BackendFeatureFlag.RATE_LIMIT_ENABLED.wireKey to true,
-                        BackendFeatureFlag.AUTH_ANONYMOUS_ENABLED.wireKey to anonymousEnabled,
+                        FeatureFlagKeys.RATE_LIMIT_ENABLED.propertyKey.lowercase() to true,
+                        FeatureFlagKeys.AUTH_ANONYMOUS_ENABLED.propertyKey.lowercase() to anonymousEnabled,
                     ),
             )
 

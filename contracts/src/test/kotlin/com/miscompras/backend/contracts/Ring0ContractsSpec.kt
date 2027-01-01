@@ -5,9 +5,9 @@ import com.miscompras.backend.contracts.common.InfrastructureError
 import com.miscompras.backend.contracts.common.ValidationResult
 import com.miscompras.backend.contracts.common.VersionInfo
 import com.miscompras.backend.contracts.config.AppEnvironment
-import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.DatabaseEngine
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
+import com.miscompras.backend.contracts.config.FeatureFlagKeys
 import com.miscompras.backend.contracts.config.FeatureFlagRuntimeConfig
 import com.miscompras.backend.contracts.config.FlagProviderKind
 import com.miscompras.backend.contracts.config.PaginationLimitsConfig
@@ -19,6 +19,7 @@ import com.miscompras.backend.contracts.domain.RoomSnapshotResult
 import com.miscompras.core.contracts.ApiErrorCode
 import com.miscompras.core.models.DefaultEncryptionAlgorithms
 import com.miscompras.core.models.EncryptedEnvelope
+import com.miscompras.core.models.FlagPlatform
 import com.miscompras.core.models.RoomLifecycleMode
 import com.miscompras.core.models.RoomState
 import com.miscompras.core.models.ValidationViolation
@@ -233,10 +234,12 @@ class Ring0ContractsSpec :
                 }
                 validUnleash.toString().contains("unleash,growthbook,env").shouldBeTrue()
                 validUnleash.toString().contains("super-secret-token").shouldBeFalse()
-                BackendFeatureFlag.entries
+                FeatureFlagKeys.entries
                     .all {
-                        it.wireKey.isNotBlank() && it.propertyKey.isNotBlank() && it.envKey.startsWith("SERVER_FEATURE_")
+                        it.propertyKey.isNotBlank() && it.envKey.startsWith("SERVER_FEATURE_") && it.platforms.isNotEmpty()
                     }.shouldBeTrue()
+                FeatureFlagKeys.backendFlags().size shouldBe FeatureFlagKeys.entries.size
+                FeatureFlagKeys.clientFlags().all { FlagPlatform.MOBILE in it.platforms }.shouldBeTrue()
             }
         }
 

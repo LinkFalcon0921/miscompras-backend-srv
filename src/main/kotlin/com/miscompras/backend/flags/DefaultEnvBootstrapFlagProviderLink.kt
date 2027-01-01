@@ -1,8 +1,8 @@
 package com.miscompras.backend.flags
 
 import com.miscompras.backend.contracts.config.AppConfig
-import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.ConfigSource
+import com.miscompras.backend.contracts.config.FeatureFlagKeys
 import com.miscompras.backend.contracts.config.FlagKeyMapper
 import com.miscompras.core.contracts.flags.FlagEnvironmentKeyMapper
 import com.miscompras.core.contracts.flags.FlagProviderLink
@@ -50,34 +50,48 @@ class DefaultEnvBootstrapFlagProviderLink(
         val loadedMobile = linkedMapOf<String, FlagEntry>()
 
         // 1. Canonical BackendFeatureFlag entries
-        BackendFeatureFlag.entries.forEach { flag ->
+        FeatureFlagKeys.backendFlags().forEach { flag ->
             val backendKey = flagKeyMapper.canonicalKeyFor(flag, FlagPlatform.BACKEND)
             val backendRaw = configSource.get(flag.propertyKey, flag.envKey)
             val backendEntry =
                 if (backendRaw != null) {
                     flagValueParser.parse(backendRaw, FlagValueType.BOOLEAN, sourceName)
                 } else {
-                    val enabled = appConfig.featureFlags[backendKey] ?: appConfig.featureFlags[flag.wireKey] ?: flag.defaultEnabled
+                    val enabled =
+                        appConfig.featureFlags[backendKey]
+                            ?: appConfig.featureFlags[flag.name]
+                            ?: appConfig.featureFlags[flag.name.lowercase()]
+                            ?: flag.defaultEnabled
                     FlagEntry.Resolved(FlagValue.BooleanValue(enabled))
                 }
             loadedBackend[backendKey] = backendEntry
+        }
 
-            if (flag.wireKey in publicAllowlist) {
-                val mobileKey = flagKeyMapper.canonicalKeyFor(flag, FlagPlatform.MOBILE)
+        FeatureFlagKeys.clientFlags().forEach { flag ->
+            val mobileKey = flagKeyMapper.canonicalKeyFor(flag, FlagPlatform.MOBILE)
+            if (mobileKey.lowercase() in publicAllowlist) {
                 val mobileEnvKey = flagKeyMapper.toEnvKey(mobileKey, FlagPlatform.MOBILE)
                 val mobileRaw = configSource.get(mobileKey, mobileEnvKey)
+                val backendKey = flagKeyMapper.canonicalKeyFor(flag, FlagPlatform.BACKEND)
                 val mobileEntry =
                     if (mobileRaw != null) {
                         flagValueParser.parse(mobileRaw, FlagValueType.BOOLEAN, sourceName)
                     } else {
-                        backendEntry
+                        loadedBackend[backendKey]
+                            ?: FlagEntry.Resolved(
+                                FlagValue.BooleanValue(
+                                    appConfig.featureFlags[mobileKey]
+                                        ?: appConfig.featureFlags[flag.name.lowercase()]
+                                        ?: flag.defaultEnabled,
+                                ),
+                            )
                     }
                 loadedMobile[mobileKey] = mobileEntry
             }
         }
 
-        val canonicalMobileKeys = BackendFeatureFlag.entries.map { flagKeyMapper.canonicalKeyFor(it, FlagPlatform.MOBILE) }.toSet()
-        val canonicalBackendKeys = BackendFeatureFlag.entries.map { flagKeyMapper.canonicalKeyFor(it, FlagPlatform.BACKEND) }.toSet()
+        val canonicalMobileKeys = FeatureFlagKeys.clientFlags().map { flagKeyMapper.canonicalKeyFor(it, FlagPlatform.MOBILE) }.toSet()
+        val canonicalBackendKeys = FeatureFlagKeys.backendFlags().map { flagKeyMapper.canonicalKeyFor(it, FlagPlatform.BACKEND) }.toSet()
 
         // 2. Dynamic MOBILE overrides from .env (FEATURE_*)
         configSource
@@ -91,8 +105,12 @@ class DefaultEnvBootstrapFlagProviderLink(
                 ) {
                     return@forEach
                 }
-                val entry = parseWithExpectedType(normalizedKey, rawValue)
-                loadedMobile[normalizedKey] = entry
+                val entry = parseWithExpectedType(normalizedKey.lowercase(), rawValue)
+                if (normalizedKey.lowercase() in publicAllowlist) {
+                    loadedMobile[normalizedKey] = entry
+                } else {
+                    loadedMobile[normalizedKey] = entry
+                }
             }
 
         // 3. Dynamic BACKEND overrides from .env (SERVER_FEATURE_*)

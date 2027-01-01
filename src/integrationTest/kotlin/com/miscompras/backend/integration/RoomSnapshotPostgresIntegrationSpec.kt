@@ -2,9 +2,9 @@ package com.miscompras.backend.integration
 
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.AppEnvironment
-import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
+import com.miscompras.backend.contracts.config.FeatureFlagKeys
 import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.config.RateLimitConfig
 import com.miscompras.backend.contracts.config.RedisConfig
@@ -97,8 +97,8 @@ class RoomSnapshotPostgresIntegrationSpec :
                         rateLimit = RateLimitConfig(defaultRequestsPerMinute = 200),
                         featureFlags =
                             mapOf(
-                                BackendFeatureFlag.RATE_LIMIT_ENABLED.wireKey to false,
-                                BackendFeatureFlag.CACHE_ENABLED.wireKey to false,
+                                FeatureFlagKeys.RATE_LIMIT_ENABLED.propertyKey.lowercase() to false,
+                                FeatureFlagKeys.CACHE_ENABLED.propertyKey.lowercase() to false,
                             ),
                     )
 

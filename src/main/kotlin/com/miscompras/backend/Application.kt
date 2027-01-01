@@ -8,7 +8,7 @@ import com.miscompras.backend.contracts.auth.RauthyOidcAuthService
 import com.miscompras.backend.contracts.cache.CacheStore
 import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.config.AppConfig
-import com.miscompras.backend.contracts.config.BackendFeatureFlag
+import com.miscompras.backend.contracts.config.FeatureFlagKeys
 import com.miscompras.backend.contracts.config.FlagResilienceCache
 import com.miscompras.backend.contracts.domain.CardService
 import com.miscompras.backend.contracts.domain.IdempotencyCoordinator
@@ -230,9 +230,9 @@ fun Application.module(
         rateLimitStore = distributedRateLimitStore,
         isEnabled = {
             featureFlagEvaluator.evaluateBoolean(
-                key = BackendFeatureFlag.RATE_LIMIT_ENABLED.propertyKey,
+                key = FeatureFlagKeys.RATE_LIMIT_ENABLED.propertyKey,
                 context = backendFlagContext,
-                defaultValue = BackendFeatureFlag.RATE_LIMIT_ENABLED.defaultEnabled,
+                defaultValue = FeatureFlagKeys.RATE_LIMIT_ENABLED.defaultEnabled,
             )
         },
     )
@@ -292,9 +292,9 @@ fun Application.module(
             roomRealtimeService = roomRealtimeService,
             isRealtimeEnabled = {
                 featureFlagEvaluator.evaluateBoolean(
-                    key = BackendFeatureFlag.SSE_REALTIME_ENABLED.propertyKey,
+                    key = FeatureFlagKeys.SSE_REALTIME_ENABLED.propertyKey,
                     context = backendFlagContext,
-                    defaultValue = BackendFeatureFlag.SSE_REALTIME_ENABLED.defaultEnabled,
+                    defaultValue = FeatureFlagKeys.SSE_REALTIME_ENABLED.defaultEnabled,
                 )
             },
         )

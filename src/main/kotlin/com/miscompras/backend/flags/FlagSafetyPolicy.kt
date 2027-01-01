@@ -1,6 +1,6 @@
 package com.miscompras.backend.flags
 
-import com.miscompras.backend.contracts.config.BackendFeatureFlag
+import com.miscompras.backend.contracts.config.FeatureFlagKeys
 import com.miscompras.core.models.FlagEvaluationContext
 
 /**
@@ -67,14 +67,14 @@ class DefaultFlagSafetyPolicy : FlagSafetyPolicy {
 
     companion object {
         val PUBLIC_BOOTSTRAP_ALLOWLIST: Set<String> =
-            BackendFeatureFlag.entries
-                .filter { it.exposeInBootstrap }
-                .map { it.wireKey }
+            FeatureFlagKeys
+                .clientFlags()
+                .map { it.name.lowercase() }
                 .toSet()
 
         private val CANONICAL_WIRE_KEYS: Set<String> =
-            BackendFeatureFlag.entries
-                .flatMap { listOf(it.wireKey, it.propertyKey.lowercase()) }
+            FeatureFlagKeys.entries
+                .flatMap { listOf(it.name.lowercase(), it.propertyKey.lowercase()) }
                 .toSet()
 
         private val KEY_SEPARATOR_REGEX: Regex = Regex("[^a-z0-9]+")

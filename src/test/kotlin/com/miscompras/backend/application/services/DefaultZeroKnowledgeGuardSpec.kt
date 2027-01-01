@@ -1,7 +1,7 @@
 package com.miscompras.backend.application.services
 
 import com.miscompras.backend.contracts.common.ValidationResult
-import com.miscompras.backend.contracts.config.BackendFeatureFlag
+import com.miscompras.backend.contracts.config.FeatureFlagKeys
 import com.miscompras.core.contracts.ApiErrorCode
 import com.miscompras.core.contracts.domain.EnvelopeValidator
 import com.miscompras.core.contracts.domain.PolicyDecision
@@ -105,8 +105,8 @@ class DefaultZeroKnowledgeGuardSpec :
                         permissiveCoreValidator,
                         fakeScopedFlags(
                             mapOf(
-                                BackendFeatureFlag.E2EE_STRICT_AAD_REQUIRED.propertyKey to true,
-                                BackendFeatureFlag.CLOUD_MEDIA_BACKUP_ENABLED.propertyKey to true,
+                                FeatureFlagKeys.E2EE_STRICT_AAD_REQUIRED.propertyKey to true,
+                                FeatureFlagKeys.CLOUD_MEDIA_BACKUP_ENABLED.propertyKey to true,
                             ),
                         ),
                     )

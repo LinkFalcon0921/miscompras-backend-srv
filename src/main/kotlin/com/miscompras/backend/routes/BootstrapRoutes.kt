@@ -1,7 +1,7 @@
 package com.miscompras.backend.routes
 
 import com.miscompras.backend.contracts.config.AppConfig
-import com.miscompras.backend.contracts.config.BackendFeatureFlag
+import com.miscompras.backend.contracts.config.FeatureFlagKeys
 import com.miscompras.backend.flags.security.BackendBootstrapSecretVerifier
 import com.miscompras.backend.flags.toFlagEnvironment
 import com.miscompras.backend.plugins.RateLimitNames
@@ -92,21 +92,24 @@ fun Route.bootstrapRoutes(
 
 @Suppress("DEPRECATION")
 private fun projectLegacyFeatureFlagsConfig(snapshot: FlagSnapshot): FeatureFlagsConfig {
-    fun resolveBoolean(flag: BackendFeatureFlag): Boolean {
-        val entry = snapshot.flags[flag.wireKey] ?: snapshot.flags[flag.propertyKey.lowercase()]
+    fun resolveBoolean(flag: FeatureFlagKeys): Boolean {
+        val entry =
+            snapshot.flags[flag.name]
+                ?: snapshot.flags[flag.name.lowercase()]
+                ?: snapshot.flags[flag.propertyKey.lowercase()]
         val resolved = (entry as? FlagEntry.Resolved)?.data as? FlagValue.BooleanValue
         return resolved?.value ?: flag.defaultEnabled
     }
 
     val publicFlags =
-        BackendFeatureFlag.entries
-            .filter { it.exposeInBootstrap }
-            .associate { flag -> flag.wireKey to resolveBoolean(flag) }
+        FeatureFlagKeys
+            .clientFlags()
+            .associate { flag -> flag.name.lowercase() to resolveBoolean(flag) }
 
     return FeatureFlagsConfig(
         flagsMap = publicFlags,
         allowedInviteDurations = InviteDurationPreset.DEFAULT_PRESETS,
-        keyRotationOnEphemeralExpiry = resolveBoolean(BackendFeatureFlag.KEY_ROTATION_ON_EPHEMERAL_EXPIRY),
+        keyRotationOnEphemeralExpiry = resolveBoolean(FeatureFlagKeys.KEY_ROTATION_ON_EPHEMERAL_EXPIRY),
     )
 }
 

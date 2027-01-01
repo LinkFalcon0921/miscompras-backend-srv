@@ -1,6 +1,6 @@
 package com.miscompras.backend.config
 
-import com.miscompras.backend.contracts.config.BackendFeatureFlag
+import com.miscompras.backend.contracts.config.FeatureFlagKeys
 import com.miscompras.backend.contracts.config.FeatureFlagRuntimeConfig
 import com.miscompras.backend.contracts.config.FlagProviderKind
 import com.miscompras.backend.contracts.config.PaginationLimitsConfig
@@ -105,7 +105,7 @@ internal object RuntimePolicySectionLoader {
             )
 
         val resolvedFlags = linkedMapOf<String, Boolean>()
-        BackendFeatureFlag.entries.forEach { flag ->
+        FeatureFlagKeys.entries.forEach { flag ->
             resolvedFlags[flag.propertyKey.lowercase()] =
                 ctx.parseStrictBoolean(flag.propertyKey, flag.envKey, default = flag.defaultEnabled)
         }

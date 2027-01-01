@@ -2,10 +2,10 @@ package com.miscompras.backend.config
 
 import com.miscompras.backend.application.services.DefaultZeroKnowledgeGuard
 import com.miscompras.backend.contracts.config.AppEnvironment
-import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.ConfigValidationException
 import com.miscompras.backend.contracts.config.DatabaseEngine
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
+import com.miscompras.backend.contracts.config.FeatureFlagKeys
 import com.miscompras.backend.di.configModule
 import com.miscompras.backend.di.sharedCoreModule
 import com.miscompras.backend.flags.FlagQualifiers
@@ -58,7 +58,7 @@ class HierarchicalConfigAndFlagsSpec :
                         "media.maxBlobBytes" to "5242880",
                         "pagination.defaultPageSize" to "25",
                         "pagination.maxPageSize" to "100",
-                        "e2ee.strictAadRequired" to "true",
+                        "e2ee.strictaad.required" to "true",
                         "media.cloudBackupEnabled" to "true",
                         "server.feature.beta.sync" to "true",
                     )
@@ -86,8 +86,8 @@ class HierarchicalConfigAndFlagsSpec :
                 config.pagination.defaultPageSize shouldBe 25
                 config.pagination.maxPageSize shouldBe 100
 
-                config.featureFlags[BackendFeatureFlag.E2EE_STRICT_AAD_REQUIRED.propertyKey.lowercase()] shouldBe true
-                config.featureFlags[BackendFeatureFlag.CLOUD_MEDIA_BACKUP_ENABLED.propertyKey.lowercase()] shouldBe true
+                config.featureFlags[FeatureFlagKeys.E2EE_STRICT_AAD_REQUIRED.propertyKey.lowercase()] shouldBe true
+                config.featureFlags[FeatureFlagKeys.CLOUD_MEDIA_BACKUP_ENABLED.propertyKey.lowercase()] shouldBe true
                 config.featureFlags["beta.sync"] shouldBe true
             }
 
@@ -97,7 +97,7 @@ class HierarchicalConfigAndFlagsSpec :
                         "e2ee.maxPayloadBytes" to "2048",
                         "e2ee.allowedAlgorithms" to DefaultEncryptionAlgorithms.XCHACHA20_POLY1305,
                         "media.maxBlobBytes" to "1048576",
-                        "e2ee.strictAadRequired" to "true",
+                        "e2ee.strictaad.required" to "true",
                         "media.cloudBackupEnabled" to "true",
                     )
                 val env = baseEnv()
