@@ -1,7 +1,7 @@
 package com.miscompras.backend.contracts.validation
 
 import com.miscompras.backend.contracts.common.ValidationResult
-import com.miscompras.backend.contracts.config.BackendFeatureFlag
+import com.miscompras.backend.contracts.config.FeatureFlagKeys
 import com.miscompras.core.contracts.domain.EnvelopeValidator
 import com.miscompras.core.contracts.domain.PolicyDecision
 import com.miscompras.core.models.EncryptedEnvelope
@@ -18,7 +18,7 @@ fun interface ContractValidator<in T> {
  *
  * Delegates structural envelope and media blob validation to `com.miscompras.core`'s
  * [EnvelopeValidator] and enforces backend-specific feature flags such as
- * [BackendFeatureFlag.E2EE_STRICT_AAD_REQUIRED] and [BackendFeatureFlag.CLOUD_MEDIA_BACKUP_ENABLED].
+ * [FeatureFlagKeys.E2EE_STRICT_AAD_REQUIRED] and [FeatureFlagKeys.CLOUD_MEDIA_BACKUP_ENABLED].
  */
 interface ZeroKnowledgeGuard {
     /** Validates [envelope] metadata and optional strict-AAD policy without decrypting ciphertext. */

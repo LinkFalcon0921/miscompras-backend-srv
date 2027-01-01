@@ -5,6 +5,7 @@ Colección y entorno de Postman para probar de extremo a extremo la API REST y l
 ## Archivos incluidos
 
 - [miscompras-backend-0.6.1.postman_collection.json](./miscompras-backend-0.6.1.postman_collection.json) — Colección completa de endpoints (`00 - Health` a `07 - SSE Stream`), con script `prerequest` para firma automática de JWTs `HS256` en modo local (`JWT_MODE=hmac`).
+- [miscompras-backend-0.6.1-full-flow.postman_collection.json](./miscompras-backend-0.6.1-full-flow.postman_collection.json) — Colección ordenada secuencialmente para ejecutar el **flujo completo E2E** en **Postman Collection Runner** (28 requests, sin bloqueos por streams SSE abiertos ni conflictos de dependencias entre carpetas).
 - [miscompras-local.postman_environment.json](./miscompras-local.postman_environment.json) — Entorno local sanitizado (sin secretos precargados).
 
 ---

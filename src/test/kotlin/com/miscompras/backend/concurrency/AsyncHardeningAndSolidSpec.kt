@@ -23,7 +23,7 @@ import com.miscompras.backend.contracts.realtime.RoomBroadcastMessage
 import com.miscompras.backend.contracts.realtime.RoomEventBroadcaster
 import com.miscompras.backend.flags.DefaultFlagSafetyPolicy
 import com.miscompras.backend.flags.MutableSimulationClock
-import com.miscompras.backend.flags.cache.DefaultCachedFlagProviderLink
+import com.miscompras.backend.flags.cache.DefaultFlagResilienceCache
 import com.miscompras.backend.flags.unleash.DefaultUnleashSdkClient
 import com.miscompras.backend.infrastructure.db.DefaultFlywayMigrationRunner
 import com.miscompras.backend.infrastructure.db.DefaultTursoDatabaseProvider
@@ -37,7 +37,6 @@ import com.miscompras.core.models.DefaultEncryptionAlgorithms
 import com.miscompras.core.models.EncryptedEnvelope
 import com.miscompras.core.models.FlagEntry
 import com.miscompras.core.models.FlagEnvironment
-import com.miscompras.core.models.FlagEvaluationContext
 import com.miscompras.core.models.FlagPlatform
 import com.miscompras.core.models.FlagSnapshot
 import com.miscompras.core.models.FlagValue
@@ -52,7 +51,6 @@ import io.kotest.matchers.string.shouldContain
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.toList
@@ -132,11 +130,6 @@ class AsyncHardeningAndSolidSpec :
                     }
 
                 val clock = MutableSimulationClock(1_750_000_000_000L)
-                val keyBuilder = DefaultCacheKeyBuilder(keyPrefix = "mc", environment = AppEnvironment.STAGING)
-                val ctx = FlagEvaluationContext(platform = FlagPlatform.MOBILE, environment = FlagEnvironment.STAGING)
-                val expectedKey = keyBuilder.flagSnapshotKey("MOBILE", "STAGING")
-                expectedKey shouldBe "mc:staging:flags:snapshot:mobile:staging"
-
                 val snapV1 =
                     FlagSnapshot(
                         environment = FlagEnvironment.STAGING,
@@ -145,60 +138,32 @@ class AsyncHardeningAndSolidSpec :
                         flags = mapOf("sse_realtime_enabled" to FlagEntry.Resolved(FlagValue.BooleanValue(true))),
                         source = "unleash",
                     )
-                val snapV2 =
-                    snapV1.copy(
-                        revision = "unleash-rev2",
-                        flags = mapOf("sse_realtime_enabled" to FlagEntry.Resolved(FlagValue.BooleanValue(false))),
+
+                val resilienceCache =
+                    DefaultFlagResilienceCache(
+                        ttlMs = 30_000L,
+                        maxEntries = 64,
+                        preExpiryRevalidateMs = 120_000L,
                     )
+                resilienceCache.putSnapshot(FlagPlatform.MOBILE, "mobile:staging", snapV1, clock.nowEpochMillis())
 
-                val cacheLink =
-                    DefaultCachedFlagProviderLink(
-                        cacheStore = fakeCacheStore,
-                        cacheKeyBuilder = keyBuilder,
-                        clockProvider = clock,
-                        ttlSeconds = 30L,
-                        writeBehindDispatcher = Dispatchers.IO.limitedParallelism(1),
-                    )
+                // When remaining cooldown is > 2m (e.g. 5m), resilience cache serves snapshot
+                resilienceCache
+                    .getSnapshotIfValid(FlagPlatform.MOBILE, "mobile:staging", 300_000L, clock.nowEpochMillis())
+                    .shouldNotBeNull()
+                    .revision shouldBe "unleash-rev1"
 
-                // Store v1 twice -> L2 SET must execute only once because revision is unchanged
-                cacheLink.store(ctx, snapV1)
-                cacheLink.store(ctx, snapV1)
-                cacheLink.evaluateSnapshot(ctx).shouldNotBeNull().revision shouldBe "unleash-rev1"
-
-                // Store v2 -> revision changed -> schedules 2nd L2 SET
-                cacheLink.store(ctx, snapV2)
-                cacheLink.evaluateSnapshot(ctx).shouldNotBeNull().revision shouldBe "unleash-rev2"
-
-                // flushAndClose drains pending write-behind jobs cleanly
-                cacheLink.flushAndClose()
-                setCalls.get() shouldBe 2
-                backingMap[expectedKey].shouldNotBeNull()
-
-                // Cold restart: new instance warms up L1 from L2 asynchronously
-                val warmInstance =
-                    DefaultCachedFlagProviderLink(
-                        cacheStore = fakeCacheStore,
-                        cacheKeyBuilder = keyBuilder,
-                        clockProvider = clock,
-                        ttlSeconds = 30L,
-                        writeBehindDispatcher = Dispatchers.IO.limitedParallelism(1),
-                    )
-                warmInstance.evaluateSnapshot(ctx).shouldBeNull()
-                warmInstance.warmUp(listOf(ctx))
-                // Wait for warmUp job to hydrate L1
-                withTimeout(2_000L) {
-                    while (warmInstance.evaluateSnapshot(ctx) == null) {
-                        delay(10L)
-                    }
-                }
-                val hydrated = warmInstance.evaluateSnapshot(ctx).shouldNotBeNull()
-                hydrated.revision shouldBe "unleash-rev2"
-                hydrated.source shouldBe DefaultCachedFlagProviderLink.SOURCE_NAME
+                // Pre-expiry revalidation: when remaining cooldown <= 2m, cache is bypassed
+                resilienceCache
+                    .getSnapshotIfValid(FlagPlatform.MOBILE, "mobile:staging", 120_000L, clock.nowEpochMillis())
+                    .shouldBeNull()
 
                 // Deterministic TTL expiry via ClockProvider
                 clock.advanceSeconds(31L)
-                warmInstance.evaluateSnapshot(ctx).shouldBeNull()
-                warmInstance.close()
+                resilienceCache
+                    .getSnapshotIfValid(FlagPlatform.MOBILE, "mobile:staging", 0L, clock.nowEpochMillis())
+                    .shouldBeNull()
+                resilienceCache.close()
             }
         }
 

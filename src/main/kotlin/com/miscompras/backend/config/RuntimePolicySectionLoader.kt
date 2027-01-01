@@ -1,13 +1,14 @@
 package com.miscompras.backend.config
 
-import com.miscompras.backend.contracts.config.BackendFeatureFlag
+import com.miscompras.backend.contracts.config.FeatureFlagKeys
 import com.miscompras.backend.contracts.config.FeatureFlagRuntimeConfig
-import com.miscompras.backend.contracts.config.FlagProviderMode
+import com.miscompras.backend.contracts.config.FlagProviderKind
 import com.miscompras.backend.contracts.config.PaginationLimitsConfig
 import com.miscompras.backend.contracts.config.SseConfig
 import com.miscompras.backend.contracts.config.UnleashSdkConfig
 import com.miscompras.core.contracts.ApiLimits
 import com.miscompras.core.contracts.domain.EnvelopePolicyConfig
+import kotlin.time.Duration
 
 internal data class RuntimePolicySection(
     val envelopePolicy: EnvelopePolicyConfig,
@@ -104,15 +105,17 @@ internal object RuntimePolicySectionLoader {
             )
 
         val resolvedFlags = linkedMapOf<String, Boolean>()
-        BackendFeatureFlag.entries.forEach { flag ->
-            resolvedFlags[flag.wireKey] = ctx.parseStrictBoolean(flag.propertyKey, flag.envKey, default = flag.defaultEnabled)
+        FeatureFlagKeys.entries.forEach { flag ->
+            resolvedFlags[flag.propertyKey.lowercase()] =
+                ctx.parseStrictBoolean(flag.propertyKey, flag.envKey, default = flag.defaultEnabled)
         }
-        ctx.source.getAllWithPrefix("feature.custom.", "FEATURE_CUSTOM_").forEach { (rawKey, rawValue) ->
+        ctx.source.getAllWithPrefix("server.feature.", "SERVER_FEATURE_").forEach { (rawKey, rawValue) ->
             val trimmed = rawValue.trim().lowercase()
+            val normalizedKey = rawKey.trim().lowercase().replace('_', '.')
             when (trimmed) {
-                "true", "on" -> resolvedFlags[rawKey] = true
-                "false", "off" -> resolvedFlags[rawKey] = false
-                else -> ctx.errors += "Invalid custom feature flag '$rawKey'='$rawValue'. Expected true, false, on, or off."
+                "true", "on" -> resolvedFlags[normalizedKey] = true
+                "false", "off" -> resolvedFlags[normalizedKey] = false
+                else -> ctx.errors += "Invalid server feature flag '$rawKey'='$rawValue'. Expected true, false, on, or off."
             }
         }
 
@@ -128,90 +131,106 @@ internal object RuntimePolicySectionLoader {
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
 
-        val flagProviderModeRaw = ctx.get("flags.providerMode", "FLAGS_PROVIDER_MODE")
-        val unleashEnabledExplicit = ctx.parseStrictBoolean("unleash.enabled", "UNLEASH_ENABLED", default = false)
-        val flagProviderMode =
-            if (flagProviderModeRaw != null) {
-                runCatching { FlagProviderMode.fromString(flagProviderModeRaw) }
-                    .onFailure { ctx.errors += it.message ?: "Invalid FLAGS_PROVIDER_MODE" }
-                    .getOrDefault(FlagProviderMode.ENV_ONLY)
-            } else if (unleashEnabledExplicit) {
-                FlagProviderMode.UNLEASH
+        val clientUnleashEnabledExplicit =
+            ctx.parseStrictBoolean("unleash.client.enabled", "CLIENT_UNLEASH_ENABLED", default = false)
+        val serverUnleashEnabledExplicit =
+            ctx.parseStrictBoolean("unleash.server.enabled", "SERVER_UNLEASH_ENABLED", default = false)
+
+        val clientProvidersRaw = ctx.get("flags.providers", "FLAG_PROVIDERS")
+        val clientProviders =
+            if (clientProvidersRaw != null) {
+                runCatching { FlagProviderKind.parseList(clientProvidersRaw, "FLAG_PROVIDERS") }
+                    .onFailure { ctx.errors += it.message ?: "Invalid FLAG_PROVIDERS" }
+                    .getOrDefault(listOf(FlagProviderKind.ENV))
+            } else if (clientUnleashEnabledExplicit) {
+                listOf(FlagProviderKind.UNLEASH, FlagProviderKind.ENV)
             } else {
-                FlagProviderMode.ENV_ONLY
+                listOf(FlagProviderKind.ENV)
             }
 
-        val unleashActive = unleashEnabledExplicit || flagProviderMode == FlagProviderMode.UNLEASH
-        val unleashApiUrl = ctx.get("unleash.apiUrl", "UNLEASH_API_URL")?.trim()?.takeIf { it.isNotEmpty() }
-        val unleashApiToken = ctx.get("unleash.apiToken", "UNLEASH_API_TOKEN")?.trim()?.takeIf { it.isNotEmpty() }
-        val unleashAppName =
-            ctx.get("unleash.appName", "UNLEASH_APP_NAME")?.trim()?.takeIf { it.isNotEmpty() }
-                ?: UnleashSdkConfig.DEFAULT_APP_NAME
-        val unleashInstanceId =
-            ctx.get("unleash.instanceId", "UNLEASH_INSTANCE_ID")?.trim()?.takeIf { it.isNotEmpty() }
-                ?: UnleashSdkConfig.DEFAULT_INSTANCE_ID
-        val unleashFetchIntervalSeconds =
-            ctx.parseLong(
-                "unleash.fetchIntervalSeconds",
-                "UNLEASH_FETCH_INTERVAL_SECONDS",
-                default = UnleashSdkConfig.DEFAULT_FETCH_INTERVAL_SECONDS,
-                min = 1L,
-            )
-        val unleashConnectTimeoutMs =
-            ctx.parseLong(
-                "unleash.connectTimeoutMs",
-                "UNLEASH_CONNECT_TIMEOUT_MS",
-                default = UnleashSdkConfig.DEFAULT_CONNECT_TIMEOUT_MS,
-                min = 1L,
-            )
-        val unleashReadTimeoutMs =
-            ctx.parseLong(
-                "unleash.readTimeoutMs",
-                "UNLEASH_READ_TIMEOUT_MS",
-                default = UnleashSdkConfig.DEFAULT_READ_TIMEOUT_MS,
-                min = 1L,
-            )
-        val flagCacheEnabled = ctx.parseStrictBoolean("flags.cacheEnabled", "FLAGS_CACHE_ENABLED", default = true)
-        val flagCacheTtlSeconds =
-            ctx.parseLong("flags.cacheTtlSeconds", "FLAGS_CACHE_TTL_SECONDS", default = 60L, min = 1L)
-
-        if (unleashActive) {
-            if (unleashApiUrl == null) {
-                ctx.errors += "Missing required configuration: unleash.apiUrl (or env UNLEASH_API_URL) when UNLEASH_ENABLED=true."
+        val serverProvidersRaw = ctx.get("flags.serverProviders", "SERVER_FLAG_PROVIDERS")
+        val serverProviders =
+            if (serverProvidersRaw != null) {
+                runCatching {
+                    val parsed = FlagProviderKind.parseList(serverProvidersRaw, "SERVER_FLAG_PROVIDERS")
+                    require(FlagProviderKind.GROWTHBOOK !in parsed) {
+                        "SERVER_FLAG_PROVIDERS does not support 'growthbook'. Expected: unleash, env."
+                    }
+                    parsed
+                }.onFailure { ctx.errors += it.message ?: "Invalid SERVER_FLAG_PROVIDERS" }
+                    .getOrDefault(listOf(FlagProviderKind.ENV))
+            } else if (serverUnleashEnabledExplicit) {
+                listOf(FlagProviderKind.UNLEASH, FlagProviderKind.ENV)
             } else {
-                ctx.validateHttpUrl(unleashApiUrl, "UNLEASH_API_URL")
+                listOf(FlagProviderKind.ENV)
             }
-            if (unleashApiToken == null) {
-                ctx.errors +=
-                    "Missing required configuration: unleash.apiToken (or env UNLEASH_API_TOKEN) when UNLEASH_ENABLED=true."
-            }
-        }
 
-        val validUnleash =
-            !unleashActive ||
-                (
-                    unleashApiUrl != null &&
-                        unleashApiToken != null &&
-                        ctx.errors.none { it.contains("UNLEASH_API_URL") }
-                )
+        val searchErrorDelayMs =
+            parseDurationMs(
+                ctx = ctx,
+                propertyKey = "flags.providerSearchErrorDelay",
+                envKey = "FLAG_PROVIDER_SEARCH_ERROR_DELAY",
+                defaultMs = FeatureFlagRuntimeConfig.DEFAULT_SEARCH_ERROR_DELAY_MS,
+            )
+        val notFoundDelayMs =
+            parseDurationMs(
+                ctx = ctx,
+                propertyKey = "flags.providerNotFoundDelay",
+                envKey = "FLAG_PROVIDER_NOT_FOUND_DELAY",
+                defaultMs = FeatureFlagRuntimeConfig.DEFAULT_NOT_FOUND_DELAY_MS,
+            )
+        val preExpiryRevalidateMs =
+            parseDurationMs(
+                ctx = ctx,
+                propertyKey = "flags.cachePreExpiryRevalidate",
+                envKey = "FLAGS_CACHE_PRE_EXPIRY_REVALIDATE",
+                defaultMs = FeatureFlagRuntimeConfig.DEFAULT_PRE_EXPIRY_REVALIDATE_MS,
+            )
+        val resilienceCacheMaxEntries =
+            ctx.parseInt(
+                "flags.resilienceCacheMaxEntries",
+                "FLAGS_RESILIENCE_CACHE_MAX_ENTRIES",
+                default = FeatureFlagRuntimeConfig.DEFAULT_RESILIENCE_CACHE_MAX_ENTRIES,
+                min = 1,
+            )
+        val resilienceCacheTtlSeconds =
+            ctx.parseLong(
+                "flags.resilienceCacheTtlSeconds",
+                "FLAGS_RESILIENCE_CACHE_TTL_SECONDS",
+                default = FeatureFlagRuntimeConfig.DEFAULT_RESILIENCE_CACHE_TTL_SECONDS,
+                min = 1L,
+            )
 
+        val clientUnleashActive = clientUnleashEnabledExplicit || FlagProviderKind.UNLEASH in clientProviders
+        val serverUnleashActive = serverUnleashEnabledExplicit || FlagProviderKind.UNLEASH in serverProviders
+        val (clientUnleashConfig, validClientUnleash) =
+            loadUnleashSdkConfig(
+                ctx = ctx,
+                propPrefix = "unleash.client",
+                envPrefix = "CLIENT_UNLEASH",
+                active = clientUnleashActive,
+            )
+        val (serverUnleashConfig, validServerUnleash) =
+            loadUnleashSdkConfig(
+                ctx = ctx,
+                propPrefix = "unleash.server",
+                envPrefix = "SERVER_UNLEASH",
+                active = serverUnleashActive,
+            )
+
+        val validServerProviders = FlagProviderKind.GROWTHBOOK !in serverProviders
         val runtimeConfig =
-            if (validUnleash) {
+            if (validClientUnleash && validServerUnleash && validServerProviders) {
                 FeatureFlagRuntimeConfig(
-                    providerMode = flagProviderMode,
-                    unleash =
-                        UnleashSdkConfig(
-                            enabled = unleashActive,
-                            apiUrl = unleashApiUrl,
-                            apiToken = unleashApiToken,
-                            appName = unleashAppName,
-                            instanceId = unleashInstanceId,
-                            fetchIntervalSeconds = unleashFetchIntervalSeconds,
-                            connectTimeoutMs = unleashConnectTimeoutMs,
-                            readTimeoutMs = unleashReadTimeoutMs,
-                        ),
-                    cacheEnabled = flagCacheEnabled,
-                    cacheTtlSeconds = flagCacheTtlSeconds,
+                    clientProviders = clientProviders,
+                    serverProviders = serverProviders,
+                    clientUnleash = clientUnleashConfig,
+                    serverUnleash = serverUnleashConfig,
+                    searchErrorDelayMs = searchErrorDelayMs,
+                    notFoundDelayMs = notFoundDelayMs,
+                    cachePreExpiryRevalidateMs = preExpiryRevalidateMs,
+                    resilienceCacheMaxEntries = resilienceCacheMaxEntries,
+                    resilienceCacheTtlSeconds = resilienceCacheTtlSeconds,
                     backendBootstrapSecrets = backendBootstrapSecrets,
                 )
             } else {
@@ -226,5 +245,98 @@ internal object RuntimePolicySectionLoader {
             backendBootstrapSecret = backendBootstrapSecret,
             featureFlagRuntime = runtimeConfig,
         )
+    }
+
+    private fun loadUnleashSdkConfig(
+        ctx: ConfigParsingContext,
+        propPrefix: String,
+        envPrefix: String,
+        active: Boolean,
+    ): Pair<UnleashSdkConfig, Boolean> {
+        val apiUrl = ctx.get("$propPrefix.apiUrl", "${envPrefix}_API_URL")?.trim()?.takeIf { it.isNotEmpty() }
+        val apiToken = ctx.get("$propPrefix.apiToken", "${envPrefix}_API_TOKEN")?.trim()?.takeIf { it.isNotEmpty() }
+        val appName =
+            ctx.get("$propPrefix.appName", "${envPrefix}_APP_NAME")?.trim()?.takeIf { it.isNotEmpty() }
+                ?: UnleashSdkConfig.DEFAULT_APP_NAME
+        val instanceId =
+            ctx.get("$propPrefix.instanceId", "${envPrefix}_INSTANCE_ID")?.trim()?.takeIf { it.isNotEmpty() }
+                ?: UnleashSdkConfig.DEFAULT_INSTANCE_ID
+        val fetchIntervalSeconds =
+            ctx.parseLong(
+                "$propPrefix.fetchIntervalSeconds",
+                "${envPrefix}_FETCH_INTERVAL_SECONDS",
+                default = UnleashSdkConfig.DEFAULT_FETCH_INTERVAL_SECONDS,
+                min = 1L,
+            )
+        val connectTimeoutMs =
+            ctx.parseLong(
+                "$propPrefix.connectTimeoutMs",
+                "${envPrefix}_CONNECT_TIMEOUT_MS",
+                default = UnleashSdkConfig.DEFAULT_CONNECT_TIMEOUT_MS,
+                min = 1L,
+            )
+        val readTimeoutMs =
+            ctx.parseLong(
+                "$propPrefix.readTimeoutMs",
+                "${envPrefix}_READ_TIMEOUT_MS",
+                default = UnleashSdkConfig.DEFAULT_READ_TIMEOUT_MS,
+                min = 1L,
+            )
+
+        if (active) {
+            if (apiUrl == null) {
+                ctx.errors += "Missing required configuration: $propPrefix.apiUrl (or env ${envPrefix}_API_URL) when Unleash is active."
+            } else {
+                ctx.validateHttpUrl(apiUrl, "${envPrefix}_API_URL")
+            }
+            if (apiToken == null) {
+                ctx.errors +=
+                    "Missing required configuration: $propPrefix.apiToken (or env ${envPrefix}_API_TOKEN) when Unleash is active."
+            }
+        }
+
+        val valid =
+            !active ||
+                (
+                    apiUrl != null &&
+                        apiToken != null &&
+                        ctx.errors.none { it.contains("${envPrefix}_API_URL") }
+                )
+
+        val config =
+            if (valid) {
+                UnleashSdkConfig(
+                    enabled = active,
+                    apiUrl = apiUrl,
+                    apiToken = apiToken,
+                    appName = appName,
+                    instanceId = instanceId,
+                    fetchIntervalSeconds = fetchIntervalSeconds,
+                    connectTimeoutMs = connectTimeoutMs,
+                    readTimeoutMs = readTimeoutMs,
+                )
+            } else {
+                UnleashSdkConfig()
+            }
+        return config to valid
+    }
+
+    private fun parseDurationMs(
+        ctx: ConfigParsingContext,
+        propertyKey: String,
+        envKey: String,
+        defaultMs: Long,
+    ): Long {
+        val raw = ctx.get(propertyKey, envKey)?.trim()?.takeIf { it.isNotEmpty() } ?: return defaultMs
+        val parsed =
+            runCatching { Duration.parse(raw).inWholeMilliseconds }.getOrElse {
+                ctx.errors += "Invalid duration $propertyKey/$envKey='$raw'. Expected e.g. '30s', '30m', '24h', or '0s'."
+                return defaultMs
+            }
+        if (parsed < 0L) {
+            ctx.errors += "Invalid duration $propertyKey/$envKey='$raw'. Duration must be >= 0."
+            return defaultMs
+        }
+        return parsed
     }
 }

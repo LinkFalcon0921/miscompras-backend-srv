@@ -6,6 +6,23 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.8.5] - 2027-01-01
+
+### Added
+- **Cadenas duales de proveedores de Feature Flags (`FLAG_PROVIDERS` / `SERVER_FLAG_PROVIDERS`):** soporte configurable vía `.env` mediante `FlagProviderKind` (`unleash`, `growthbook` [stub extensible LSP-compliant en `DefaultGrowthBookStubFlagProviderLink`], `env`), enrutado por `FlagPlatform` (`MOBILE` vs `BACKEND`) en `DefaultPlatformRoutingFlagProviderLink` y `DefaultResilientFlagProviderChain`.
+- **Cooldowns separados (`search_error` vs. `not_found`) y trazabilidad:** `DefaultStickyFallbackPolicy` con `FLAG_PROVIDER_SEARCH_ERROR_DELAY` (default `30s`) y `FLAG_PROVIDER_NOT_FOUND_DELAY` (default `30m`), logs estructurados (`WARN`/`INFO`/`DEBUG`) ante fallos o claves faltantes, y default seguro a `false`.
+- **Caché de resiliencia acotada con revalidación previa:** `DefaultFlagResilienceCache` por proyecciones de `FlagEvaluationContext` (`FLAGS_RESILIENCE_CACHE_MAX_ENTRIES`, `FLAGS_RESILIENCE_CACHE_TTL_SECONDS`) con regla de revalidación previa (`FLAGS_CACHE_PRE_EXPIRY_REVALIDATE`, default `2m`) para evitar servir caché obsoleta cuando está por expirar el cooldown del proveedor primario.
+- **Unleash independiente para Cliente y Servidor:** configuración fail-fast separada sin fallback (`CLIENT_UNLEASH_*` y `SERVER_UNLEASH_*`) con instancias independientes de `UnleashSdkClient` en Koin (`ConfigModule.kt`) y lifecycle en `Application.kt`.
+- **Convención de claves por plataforma (`DefaultFlagKeyMapper`):** `MOBILE` en `snake_case` con prefijo `FEATURE_*` en `.env` y `BACKEND` con claves separadas por puntos (`rauthy.login.enabled`, etc.) con prefijo `SERVER_FEATURE_*` en `.env`, sin prefijos `feature.` en proveedores remotos.
+- **Pruebas:** suite `ResilientFlagPipelineSpec` y actualización de specs de contratos, configuración, Koin y simulación dinámica.
+
+### Changed
+- Renombrado `BackendFeatureFlag` (`FeatureFlagContracts.kt`) a `FeatureFlagKeys` (`FeatureFlagKeys.kt`) y migración de `DefaultZeroKnowledgeGuard` a `ScopedFlagManager`.
+- Versión del servicio actualizada a `0.8.5` (`gradle.properties`, `VersionInfo.kt`, `CHANGELOG.md` y `.env.example`).
+
+### Removed
+- Eliminados el adaptador deprecado `DefaultFeatureFlagProvider` / `FeatureFlagProvider`, `DefaultCachedFlagProviderLink`, `FlagSnapshotCache` y el uso de `runBlocking` en `Application.kt`.
+
 ## [0.8.4] - 2026-12-31
 
 ### Added
