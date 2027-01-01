@@ -6,6 +6,12 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.8.7] - 2027-01-01
+
+### Changed
+- **`VersionInfo` desacoplado de constantes hardcodeadas:** `contracts/build.gradle.kts` genera `version-info.properties` desde `gradle.properties` (`version`) y `gradle/libs.versions.toml` (`miscompras-core`), y `VersionInfo` resuelve sus valores dinámicamente desde `.env` (`APP_VERSION`, `CORE_VERSION`, `GIT_COMMIT_SHA`) o el recurso generado, añadiendo `VersionInfo.resolve(...)` y `VersionInfo.forTest(...)` parametrizables para pruebas.
+- Versión del servicio actualizada a `0.8.7` (`gradle.properties`, `CHANGELOG.md` y `.env.example`).
+
 ## [0.8.6] - 2027-01-01
 
 ### Changed
