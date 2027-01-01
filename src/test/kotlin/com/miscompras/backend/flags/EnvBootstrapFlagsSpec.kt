@@ -384,8 +384,8 @@ class EnvBootstrapFlagsSpec :
                         mobileBody shouldNotContain "secret-host"
 
                         val mobileDto = json.decodeFromString<BootstrapConfigDto>(mobileBody)
-                        @Suppress("DEPRECATION")
-                        mobileDto.featureFlags.flagsMap shouldContainKey FeatureFlagKeys.SSE_REALTIME_ENABLED.name.lowercase()
+                        mobileDto.featureFlags.allowedInviteDurations shouldBe
+                            com.miscompras.core.models.InviteDurationPreset.DEFAULT_PRESETS
 
                         val mobileSnapshot = mobileDto.flagSnapshot.shouldNotBeNull()
                         mobileSnapshot.platform shouldBe FlagPlatform.MOBILE

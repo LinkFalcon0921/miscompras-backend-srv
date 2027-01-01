@@ -23,14 +23,19 @@ import com.miscompras.backend.contracts.config.ConfigValidationException
 import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
 import com.miscompras.backend.contracts.config.FeatureFlagKeys
+import com.miscompras.backend.contracts.config.FeatureFlagRuntimeConfig
+import com.miscompras.backend.contracts.config.FlagProviderKind
 import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.config.RateLimitConfig
 import com.miscompras.backend.contracts.config.RauthyOidcConfig
 import com.miscompras.backend.contracts.config.RedisConfig
+import com.miscompras.backend.contracts.config.UnleashSdkConfig
 import com.miscompras.backend.contracts.security.AuthProviderKind
 import com.miscompras.backend.contracts.security.AuthProviderManager
 import com.miscompras.backend.contracts.security.AuthenticatedPrincipalPayload
 import com.miscompras.backend.contracts.security.TokenVerificationResult
+import com.miscompras.backend.flags.MutableUnleashSdkClient
+import com.miscompras.backend.flags.unleash.UnleashSdkClient
 import com.miscompras.backend.infrastructure.auth.rauthy.DefaultPkceProvider
 import com.miscompras.backend.infrastructure.auth.rauthy.DefaultValkeyOidcStateStore
 import com.miscompras.backend.infrastructure.redis.DefaultCacheKeyBuilder
@@ -88,7 +93,7 @@ class RauthyOidcFlowSpec :
                     "JWT_AUDIENCE" to "miscompras-api",
                     "JWT_JWKS_URL" to "http://rauthy:8080/auth/v1/oidc/certs",
                     "CORS_ALLOWED_ORIGINS" to "https://app.stg.example.com",
-                    "FEATURE_AUTH_RAUTHY_OIDC_ENABLED" to "true",
+                    "SERVER_FEATURE_AUTH_RAUTHY_ENABLED" to "true",
                     "RAUTHY_INTERNAL_BASE_URL" to "http://rauthy:8080",
                     "RAUTHY_PUBLIC_BASE_URL" to "https://auth.stg.example.com",
                     "RAUTHY_CLIENT_ID" to "miscompras-api",
@@ -117,6 +122,14 @@ class RauthyOidcFlowSpec :
                     )
                 rauthyCfg.enabled shouldBe true
                 rauthyCfg.toString() shouldNotContain "super-secret-rauthy-client"
+
+                // Also enabled when AUTH_PROVIDER=rauthy_jwks + RAUTHY_* are present without SERVER_FEATURE_AUTH_RAUTHY_ENABLED
+                val withoutEnvFlag = allowed - "SERVER_FEATURE_AUTH_RAUTHY_ENABLED"
+                val rauthyByProvider =
+                    RauthyConfigSectionLoader.load(
+                        DefaultHierarchicalConfigSource(emptyMap(), { withoutEnvFlag[it] }, { emptyMap() }),
+                    )
+                rauthyByProvider.enabled shouldBe true
 
                 // Public base URL and issuer must remain HTTPS even when opt-in is enabled
                 val badPublic = allowed + ("RAUTHY_PUBLIC_BASE_URL" to "http://auth.stg.example.com")
@@ -348,6 +361,101 @@ class RauthyOidcFlowSpec :
                         }
                     logoutResp.status shouldBe HttpStatusCode.OK
                     coVerify(exactly = 1) { oidcClient.revokeRefreshToken("mock-refresh-token-rotated") }
+                }
+            }
+
+            it("resolves auth.rauthy.enabled via FlagProviderLink (Unleash) and returns 503 when flag or config.enabled is false") {
+                val tempDb = Files.createTempFile("miscompras-rauthy-provider-link", ".db")
+                val unleashClient = MutableUnleashSdkClient()
+                val rauthyConfig =
+                    RauthyOidcConfig(
+                        enabled = true,
+                        internalBaseUrl = "http://rauthy:8080",
+                        publicBaseUrl = "https://auth.stg.example.com",
+                        clientId = "miscompras-api",
+                        clientSecret = "super-secret-client",
+                        redirectUri = "https://api.stg.example.com/v1/auth/rauthy/callback",
+                        allowedReturnUris = listOf("miscompras://auth/callback"),
+                        allowInsecureInternalJwks = true,
+                    )
+                val appConfig =
+                    AppConfig(
+                        environment = AppEnvironment.LOCAL,
+                        port = 8080,
+                        logLevel = "INFO",
+                        database = DatabaseEngineConfig.Turso(primaryUrl = "jdbc:sqlite:$tempDb", maxPoolSize = 1),
+                        redis = RedisConfig(enabled = false),
+                        jwt =
+                            JwtConfig(
+                                secret = "rauthy-provider-link-jwt-secret-32b!",
+                                issuer = "miscompras-test",
+                                audience = "miscompras-api",
+                            ),
+                        cors = CorsConfig(allowedOrigins = listOf("*")),
+                        rateLimit = RateLimitConfig(authRequestsPerMinute = 50),
+                        featureFlags = mapOf(FeatureFlagKeys.RATE_LIMIT_ENABLED.propertyKey.lowercase() to true),
+                        featureFlagRuntime =
+                            FeatureFlagRuntimeConfig(
+                                clientProviders = listOf(FlagProviderKind.ENV),
+                                serverProviders = listOf(FlagProviderKind.UNLEASH, FlagProviderKind.ENV),
+                                unleash =
+                                    UnleashSdkConfig(
+                                        enabled = true,
+                                        apiUrl = "http://unleash:4242/api/",
+                                        apiToken = "unleash-rauthy-test-token",
+                                    ),
+                            ),
+                    )
+
+                try {
+                    testApplication {
+                        application {
+                            module(
+                                appConfig = appConfig,
+                                overrideModules =
+                                    listOf(
+                                        module {
+                                            single<RauthyOidcConfig> { rauthyConfig }
+                                            single<UnleashSdkClient> { unleashClient }
+                                        },
+                                    ),
+                                initializeInfrastructure = true,
+                            )
+                        }
+
+                        val noRedirectClient = createClient { followRedirects = false }
+
+                        // 1. Flag false in Unleash -> 503 ServiceUnavailable
+                        unleashClient.setBoolean(FeatureFlagKeys.AUTH_RAUTHY_OIDC_ENABLED.propertyKey, false)
+                        noRedirectClient.get("/v1/auth/rauthy/register").status shouldBe HttpStatusCode.ServiceUnavailable
+
+                        // 2. Flag enabled via canonical auth.rauthy.enabled in Unleash -> 302 Found
+                        unleashClient.setBoolean(FeatureFlagKeys.AUTH_RAUTHY_OIDC_ENABLED.propertyKey, true)
+                        noRedirectClient.get("/v1/auth/rauthy/register").status shouldBe HttpStatusCode.Found
+                    }
+
+                    // 3. config.enabled == false even if flag is true -> 503 ServiceUnavailable
+                    testApplication {
+                        application {
+                            module(
+                                appConfig = appConfig,
+                                overrideModules =
+                                    listOf(
+                                        module {
+                                            single<RauthyOidcConfig> { rauthyConfig.copy(enabled = false) }
+                                            single<UnleashSdkClient> { unleashClient }
+                                        },
+                                    ),
+                                initializeInfrastructure = true,
+                            )
+                        }
+
+                        val noRedirectClient = createClient { followRedirects = false }
+                        unleashClient.setBoolean(FeatureFlagKeys.AUTH_RAUTHY_OIDC_ENABLED.propertyKey, true)
+                        noRedirectClient.get("/v1/auth/rauthy/register").status shouldBe HttpStatusCode.ServiceUnavailable
+                    }
+                } finally {
+                    Files.deleteIfExists(tempDb)
                 }
             }
         }

@@ -3,14 +3,16 @@ package com.miscompras.backend.config
 import com.miscompras.backend.contracts.config.AppEnvironment
 import com.miscompras.backend.contracts.config.ConfigSource
 import com.miscompras.backend.contracts.config.ConfigValidationException
+import com.miscompras.backend.contracts.config.FeatureFlagKeys
 import com.miscompras.backend.contracts.config.RauthyOidcConfig
+import com.miscompras.backend.contracts.security.AuthProviderKind
 
 /**
  * Fail-fast loader for [RauthyOidcConfig] (`0.8.4`), intentionally isolated from
  * `ConfigContracts.kt` (which is near the 600-line cap).
  *
- * When `AUTH_PROVIDER=rauthy_jwks` and `FEATURE_AUTH_RAUTHY_OIDC_ENABLED=true` (or when any
- * `RAUTHY_CLIENT_ID` is explicitly configured), validates internal vs public URLs strictly:
+ * When `SERVER_FEATURE_AUTH_RAUTHY_ENABLED=true` or when `AUTH_PROVIDER=rauthy_jwks` with
+ * `RAUTHY_*` variables configured, validates internal vs public URLs strictly:
  * - `RAUTHY_PUBLIC_BASE_URL` and `JWT_ISSUER` MUST use `https://` in `staging`/`production`.
  * - `RAUTHY_INTERNAL_BASE_URL` allows `http://` only when `JWT_JWKS_ALLOW_INSECURE_INTERNAL=true`
  *   (or outside `staging`/`production`).
@@ -40,11 +42,17 @@ object RauthyConfigSectionLoader {
                 envKey = "JWT_JWKS_ALLOW_INSECURE_INTERNAL",
                 default = false,
             )
+        val authProviderRaw = ctx.get("auth.provider", "AUTH_PROVIDER")?.trim()?.lowercase()
+        val jwtModeRaw = ctx.get("jwt.mode", "JWT_MODE")?.trim()?.lowercase()
+        val isRauthyAuthProvider =
+            authProviderRaw == AuthProviderKind.RAUTHY_JWKS.wireName ||
+                (authProviderRaw == null && jwtModeRaw == "jwks")
+
         val flagEnabled =
             ctx.parseStrictBoolean(
-                propertyKey = "feature.auth.rauthy.enabled",
-                envKey = "FEATURE_AUTH_RAUTHY_OIDC_ENABLED",
-                default = false,
+                propertyKey = FeatureFlagKeys.AUTH_RAUTHY_OIDC_ENABLED.propertyKey,
+                envKey = FeatureFlagKeys.AUTH_RAUTHY_OIDC_ENABLED.envKey,
+                default = FeatureFlagKeys.AUTH_RAUTHY_OIDC_ENABLED.defaultEnabled,
             )
         val internalBaseUrl =
             ctx.get("rauthy.internalBaseUrl", "RAUTHY_INTERNAL_BASE_URL")?.trim().orEmpty()
@@ -104,9 +112,17 @@ object RauthyConfigSectionLoader {
                 "Must be in ${RauthyOidcConfig.MIN_HANDOFF_TTL_SECONDS}..${RauthyOidcConfig.MAX_HANDOFF_TTL_SECONDS}."
         }
 
-        if (flagEnabled) {
+        val rauthyEnvPresent =
+            internalBaseUrl.isNotEmpty() &&
+                publicBaseUrl.isNotEmpty() &&
+                clientId.isNotEmpty() &&
+                redirectUri.isNotEmpty()
+        val configEnabled = flagEnabled || (isRauthyAuthProvider && rauthyEnvPresent)
+
+        if (configEnabled) {
             if (internalBaseUrl.isEmpty()) {
-                ctx.errors += "Missing required configuration: RAUTHY_INTERNAL_BASE_URL when FEATURE_AUTH_RAUTHY_OIDC_ENABLED=true."
+                ctx.errors +=
+                    "Missing required configuration: RAUTHY_INTERNAL_BASE_URL when ${FeatureFlagKeys.AUTH_RAUTHY_OIDC_ENABLED.envKey}=true."
             } else {
                 ctx.validateHttpUrl(internalBaseUrl, "RAUTHY_INTERNAL_BASE_URL")
                 if (isProdLike && !allowInsecureInternal && !internalBaseUrl.startsWith("https://", ignoreCase = true)) {
@@ -115,7 +131,8 @@ object RauthyConfigSectionLoader {
                 }
             }
             if (publicBaseUrl.isEmpty()) {
-                ctx.errors += "Missing required configuration: RAUTHY_PUBLIC_BASE_URL when FEATURE_AUTH_RAUTHY_OIDC_ENABLED=true."
+                ctx.errors +=
+                    "Missing required configuration: RAUTHY_PUBLIC_BASE_URL when ${FeatureFlagKeys.AUTH_RAUTHY_OIDC_ENABLED.envKey}=true."
             } else {
                 ctx.validateHttpUrl(publicBaseUrl, "RAUTHY_PUBLIC_BASE_URL")
                 if (isProdLike && !publicBaseUrl.startsWith("https://", ignoreCase = true)) {
@@ -123,10 +140,12 @@ object RauthyConfigSectionLoader {
                 }
             }
             if (clientId.isEmpty()) {
-                ctx.errors += "Missing required configuration: RAUTHY_CLIENT_ID when FEATURE_AUTH_RAUTHY_OIDC_ENABLED=true."
+                ctx.errors +=
+                    "Missing required configuration: RAUTHY_CLIENT_ID when ${FeatureFlagKeys.AUTH_RAUTHY_OIDC_ENABLED.envKey}=true."
             }
             if (redirectUri.isEmpty()) {
-                ctx.errors += "Missing required configuration: RAUTHY_REDIRECT_URI when FEATURE_AUTH_RAUTHY_OIDC_ENABLED=true."
+                ctx.errors +=
+                    "Missing required configuration: RAUTHY_REDIRECT_URI when ${FeatureFlagKeys.AUTH_RAUTHY_OIDC_ENABLED.envKey}=true."
             } else {
                 ctx.validateHttpUrl(redirectUri, "RAUTHY_REDIRECT_URI")
             }
@@ -134,7 +153,7 @@ object RauthyConfigSectionLoader {
 
         return if (ctx.errors.isEmpty()) {
             RauthyOidcConfig(
-                enabled = flagEnabled,
+                enabled = configEnabled,
                 internalBaseUrl = internalBaseUrl,
                 publicBaseUrl = publicBaseUrl,
                 clientId = clientId,
