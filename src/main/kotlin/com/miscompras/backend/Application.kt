@@ -123,9 +123,9 @@ fun Application.module(
         } else {
             null
         }
-    val clientUnleashSdkClient: UnleashSdkClient? =
-        if (config.featureFlagRuntime.isClientUnleashActive) {
-            inject<UnleashSdkClient>(named(FlagQualifiers.CLIENT_UNLEASH_SDK_CLIENT)).value
+    val unleashSdkClient: UnleashSdkClient? =
+        if (config.featureFlagRuntime.isUnleashActive) {
+            inject<UnleashSdkClient>().value
         } else {
             null
         }
@@ -161,7 +161,7 @@ fun Application.module(
             try {
                 it.shutdown()
             } catch (ex: Exception) {
-                logger.debug("Error shutting down server UnleashSdkClient: {}", ex.message)
+                logger.debug("Error shutting down UnleashSdkClient: {}", ex.message)
             }
         }
     }

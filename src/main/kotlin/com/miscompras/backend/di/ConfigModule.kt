@@ -83,21 +83,20 @@ fun configModule(appConfig: AppConfig? = null) =
                 flagKeyMapper = get<FlagKeyMapper>(),
             )
         }
-        single<UnleashSdkClient>(named(FlagQualifiers.CLIENT_UNLEASH_SDK_CLIENT)) {
+        single<UnleashSdkClient> {
             val runtime = get<AppConfig>().featureFlagRuntime
             check(runtime.isUnleashActive) {
                 "UnleashSdkClient is unavailable when 'unleash' is not listed in FLAG_PROVIDERS or SERVER_FLAG_PROVIDERS."
             }
-            getOrNull<UnleashSdkClient>()
-                ?: DefaultUnleashSdkClient(
-                    config = runtime.clientUnleash,
-                    flagValueParser = get<FlagValueParser>(),
-                    flagSafetyPolicy = get<FlagSafetyPolicy>(),
-                )
+            DefaultUnleashSdkClient(
+                config = runtime.unleash,
+                flagValueParser = get<FlagValueParser>(),
+                flagSafetyPolicy = get<FlagSafetyPolicy>(),
+            )
         }
         single<FlagProviderLink>(named(FlagQualifiers.CLIENT_REMOTE_FLAG_PROVIDER)) {
             DefaultUnleashFlagProviderLink(
-                unleashClient = get<UnleashSdkClient>(named(FlagQualifiers.CLIENT_UNLEASH_SDK_CLIENT)),
+                unleashClient = get<UnleashSdkClient>(),
                 environmentKeyMapper = get<FlagEnvironmentKeyMapper>(),
                 flagSafetyPolicy = get<FlagSafetyPolicy>(),
                 revisionHasher = get<FlagRevisionHasher>(),
