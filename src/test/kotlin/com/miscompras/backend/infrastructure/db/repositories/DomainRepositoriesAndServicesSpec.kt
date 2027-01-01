@@ -10,9 +10,7 @@ import com.miscompras.backend.application.services.DefaultZeroKnowledgeGuard
 import com.miscompras.backend.contracts.common.BackendDomainException
 import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.common.IdGenerator
-import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
-import com.miscompras.backend.contracts.config.FeatureFlagProvider
 import com.miscompras.backend.contracts.config.PaginationLimitsConfig
 import com.miscompras.backend.contracts.domain.CreateCardCommand
 import com.miscompras.backend.contracts.domain.CreateInviteCommand
@@ -29,8 +27,15 @@ import com.miscompras.core.contracts.SequencePageRequest
 import com.miscompras.core.contracts.domain.EnvelopeValidator
 import com.miscompras.core.contracts.domain.LifecyclePolicyValidator
 import com.miscompras.core.contracts.domain.PolicyDecision
+import com.miscompras.core.contracts.flags.ScopedFlagManager
 import com.miscompras.core.models.DefaultEncryptionAlgorithms
 import com.miscompras.core.models.EncryptedEnvelope
+import com.miscompras.core.models.FlagEntry
+import com.miscompras.core.models.FlagEnvironment
+import com.miscompras.core.models.FlagEvaluationContext
+import com.miscompras.core.models.FlagPlatform
+import com.miscompras.core.models.FlagSnapshot
+import com.miscompras.core.models.FlagValueType
 import com.miscompras.core.models.LiveOperationalRole
 import com.miscompras.core.models.MemberPaymentStatus
 import com.miscompras.core.models.RoomLifecycleMode
@@ -46,6 +51,8 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldNotContain
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import java.nio.file.Files
 import java.sql.SQLException
 import java.time.Instant
@@ -82,15 +89,46 @@ class DomainRepositoriesAndServicesSpec :
             )
 
         val permissiveFlags =
-            object : FeatureFlagProvider {
-                override fun isEnabled(flag: BackendFeatureFlag): Boolean = flag.defaultEnabled
+            object : ScopedFlagManager {
+                override val scope: String = "backend"
+                override val context: FlagEvaluationContext =
+                    FlagEvaluationContext(platform = FlagPlatform.BACKEND, environment = FlagEnvironment.DEV)
+
+                override fun evaluateEntry(
+                    key: String,
+                    expectedType: FlagValueType?,
+                ): FlagEntry? = null
 
                 override fun isEnabled(
-                    flagKey: String,
-                    default: Boolean,
-                ): Boolean = default
+                    key: String,
+                    defaultValue: Boolean,
+                ): Boolean = defaultValue
 
-                override fun snapshot(): Map<String, Boolean> = emptyMap()
+                override fun getString(
+                    key: String,
+                    defaultValue: String,
+                ): String = defaultValue
+
+                override fun getLong(
+                    key: String,
+                    defaultValue: Long,
+                ): Long = defaultValue
+
+                override fun getJson(
+                    key: String,
+                    defaultValue: JsonElement,
+                ): JsonElement = JsonNull
+
+                override fun snapshot(): FlagSnapshot =
+                    FlagSnapshot(
+                        environment = FlagEnvironment.DEV,
+                        platform = FlagPlatform.BACKEND,
+                        revision = "fake",
+                        flags = emptyMap(),
+                        source = "fake",
+                    )
+
+                override fun childScope(subScope: String): ScopedFlagManager = this
             }
 
         val permissiveEnvelopeValidator =

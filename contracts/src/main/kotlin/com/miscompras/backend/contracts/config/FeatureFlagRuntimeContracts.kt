@@ -15,28 +15,41 @@ data class SecurityConfig(
 )
 
 /**
- * Runtime provider mode governing which external or local feature flag source leads the CoR chain.
+ * Supported feature flag provider implementations configurable via `.env` chains
+ * (`FLAG_PROVIDERS` and `SERVER_FLAG_PROVIDERS`).
  */
-enum class FlagProviderMode(
-    val wireName: String,
-) {
-    /** Evaluates exclusively from `.properties` / environment variables (`EnvBootstrapFlagProviderLink`). */
-    ENV_ONLY("env"),
-
-    /** Enables official Unleash JVM SDK provider -> optional CacheStore -> EnvBootstrap fallback chain. */
-    UNLEASH("unleash"),
+enum class FlagProviderKind {
+    UNLEASH,
+    GROWTHBOOK,
+    ENV,
     ;
 
+    val wireName: String
+        get() = name.lowercase()
+
     companion object {
-        fun fromString(raw: String): FlagProviderMode =
-            when (raw.trim().lowercase()) {
-                "env", "env_only", "env-bootstrap", "bootstrap" -> ENV_ONLY
-                "unleash" -> UNLEASH
-                else ->
-                    throw IllegalArgumentException(
-                        "Invalid FLAGS_PROVIDER_MODE='$raw'. Expected one of: env, unleash.",
-                    )
+        fun fromString(raw: String): FlagProviderKind {
+            val normalized = raw.trim().lowercase()
+            return entries.firstOrNull { it.wireName == normalized }
+                ?: throw IllegalArgumentException(
+                    "Invalid flag provider '$raw'. Expected one of: ${entries.joinToString { it.wireName }}.",
+                )
+        }
+
+        fun parseList(
+            raw: String,
+            envVarName: String,
+        ): List<FlagProviderKind> {
+            val items =
+                raw
+                    .split(",")
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+            require(items.isNotEmpty()) {
+                "$envVarName must contain at least one provider (${entries.joinToString { it.wireName }})."
             }
+            return items.map { fromString(it) }.distinct()
+        }
     }
 }
 
@@ -107,42 +120,101 @@ data class UnleashSdkConfig(
 }
 
 /**
- * Server-only fail-fast configuration for the runtime feature flag provider chain, snapshot cache,
+ * Server-only fail-fast configuration for the dual runtime feature flag provider chains,
+ * independent `CLIENT_UNLEASH_*` and `SERVER_UNLEASH_*` SDK configurations,
+ * split sticky-key cooldowns (`search_error` vs. `not_found`), bounded resilience cache,
  * and rotatable backend bootstrap secrets. Never exported to `miscompras-shared-core` or clients.
  */
 data class FeatureFlagRuntimeConfig(
-    val providerMode: FlagProviderMode = FlagProviderMode.ENV_ONLY,
-    val unleash: UnleashSdkConfig = UnleashSdkConfig(),
-    val cacheEnabled: Boolean = true,
-    val cacheTtlSeconds: Long = 60L,
+    val clientProviders: List<FlagProviderKind> = listOf(FlagProviderKind.ENV),
+    val serverProviders: List<FlagProviderKind> = listOf(FlagProviderKind.ENV),
+    val clientUnleash: UnleashSdkConfig = UnleashSdkConfig(),
+    val serverUnleash: UnleashSdkConfig = UnleashSdkConfig(),
+    val searchErrorDelayMs: Long = DEFAULT_SEARCH_ERROR_DELAY_MS,
+    val notFoundDelayMs: Long = DEFAULT_NOT_FOUND_DELAY_MS,
+    val cachePreExpiryRevalidateMs: Long = DEFAULT_PRE_EXPIRY_REVALIDATE_MS,
+    val resilienceCacheMaxEntries: Int = DEFAULT_RESILIENCE_CACHE_MAX_ENTRIES,
+    val resilienceCacheTtlSeconds: Long = DEFAULT_RESILIENCE_CACHE_TTL_SECONDS,
     val backendBootstrapSecrets: List<String> = emptyList(),
 ) {
     init {
-        require(cacheTtlSeconds > 0L) {
-            "FeatureFlagRuntimeConfig.cacheTtlSeconds must be > 0, got $cacheTtlSeconds."
+        require(clientProviders.isNotEmpty()) {
+            "FeatureFlagRuntimeConfig.clientProviders (FLAG_PROVIDERS) must not be empty."
+        }
+        require(serverProviders.isNotEmpty()) {
+            "FeatureFlagRuntimeConfig.serverProviders (SERVER_FLAG_PROVIDERS) must not be empty."
+        }
+        require(FlagProviderKind.GROWTHBOOK !in serverProviders) {
+            "SERVER_FLAG_PROVIDERS does not support 'growthbook'. Expected: unleash, env."
+        }
+        require(searchErrorDelayMs >= 0L) {
+            "FeatureFlagRuntimeConfig.searchErrorDelayMs must be >= 0, got $searchErrorDelayMs."
+        }
+        require(notFoundDelayMs >= 0L) {
+            "FeatureFlagRuntimeConfig.notFoundDelayMs must be >= 0, got $notFoundDelayMs."
+        }
+        require(cachePreExpiryRevalidateMs >= 0L) {
+            "FeatureFlagRuntimeConfig.cachePreExpiryRevalidateMs must be >= 0, got $cachePreExpiryRevalidateMs."
+        }
+        require(resilienceCacheMaxEntries > 0) {
+            "FeatureFlagRuntimeConfig.resilienceCacheMaxEntries must be > 0, got $resilienceCacheMaxEntries."
+        }
+        require(resilienceCacheTtlSeconds > 0L) {
+            "FeatureFlagRuntimeConfig.resilienceCacheTtlSeconds must be > 0, got $resilienceCacheTtlSeconds."
         }
         require(backendBootstrapSecrets.all { it.isNotBlank() }) {
             "FeatureFlagRuntimeConfig.backendBootstrapSecrets must not contain blank secrets."
         }
-        if (providerMode == FlagProviderMode.UNLEASH) {
-            require(unleash.enabled) {
-                "UNLEASH_ENABLED must be true when FLAGS_PROVIDER_MODE=unleash."
+        if (isClientUnleashActive) {
+            require(clientUnleash.enabled) {
+                "CLIENT_UNLEASH_ENABLED must be true (with CLIENT_UNLEASH_API_URL/TOKEN) when 'unleash' is in FLAG_PROVIDERS."
             }
-            unleash.validateCredentials()
+            clientUnleash.validateCredentials()
+        }
+        if (isServerUnleashActive) {
+            require(serverUnleash.enabled) {
+                "SERVER_UNLEASH_ENABLED must be true (with SERVER_UNLEASH_API_URL/TOKEN) when 'unleash' is in SERVER_FLAG_PROVIDERS."
+            }
+            serverUnleash.validateCredentials()
         }
     }
 
-    /** True whenever Unleash SDK is enabled either via `UNLEASH_ENABLED=true` or `FLAGS_PROVIDER_MODE=unleash`. */
+    /** True whenever client Unleash SDK is enabled via `CLIENT_UNLEASH_ENABLED=true` or `unleash` in `FLAG_PROVIDERS`. */
+    val isClientUnleashActive: Boolean
+        get() = clientUnleash.enabled || FlagProviderKind.UNLEASH in clientProviders
+
+    /** True whenever server Unleash SDK is enabled via `SERVER_UNLEASH_ENABLED=true` or `unleash` in `SERVER_FLAG_PROVIDERS`. */
+    val isServerUnleashActive: Boolean
+        get() = serverUnleash.enabled || FlagProviderKind.UNLEASH in serverProviders
+
+    /** True whenever either client or server Unleash SDK is active. */
     val isUnleashActive: Boolean
-        get() = unleash.enabled || providerMode == FlagProviderMode.UNLEASH
+        get() = isClientUnleashActive || isServerUnleashActive
+
+    /** True whenever GrowthBook is listed in `FLAG_PROVIDERS`. */
+    val isGrowthBookActive: Boolean
+        get() = FlagProviderKind.GROWTHBOOK in clientProviders
 
     override fun toString(): String =
         SafeObjectLogFormatter.format(
             "FeatureFlagRuntimeConfig",
-            "providerMode" to providerMode,
-            "unleash" to unleash,
-            "cacheEnabled" to cacheEnabled,
-            "cacheTtlSeconds" to cacheTtlSeconds,
+            "clientProviders" to clientProviders.joinToString(",") { it.wireName },
+            "serverProviders" to serverProviders.joinToString(",") { it.wireName },
+            "clientUnleash" to clientUnleash,
+            "serverUnleash" to serverUnleash,
+            "searchErrorDelayMs" to searchErrorDelayMs,
+            "notFoundDelayMs" to notFoundDelayMs,
+            "cachePreExpiryRevalidateMs" to cachePreExpiryRevalidateMs,
+            "resilienceCacheMaxEntries" to resilienceCacheMaxEntries,
+            "resilienceCacheTtlSeconds" to resilienceCacheTtlSeconds,
             "backendBootstrapSecrets" to backendBootstrapSecrets,
         )
+
+    companion object {
+        const val DEFAULT_SEARCH_ERROR_DELAY_MS: Long = 30_000L
+        const val DEFAULT_NOT_FOUND_DELAY_MS: Long = 1_800_000L
+        const val DEFAULT_PRE_EXPIRY_REVALIDATE_MS: Long = 120_000L
+        const val DEFAULT_RESILIENCE_CACHE_MAX_ENTRIES: Int = 1_024
+        const val DEFAULT_RESILIENCE_CACHE_TTL_SECONDS: Long = 300L
+    }
 }

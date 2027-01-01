@@ -13,8 +13,13 @@ object FlagQualifiers {
     const val BACKEND_SCOPED_FLAGS: String = "backendScopedFlags"
     const val FLAG_ACCESS_ERROR_LINK: String = "flagAccessErrorLink"
     const val ENV_BOOTSTRAP_PROVIDER: String = "envBootstrapFlagProvider"
-    const val CACHED_FLAG_PROVIDER: String = "cachedFlagProvider"
-    const val REMOTE_FLAG_PROVIDER: String = "remoteFlagProvider"
+    const val CLIENT_UNLEASH_SDK_CLIENT: String = "clientUnleashSdkClient"
+    const val SERVER_UNLEASH_SDK_CLIENT: String = "serverUnleashSdkClient"
+    const val CLIENT_REMOTE_FLAG_PROVIDER: String = "clientRemoteFlagProvider"
+    const val SERVER_REMOTE_FLAG_PROVIDER: String = "serverRemoteFlagProvider"
+    const val GROWTHBOOK_FLAG_PROVIDER: String = "growthBookFlagProvider"
+    const val MOBILE_FLAG_CHAIN: String = "mobileFlagChain"
+    const val BACKEND_FLAG_CHAIN: String = "backendFlagChain"
 }
 
 /**

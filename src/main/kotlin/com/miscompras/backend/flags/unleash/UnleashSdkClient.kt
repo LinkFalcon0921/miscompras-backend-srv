@@ -165,7 +165,7 @@ class DefaultUnleashSdkClient(
             client
                 .more()
                 .featureToggleNames
-                .map { it.trim().lowercase() }
+                .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .toSet()
         }.getOrElse { ex ->
@@ -179,7 +179,7 @@ class DefaultUnleashSdkClient(
         environmentKey: String,
     ): FlagEntry? {
         val client = ensureReadyOrThrow()
-        val normalizedKey = key.trim().lowercase()
+        val normalizedKey = key.trim()
         if (normalizedKey.isEmpty() || flagSafetyPolicy.isProhibitedKey(normalizedKey)) {
             return null
         }

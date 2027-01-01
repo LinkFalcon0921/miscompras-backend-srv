@@ -4,9 +4,9 @@ import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.common.IdGenerator
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.AppEnvironment
-import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
+import com.miscompras.backend.contracts.config.FeatureFlagKeys
 import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.config.PaginationLimitsConfig
 import com.miscompras.backend.contracts.config.RateLimitConfig
@@ -53,7 +53,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.encodeToString
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -123,9 +122,9 @@ class PostgresAndE2eRestSseIntegrationSpec :
                         sse = SseConfig(heartbeatIntervalSeconds = 1L, replayPageLimit = 50),
                         featureFlags =
                             mapOf(
-                                BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey to true,
-                                BackendFeatureFlag.CACHE_ENABLED.wireKey to true,
-                                BackendFeatureFlag.SSE_REALTIME_ENABLED.wireKey to true,
+                                FeatureFlagKeys.RATE_LIMIT_ENABLED.propertyKey.lowercase() to true,
+                                FeatureFlagKeys.CACHE_ENABLED.propertyKey.lowercase() to true,
+                                FeatureFlagKeys.SSE_REALTIME_ENABLED.propertyKey.lowercase() to true,
                             ),
                     )
 

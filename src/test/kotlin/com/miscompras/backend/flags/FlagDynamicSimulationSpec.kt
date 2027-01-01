@@ -4,16 +4,15 @@ import com.miscompras.backend.contracts.cache.CacheStore
 import com.miscompras.backend.contracts.common.ClockProvider
 import com.miscompras.backend.contracts.config.AppConfig
 import com.miscompras.backend.contracts.config.AppEnvironment
-import com.miscompras.backend.contracts.config.BackendFeatureFlag
 import com.miscompras.backend.contracts.config.CorsConfig
 import com.miscompras.backend.contracts.config.DatabaseEngineConfig
+import com.miscompras.backend.contracts.config.FeatureFlagKeys
 import com.miscompras.backend.contracts.config.FeatureFlagRuntimeConfig
-import com.miscompras.backend.contracts.config.FlagProviderMode
+import com.miscompras.backend.contracts.config.FlagProviderKind
 import com.miscompras.backend.contracts.config.JwtConfig
 import com.miscompras.backend.contracts.config.RateLimitConfig
 import com.miscompras.backend.contracts.config.RedisConfig
 import com.miscompras.backend.contracts.config.UnleashSdkConfig
-import com.miscompras.backend.flags.cache.DefaultCachedFlagProviderLink
 import com.miscompras.backend.flags.unleash.UnleashSdkClient
 import com.miscompras.backend.module
 import com.miscompras.core.contracts.ApiRoutes
@@ -54,21 +53,26 @@ class FlagDynamicSimulationSpec :
                 rateLimit = RateLimitConfig(defaultRequestsPerMinute = 200, publicBootstrapRequestsPerMinute = 200),
                 featureFlags =
                     mapOf(
-                        BackendFeatureFlag.SSE_REALTIME_ENABLED.wireKey to false, // Env fallback B
-                        BackendFeatureFlag.E2EE_STRICT_AAD_REQUIRED.wireKey to false,
-                        BackendFeatureFlag.RATE_LIMITING_ENABLED.wireKey to false,
+                        FeatureFlagKeys.SSE_REALTIME_ENABLED.propertyKey.lowercase() to false, // Env fallback B
+                        FeatureFlagKeys.E2EE_STRICT_AAD_REQUIRED.propertyKey.lowercase() to false,
+                        FeatureFlagKeys.RATE_LIMIT_ENABLED.propertyKey.lowercase() to false,
                     ),
                 featureFlagRuntime =
                     FeatureFlagRuntimeConfig(
-                        providerMode = FlagProviderMode.UNLEASH,
-                        unleash =
+                        clientProviders = listOf(FlagProviderKind.UNLEASH, FlagProviderKind.ENV),
+                        serverProviders = listOf(FlagProviderKind.UNLEASH, FlagProviderKind.ENV),
+                        clientUnleash =
                             UnleashSdkConfig(
                                 enabled = true,
-                                apiUrl = "http://unleash:4242/api/",
+                                apiUrl = "http://unleash-client:4242/api/",
                                 apiToken = "unleash-secret-token-never-leak",
                             ),
-                        cacheEnabled = true,
-                        cacheTtlSeconds = 60L,
+                        serverUnleash =
+                            UnleashSdkConfig(
+                                enabled = true,
+                                apiUrl = "http://unleash-server:4242/api/",
+                                apiToken = "unleash-secret-token-never-leak",
+                            ),
                     ),
             )
 
@@ -89,6 +93,7 @@ class FlagDynamicSimulationSpec :
                                             single<UnleashSdkClient> { harness.unleashClient }
                                             single<CacheStore> { harness.cacheStore }
                                             single<ClockProvider> { harness.clock }
+                                            single<ClockProvider> { harness.clock }
                                         },
                                     ),
                                 initializeInfrastructure = true,
@@ -104,7 +109,7 @@ class FlagDynamicSimulationSpec :
                         bodyA1 shouldNotContain "unleash-secret-token-never-leak"
                         val snapA1 = json.decodeFromString<BootstrapConfigDto>(bodyA1).flagSnapshot.shouldNotBeNull()
                         snapA1.source shouldBe "unleash"
-                        snapA1.flags["sse_realtime_enabled"] shouldBe FlagEntry.Resolved(FlagValue.BooleanValue(true))
+                        snapA1.flags["SSE_REALTIME_ENABLED"] shouldBe FlagEntry.Resolved(FlagValue.BooleanValue(true))
 
                         // Deterministic revision when nothing changes
                         val snapA2 =
@@ -114,31 +119,19 @@ class FlagDynamicSimulationSpec :
                                 .shouldNotBeNull()
                         snapA2.revision shouldBe snapA1.revision
 
-                        // Step 2: Unleash goes down (Timeout) -> warm L1/L2 cache keeps serving Value A
+                        // Step 2: Unleash goes down (Timeout) -> EnvBootstrap fallback serves Value B (false) with 200 OK
                         harness.unleashClient.injectFailure(FlagAccessError.Timeout(retryAfterSeconds = 5L))
-                        val snapCached =
-                            json
-                                .decodeFromString<BootstrapConfigDto>(client.get(ApiRoutes.BOOTSTRAP_CONFIG).bodyAsText())
-                                .flagSnapshot
-                                .shouldNotBeNull()
-                        snapCached.source shouldBe DefaultCachedFlagProviderLink.SOURCE_NAME
-                        snapCached.flags["sse_realtime_enabled"] shouldBe FlagEntry.Resolved(FlagValue.BooleanValue(true))
-
-                        // Step 3: Cache TTL expires + L2 fails -> EnvBootstrap fallback serves Value B (false) with 200 OK
-                        harness.clock.advanceSeconds(61L)
-                        harness.cacheStore.expireAll()
-                        harness.cacheStore.setFailReads(true)
-                        harness.unleashClient.injectFailure(FlagAccessError.ProviderUnavailable(retryAfterSeconds = 5L))
                         val snapFallback =
                             json
                                 .decodeFromString<BootstrapConfigDto>(client.get(ApiRoutes.BOOTSTRAP_CONFIG).bodyAsText())
                                 .flagSnapshot
                                 .shouldNotBeNull()
                         snapFallback.source shouldBe DefaultEnvBootstrapFlagProviderLink.SOURCE_NAME
-                        snapFallback.flags["sse_realtime_enabled"] shouldBe FlagEntry.Resolved(FlagValue.BooleanValue(false))
+                        snapFallback.flags["SSE_REALTIME_ENABLED"] shouldBe FlagEntry.Resolved(FlagValue.BooleanValue(false))
                         snapFallback.revision shouldNotBe snapA1.revision
 
                         // Step 4: Unleash recovers with Value C (e2ee_strict_aad_required = true) -> updates revision
+                        harness.clock.advanceSeconds(31L)
                         harness.cacheStore.setFailReads(false)
                         harness.unleashClient.clearFailure()
                         harness.unleashClient.setBoolean("sse_realtime_enabled", true)
@@ -149,7 +142,7 @@ class FlagDynamicSimulationSpec :
                                 .flagSnapshot
                                 .shouldNotBeNull()
                         snapC.source shouldBe "unleash"
-                        snapC.flags["e2ee_strict_aad_required"] shouldBe FlagEntry.Resolved(FlagValue.BooleanValue(true))
+                        snapC.flags["E2EE_STRICT_AAD_REQUIRED"] shouldBe FlagEntry.Resolved(FlagValue.BooleanValue(true))
                         snapC.revision shouldNotBe snapA1.revision
                         snapC.revision shouldNotBe snapFallback.revision
                     }
@@ -173,6 +166,7 @@ class FlagDynamicSimulationSpec :
                                         module {
                                             single<UnleashSdkClient> { harness.unleashClient }
                                             single<CacheStore> { harness.cacheStore }
+                                            single<ClockProvider> { harness.clock }
                                             single<ClockProvider> { harness.clock }
                                         },
                                     ),
@@ -223,6 +217,7 @@ class FlagDynamicSimulationSpec :
                                             single<UnleashSdkClient> { harness.unleashClient }
                                             single<CacheStore> { harness.cacheStore }
                                             single<ClockProvider> { harness.clock }
+                                            single<ClockProvider> { harness.clock }
                                         },
                                     ),
                                 initializeInfrastructure = true,
@@ -239,9 +234,9 @@ class FlagDynamicSimulationSpec :
                                 .decodeFromString<BootstrapConfigDto>(res.bodyAsText())
                                 .flagSnapshot
                                 .shouldNotBeNull()
-                        snap.flags["sse_realtime_enabled"] shouldBe FlagEntry.Resolved(FlagValue.BooleanValue(true))
+                        snap.flags["SSE_REALTIME_ENABLED"] shouldBe FlagEntry.Resolved(FlagValue.BooleanValue(true))
                         val failed =
-                            snap.flags["e2ee_strict_aad_required"].shouldBeInstanceOf<FlagEntry.Failed>()
+                            snap.flags["E2EE_STRICT_AAD_REQUIRED"].shouldBeInstanceOf<FlagEntry.Failed>()
                         failed.error.code shouldBe FlagErrorCodes.FLAG_TYPE_MISMATCH
                         failed.error.details["expected_type"] shouldBe "boolean"
                         failed.error.details.toString() shouldNotContain "unleash-secret-token-never-leak"
