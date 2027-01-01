@@ -6,8 +6,6 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
-## [0.8.7] - 2027-01-01
-
 ### Changed
 - **Migración a `com.miscompras.core:0.8.1` y limpieza de bootstrap flags:**
   - Actualizado `miscompras-core` de `0.8.0` a `0.8.1` en `gradle/libs.versions.toml`.
@@ -16,6 +14,10 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - **Alineación de `RauthyConfigSectionLoader` y `DefaultRauthyOidcAuthService` con `ProviderLink`:**
   - Evaluado el estado habilitado de Rauthy usando la clave canónica `FeatureFlagKeys.AUTH_RAUTHY_OIDC_ENABLED` (`auth.rauthy.enabled` / `SERVER_FEATURE_AUTH_RAUTHY_ENABLED`), asegurando `config.enabled = true` cuando `AUTH_PROVIDER=rauthy_jwks` y `RAUTHY_*` están presentes.
   - Agregado log `WARN` diagnóstico en `DefaultRauthyOidcAuthService.ensureEnabled()` (`flagEnabled=..., configEnabled=...`) sin exponer secretos.
+
+## [0.8.7] - 2027-01-01
+
+### Changed
 - **`VersionInfo` desacoplado de constantes hardcodeadas:** `contracts/build.gradle.kts` genera `version-info.properties` desde `gradle.properties` (`version`) y `gradle/libs.versions.toml` (`miscompras-core`), y `VersionInfo` resuelve sus valores dinámicamente desde `.env` (`APP_VERSION`, `CORE_VERSION`, `GIT_COMMIT_SHA`) o el recurso generado, añadiendo `VersionInfo.resolve(...)` y `VersionInfo.forTest(...)` parametrizables para pruebas.
 - Versión del servicio actualizada a `0.8.7` (`gradle.properties`, `CHANGELOG.md` y `.env.example`).
 
