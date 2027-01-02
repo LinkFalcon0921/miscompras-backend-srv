@@ -17,6 +17,7 @@ import com.miscompras.backend.contracts.common.InfrastructureError
 import com.miscompras.backend.contracts.config.RauthyOidcConfig
 import com.miscompras.backend.contracts.security.AuthProviderManager
 import com.miscompras.backend.contracts.security.TokenVerificationResult
+import io.ktor.http.Url
 import io.ktor.http.encodeURLParameter
 import org.slf4j.LoggerFactory
 import java.security.MessageDigest
@@ -55,6 +56,14 @@ class DefaultRauthyOidcAuthService(
             ttlSeconds = config.stateTtlSeconds,
         )
 
+        logger.info(
+            "OIDC login redirect issued [ttlSeconds={}, redirectUriHost={}, hasReturnTo={}, allowedReturnUriMatched={}]",
+            config.stateTtlSeconds,
+            safeHost(config.redirectUri),
+            !returnTo.isNullOrBlank(),
+            validatedReturnTo != null,
+        )
+
         val authorizeBase = "${config.normalizedPublicBaseUrl}$AUTHORIZE_PATH"
         return buildString {
             append(authorizeBase)
@@ -71,6 +80,7 @@ class DefaultRauthyOidcAuthService(
 
     override suspend fun buildRegisterRedirectUrl(): String {
         ensureEnabled()
+        logger.info("OIDC register redirect issued [publicHost={}]", safeHost(config.normalizedPublicBaseUrl))
         return "${config.normalizedPublicBaseUrl}$REGISTER_PATH"
     }
 
@@ -81,7 +91,17 @@ class DefaultRauthyOidcAuthService(
         ensureEnabled()
         val trimmedCode = code.trim()
         val trimmedState = state.trim()
+        logger.info(
+            "OIDC callback received [hasCode={}, hasState={}]",
+            trimmedCode.isNotEmpty(),
+            trimmedState.isNotEmpty(),
+        )
         if (trimmedCode.isEmpty() || trimmedState.isEmpty()) {
+            logger.warn(
+                "OIDC callback rejected: missing required parameters [hasCode={}, hasState={}]",
+                trimmedCode.isNotEmpty(),
+                trimmedState.isNotEmpty(),
+            )
             throw BackendDomainException(
                 AppError.Unauthorized(message = "Missing OIDC authorization code or state."),
             )
@@ -89,9 +109,12 @@ class DefaultRauthyOidcAuthService(
 
         val pending =
             stateStore.consumeState(trimmedState)
-                ?: throw BackendDomainException(
-                    AppError.Unauthorized(message = "OIDC state is invalid, expired, or already used."),
-                )
+                ?: run {
+                    logger.warn("OIDC callback rejected: state invalid, expired, or already used")
+                    throw BackendDomainException(
+                        AppError.Unauthorized(message = "OIDC state is invalid, expired, or already used."),
+                    )
+                }
 
         val tokenResponse =
             oidcClient.exchangeAuthorizationCode(
@@ -106,11 +129,19 @@ class DefaultRauthyOidcAuthService(
         val principal =
             when (verified) {
                 is TokenVerificationResult.Valid -> verified.principal
-                is TokenVerificationResult.Expired,
-                is TokenVerificationResult.Invalid,
-                -> throw BackendDomainException(
-                    AppError.Unauthorized(message = "OIDC access token failed verification."),
-                )
+                is TokenVerificationResult.Expired -> {
+                    logger.warn("OIDC callback rejected: access token verification failed [reason=expired]")
+                    throw BackendDomainException(
+                        AppError.Unauthorized(message = "OIDC access token failed verification."),
+                    )
+                }
+
+                is TokenVerificationResult.Invalid -> {
+                    logger.warn("OIDC callback rejected: access token verification failed [reason=invalid]")
+                    throw BackendDomainException(
+                        AppError.Unauthorized(message = "OIDC access token failed verification."),
+                    )
+                }
             }
 
         val handoffCode = pkceProvider.generateOpaqueValue()
@@ -127,6 +158,12 @@ class DefaultRauthyOidcAuthService(
             ttlSeconds = config.handoffTtlSeconds,
         )
 
+        logger.info(
+            "OIDC callback completed: handoff stored [ttlSeconds={}, hasCustomReturnTo={}]",
+            config.handoffTtlSeconds,
+            pending.returnTo != null,
+        )
+
         val targetBase = pending.returnTo ?: config.allowedReturnUris.firstOrNull() ?: DEFAULT_MOBILE_CALLBACK_URI
         val separator = if (targetBase.contains('?')) '&' else '?'
         return OidcCallbackRedirect(
@@ -138,15 +175,20 @@ class DefaultRauthyOidcAuthService(
         ensureEnabled()
         val trimmed = handoffCode.trim()
         if (trimmed.isEmpty()) {
+            logger.warn("OIDC handoff exchange rejected: missing handoff code")
             throw BackendDomainException(
                 AppError.Unauthorized(message = "Handoff code is missing or invalid."),
             )
         }
         val payload =
             stateStore.consumeHandoff(trimmed)
-                ?: throw BackendDomainException(
-                    AppError.Unauthorized(message = "Handoff code is invalid, expired, or already used."),
-                )
+                ?: run {
+                    logger.warn("OIDC handoff exchange rejected: handoff code invalid, expired, or already used")
+                    throw BackendDomainException(
+                        AppError.Unauthorized(message = "Handoff code is invalid, expired, or already used."),
+                    )
+                }
+        logger.info("OIDC handoff exchange succeeded [hasRefreshToken={}]", payload.refreshToken != null)
         return OidcSessionResponse(
             accessToken = payload.accessToken,
             refreshToken = payload.refreshToken,
@@ -161,6 +203,7 @@ class DefaultRauthyOidcAuthService(
         ensureEnabled()
         val trimmed = refreshToken.trim()
         if (trimmed.isEmpty()) {
+            logger.warn("OIDC session refresh rejected: missing refresh token")
             throw BackendDomainException(
                 AppError.Unauthorized(message = "Refresh token is missing or invalid."),
             )
@@ -170,12 +213,21 @@ class DefaultRauthyOidcAuthService(
         val principal =
             when (verified) {
                 is TokenVerificationResult.Valid -> verified.principal
-                is TokenVerificationResult.Expired,
-                is TokenVerificationResult.Invalid,
-                -> throw BackendDomainException(
-                    AppError.Unauthorized(message = "Refreshed OIDC access token failed verification."),
-                )
+                is TokenVerificationResult.Expired -> {
+                    logger.warn("OIDC session refresh rejected: refreshed access token verification failed [reason=expired]")
+                    throw BackendDomainException(
+                        AppError.Unauthorized(message = "Refreshed OIDC access token failed verification."),
+                    )
+                }
+
+                is TokenVerificationResult.Invalid -> {
+                    logger.warn("OIDC session refresh rejected: refreshed access token verification failed [reason=invalid]")
+                    throw BackendDomainException(
+                        AppError.Unauthorized(message = "Refreshed OIDC access token failed verification."),
+                    )
+                }
             }
+        logger.info("OIDC session refresh succeeded [hasRefreshToken={}]", tokenResponse.refreshToken != null)
         return OidcSessionResponse(
             accessToken = tokenResponse.accessToken,
             refreshToken = tokenResponse.refreshToken,
@@ -218,6 +270,10 @@ class DefaultRauthyOidcAuthService(
         val candidate = rawReturnTo?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val allowed = config.allowedReturnUris
         if (allowed.isEmpty() || allowed.none { prefix -> candidate.startsWith(prefix) }) {
+            logger.warn(
+                "OIDC login redirect rejected: return_to URI not allowed [allowedCount={}]",
+                allowed.size,
+            )
             throw BackendDomainException(
                 AppError.InvalidPayload(message = "Requested return_to URI is not in RAUTHY_ALLOWED_RETURN_URIS."),
             )
@@ -230,26 +286,33 @@ class DefaultRauthyOidcAuthService(
         expectedNonce: String,
     ) {
         if (idToken.isNullOrBlank()) {
+            logger.warn("OIDC callback rejected: id_token missing")
             throw BackendDomainException(
                 AppError.Unauthorized(message = "OIDC response is missing id_token required for nonce verification."),
             )
         }
         val actualNonce =
             runCatching { JWT.decode(idToken).getClaim("nonce")?.asString() }.getOrNull()
-                ?: throw BackendDomainException(
-                    AppError.Unauthorized(message = "OIDC id_token is missing nonce claim."),
-                )
+                ?: run {
+                    logger.warn("OIDC callback rejected: id_token missing nonce claim")
+                    throw BackendDomainException(
+                        AppError.Unauthorized(message = "OIDC id_token is missing nonce claim."),
+                    )
+                }
         val matches =
             MessageDigest.isEqual(
                 actualNonce.toByteArray(Charsets.UTF_8),
                 expectedNonce.toByteArray(Charsets.UTF_8),
             )
         if (!matches) {
+            logger.warn("OIDC callback rejected: nonce verification failed")
             throw BackendDomainException(
                 AppError.Unauthorized(message = "OIDC nonce verification failed."),
             )
         }
     }
+
+    private fun safeHost(rawUrl: String): String = runCatching { Url(rawUrl).host }.getOrDefault("invalid")
 
     companion object {
         const val AUTHORIZE_PATH: String = "/auth/v1/oidc/authorize"

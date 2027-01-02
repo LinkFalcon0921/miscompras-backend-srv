@@ -119,6 +119,14 @@ enum class FeatureFlagKeys(
         defaultEnabled = false,
         platforms = arrayOf(FlagPlatform.BACKEND, FlagPlatform.MOBILE),
     ),
+
+    /** Enables in-memory caching of `/health/ready` snapshots (TTL controlled by `health.readiness.cache.ttl.ms`). */
+    HEALTH_READINESS_CACHE_ENABLED(
+        propertyKey = "health.readiness.cache.enabled",
+        envKey = "SERVER_FEATURE_HEALTH_READINESS_CACHE_ENABLED",
+        defaultEnabled = true,
+        platforms = arrayOf(FlagPlatform.BACKEND),
+    ),
     ;
 
     companion object {
