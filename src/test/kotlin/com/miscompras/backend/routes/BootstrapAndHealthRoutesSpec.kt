@@ -21,9 +21,12 @@ import com.miscompras.core.contracts.domain.EnvelopePolicyConfig
 import com.miscompras.core.models.BootstrapConfigDto
 import com.miscompras.core.models.createCoreJson
 import io.kotest.core.spec.style.DescribeSpec
+import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.maps.shouldNotContainKey
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldNotContain
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
@@ -80,6 +83,22 @@ class BootstrapAndHealthRoutesSpec :
 
                         val readyRes = client.get("/health/ready")
                         readyRes.status shouldBe HttpStatusCode.OK
+                        val readiness = json.decodeFromString<ReadinessResponse>(readyRes.bodyAsText())
+                        readiness.status shouldBe "UP"
+                        readiness.dependencies.database shouldBe "UP"
+                        readiness.dependencies.cache shouldBe "disabled"
+                        readiness.components.shouldNotBeEmpty()
+                        val dbComponent =
+                            readiness.components.firstOrNull { !it.name.contains("cache", ignoreCase = true) }
+                        dbComponent.shouldNotBeNull()
+                        dbComponent.status shouldBe "UP"
+                        dbComponent.latencyMs.shouldNotBeNull()
+                        dbComponent.reason.shouldBeNull()
+                        val cacheComponent = readiness.components.firstOrNull { it.name == "in-memory-cache" }
+                        cacheComponent.shouldNotBeNull()
+                        cacheComponent.status shouldBe "UP"
+                        cacheComponent.latencyMs.shouldNotBeNull()
+                        cacheComponent.reason.shouldBeNull()
 
                         val bootstrapRes = client.get(ApiRoutes.BOOTSTRAP_CONFIG)
                         bootstrapRes.status shouldBe HttpStatusCode.OK
@@ -172,7 +191,87 @@ class BootstrapAndHealthRoutesSpec :
                             )
                         }
                         client.get("/health/live").status shouldBe HttpStatusCode.OK
-                        client.get("/health/ready").status shouldBe HttpStatusCode.ServiceUnavailable
+                        val readyRes = client.get("/health/ready")
+                        readyRes.status shouldBe HttpStatusCode.ServiceUnavailable
+                        val readiness = json.decodeFromString<ReadinessResponse>(readyRes.bodyAsText())
+                        readiness.status shouldBe "DOWN"
+                        readiness.dependencies.database shouldBe "UP"
+                        readiness.dependencies.cache shouldBe "DOWN"
+                        val cacheComponent = readiness.components.firstOrNull { it.name == "valkey-cache" }
+                        cacheComponent.shouldNotBeNull()
+                        cacheComponent.status shouldBe "DOWN"
+                        cacheComponent.latencyMs shouldBe 5L
+                        cacheComponent.reason shouldBe "Valkey unreachable"
+                    }
+                } finally {
+                    tempDir.toFile().deleteRecursively()
+                }
+            }
+
+            it("redacts sensitive URIs or credentials and preserves safe degraded reasons on /health/ready") {
+                val tempDir = Files.createTempDirectory("miscompras-ktor-sanitized-health")
+                val dbFile = tempDir.resolve("sanitized_health.db").toAbsolutePath().toString()
+                val config =
+                    AppConfig(
+                        environment = AppEnvironment.DEV,
+                        port = 8080,
+                        logLevel = "INFO",
+                        database = DatabaseEngineConfig.Turso(primaryUrl = "jdbc:sqlite:$dbFile"),
+                        redis = RedisConfig(enabled = true, uri = "redis://localhost:6379"),
+                        jwt = JwtConfig("a".repeat(32), "issuer", "audience"),
+                        cors = CorsConfig(listOf("http://localhost:3000")),
+                        rateLimit = RateLimitConfig(),
+                    )
+                val sensitiveReasonOverride =
+                    module {
+                        single<CacheStore> {
+                            object : CacheStore {
+                                override val componentName: String = "valkey-cache"
+
+                                override suspend fun get(key: String): String? = null
+
+                                override suspend fun set(
+                                    key: String,
+                                    value: String,
+                                    ttl: Duration,
+                                ) = Unit
+
+                                override suspend fun delete(key: String): Boolean = false
+
+                                override suspend fun ping(): Boolean = false
+
+                                override suspend fun checkHealth(): ComponentHealth =
+                                    ComponentHealth(
+                                        component = componentName,
+                                        status = HealthStatus.Degraded("redis://user:supersecret@valkey:6379 timeout"),
+                                        latencyMs = 12L,
+                                    )
+
+                                override fun close() = Unit
+                            }
+                        }
+                    }
+
+                try {
+                    testApplication {
+                        application {
+                            module(
+                                appConfig = config,
+                                overrideModules = listOf(sensitiveReasonOverride),
+                                initializeInfrastructure = true,
+                            )
+                        }
+                        val readyRes = client.get("/health/ready")
+                        readyRes.status shouldBe HttpStatusCode.ServiceUnavailable
+                        val rawBody = readyRes.bodyAsText()
+                        rawBody shouldNotContain "supersecret"
+                        rawBody shouldNotContain "redis://"
+                        val readiness = json.decodeFromString<ReadinessResponse>(rawBody)
+                        val cacheComponent = readiness.components.firstOrNull { it.name == "valkey-cache" }
+                        cacheComponent.shouldNotBeNull()
+                        cacheComponent.status shouldBe "DEGRADED"
+                        cacheComponent.latencyMs shouldBe 12L
+                        cacheComponent.reason shouldBe "Component reported degraded."
                     }
                 } finally {
                     tempDir.toFile().deleteRecursively()

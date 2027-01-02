@@ -1,5 +1,6 @@
 package com.miscompras.backend.routes
 
+import com.miscompras.backend.contracts.health.ComponentHealth
 import com.miscompras.backend.contracts.health.HealthCheckPort
 import com.miscompras.backend.contracts.health.HealthStatus
 import io.ktor.http.HttpStatusCode
@@ -7,6 +8,13 @@ import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import kotlinx.serialization.Serializable
+
+private const val MAX_REASON_LENGTH = 200
+private val SENSITIVE_REASON_PATTERN =
+    Regex(
+        pattern = """(://|jdbc:|password|secret|token|credential)""",
+        option = RegexOption.IGNORE_CASE,
+    )
 
 @Serializable
 data class LivenessResponse(
@@ -20,10 +28,46 @@ data class ReadinessDependencies(
 )
 
 @Serializable
+data class ReadinessComponentDetail(
+    val name: String,
+    val status: String,
+    val latencyMs: Long? = null,
+    val reason: String? = null,
+)
+
+@Serializable
 data class ReadinessResponse(
     val status: String,
     val dependencies: ReadinessDependencies,
+    val components: List<ReadinessComponentDetail> = emptyList(),
 )
+
+private fun ComponentHealth.toDetail(): ReadinessComponentDetail =
+    ReadinessComponentDetail(
+        name = component,
+        status = status.label,
+        latencyMs = latencyMs,
+        reason = status.toSafeReason(),
+    )
+
+private fun HealthStatus.toSafeReason(): String? {
+    val rawReason =
+        when (this) {
+            is HealthStatus.Healthy -> return null
+            is HealthStatus.Degraded -> reason
+            is HealthStatus.Unhealthy -> reason
+        }
+    val singleLine =
+        rawReason
+            .lineSequence()
+            .firstOrNull()
+            ?.trim()
+            .orEmpty()
+    if (singleLine.isEmpty() || SENSITIVE_REASON_PATTERN.containsMatchIn(singleLine)) {
+        return "Component reported ${label.lowercase()}."
+    }
+    return singleLine.take(MAX_REASON_LENGTH)
+}
 
 fun Route.healthRoutes(
     healthCheckPort: HealthCheckPort,
@@ -53,6 +97,7 @@ fun Route.healthRoutes(
                             database = dbHealth?.status?.label ?: report.status.label,
                             cache = if (redisEnabled) (cacheHealth?.status?.label ?: "UP") else "disabled",
                         ),
+                    components = report.components.map { it.toDetail() },
                 ),
         )
     }
