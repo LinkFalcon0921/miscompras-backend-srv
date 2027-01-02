@@ -146,16 +146,57 @@ private fun logHttpError(
     context: ErrorHandlingContext,
     cause: Throwable,
 ) {
-    val msg = "Handled HTTP error [requestId={}, status={}, code={}, category={}, method={}, path={}]"
+    val errorType = cause.javaClass.simpleName.ifBlank { "Throwable" }
+    val origin = extractOrigin(cause)
+    val safeMessage =
+        outcome.body.message
+            .replace('\n', ' ')
+            .replace('\r', ' ')
+            .take(MAX_LOG_MESSAGE_LENGTH)
+    val msg =
+        "Handled HTTP error [requestId={}, status={}, code={}, category={}, errorType={}, origin={}, method={}, path={}, message={}]"
     when (outcome.logSeverity) {
         ErrorLogSeverity.DEBUG ->
-            logger.debug(msg, context.requestId, outcome.httpStatus, outcome.body.code, outcome.body.category, context.method, context.path)
+            logger.debug(
+                msg,
+                context.requestId,
+                outcome.httpStatus,
+                outcome.body.code,
+                outcome.body.category,
+                errorType,
+                origin,
+                context.method,
+                context.path,
+                safeMessage,
+            )
 
         ErrorLogSeverity.INFO ->
-            logger.info(msg, context.requestId, outcome.httpStatus, outcome.body.code, outcome.body.category, context.method, context.path)
+            logger.info(
+                msg,
+                context.requestId,
+                outcome.httpStatus,
+                outcome.body.code,
+                outcome.body.category,
+                errorType,
+                origin,
+                context.method,
+                context.path,
+                safeMessage,
+            )
 
         ErrorLogSeverity.WARN ->
-            logger.warn(msg, context.requestId, outcome.httpStatus, outcome.body.code, outcome.body.category, context.method, context.path)
+            logger.warn(
+                msg,
+                context.requestId,
+                outcome.httpStatus,
+                outcome.body.code,
+                outcome.body.category,
+                errorType,
+                origin,
+                context.method,
+                context.path,
+                safeMessage,
+            )
 
         ErrorLogSeverity.ERROR ->
             logger.error(
@@ -164,9 +205,23 @@ private fun logHttpError(
                 outcome.httpStatus,
                 outcome.body.code,
                 outcome.body.category,
+                errorType,
+                origin,
                 context.method,
                 context.path,
+                safeMessage,
                 cause,
             )
     }
 }
+
+private fun extractOrigin(cause: Throwable): String {
+    val frame =
+        cause.stackTrace.firstOrNull { it.className.startsWith(BACKEND_PACKAGE_PREFIX) }
+            ?: return "unknown"
+    val simpleClass = frame.className.substringAfterLast('.')
+    return "$simpleClass.${frame.methodName}:${frame.lineNumber}"
+}
+
+private const val BACKEND_PACKAGE_PREFIX = "com.miscompras.backend."
+private const val MAX_LOG_MESSAGE_LENGTH = 256

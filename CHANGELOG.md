@@ -6,6 +6,23 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.8.9] - 2027-01-02
+
+### Added
+- **`/health/ready` descriptivo (`HealthRoutes.kt`):** campo aditivo `components` (`List<ReadinessComponentDetail>`) con nombre real del componente (`valkey-cache` vs `in-memory-cache`, nombre del componente de BD), `status`, `latencyMs` y `reason` sanitizado (sin URIs, credenciales ni stack traces), preservando `status`, `dependencies.database` y `dependencies.cache`.
+- **Caché de `/health/ready` gestionado por flags (`DefaultCachingHealthCheckPort.kt`):** caché en memoria lock-free (`AtomicReference`) con TTL por defecto de **1 hora (`3_600_000` ms)**, gobernado dinámicamente vía Unleash / `.env`:
+  - `FeatureFlagKeys.HEALTH_READINESS_CACHE_ENABLED` (`health.readiness.cache.enabled` / `SERVER_FEATURE_HEALTH_READINESS_CACHE_ENABLED`, default `true`).
+  - TTL dinámico vía `health.readiness.cache.ttl.ms` / `HEALTH_READINESS_CACHE_TTL_MS` (default `3600000`).
+  - Nunca cachea reportes `DEGRADED`/`UNHEALTHY` para que la recuperación se refleje de inmediato.
+- **Trazas seguras de diagnóstico en `staging`:**
+  - `StatusPages.logHttpError` ahora registra `errorType`, `origin` (primer frame en `com.miscompras.backend.*`) y `message` sanitizado en todas las severidades (`DEBUG`/`INFO`/`WARN`/`ERROR`), adjuntando `cause`/stack trace únicamente en `ERROR` (`5xx`).
+  - Logs `INFO`/`WARN` por fase en `DefaultRauthyOidcAuthService` y `DefaultValkeyOidcStateStore` (con `keyFingerprint` de 8 hex de SHA-256 y distinción entre entrada vacía, miss en caché y error de deserialización JSON), sin exponer secretos, tokens, cookies ni valores en claro.
+- **Pruebas:** nuevos tests en `DefaultCachingHealthCheckPortSpec.kt` y aserciones ampliadas en `BootstrapAndHealthRoutesSpec.kt`.
+
+### Changed
+- Restaurada sintaxis compatible con `ktlint` en `RedisModule.kt` (`val redisConfig = get<AppConfig>().redis`).
+- Versión del servicio actualizada a `0.8.9` (`gradle.properties`, `CHANGELOG.md` y `.env.example`).
+
 ## [0.8.8] - 2027-01-01
 
 ### Changed
